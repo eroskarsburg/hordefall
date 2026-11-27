@@ -1,0 +1,27 @@
+{
+  "name": "hordefall",
+  "version": "1.0.0",
+  "description": "Roguelite survivors-like 3D com ondas de invasão, no navegador",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "sim": "vitest run --mode sim"
+  },
+  "keywords": [],
+  "author": "Eros Karsburg",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

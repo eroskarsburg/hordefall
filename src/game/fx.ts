@@ -1,0 +1,26 @@
+export type SfxName =
+  | 'hit' | 'crit' | 'kill' | 'gem' | 'gold' | 'levelup' | 'hurt' | 'explode' | 'shoot'
+  | 'zap' | 'chest' | 'shrine' | 'boss' | 'dash' | 'jump' | 'heal' | 'evolve' | 'warn' | 'click';
+
+/** Interface entre a simulação e a apresentação (render/áudio/UI). */
+export interface FxSink {
+  damage(x: number, y: number, z: number, amount: number, crit: boolean, enemy: number): void;
+  burst(x: number, y: number, z: number, color: number, count: number, speed?: number): void;
+  lightning(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: number): void;
+  cone(x: number, y: number, z: number, angle: number, range: number, color: number): void;
+  sfx(name: SfxName, combo?: number): void;
+  shake(amount: number): void;
+  hitstop(seconds: number): void;
+  toast(text: string, kind?: 'info' | 'warn' | 'good' | 'boss'): void;
+}
+
+export const NOOP_FX: FxSink = {
+  damage() {},
+  burst() {},
+  lightning() {},
+  cone() {},
+  sfx() {},
+  shake() {},
+  hitstop() {},
+  toast() {},
+};
