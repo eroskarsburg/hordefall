@@ -20,7 +20,14 @@ export interface SaveData {
   totals: { runs: number; kills: number; wins: number };
   /** Abates acumulados por inimigo (bestiário). */
   bestiary: Record<string, number>;
+  /** Maior nível de Pesadelo desbloqueado e o selecionado. */
+  nightmare: number;
+  nightmareSel: number;
+  /** Últimas runs (estatísticas para balanceamento). */
+  runLog: RunLogEntry[];
 }
+
+export interface RunLogEntry { at: number; char: string; seconds: number; level: number; stage: number; acts: number; kills: number; cause: string; nightmare: number; dmg: Record<string, number> }
 
 export const SAVE_VERSION = 1;
 const KEY = 'hordefall.save';
@@ -43,6 +50,9 @@ export function defaultSave(): SaveData {
     best: { seconds: 0, kills: 0, level: 0 },
     totals: { runs: 0, kills: 0, wins: 0 },
     bestiary: {},
+    nightmare: 0,
+    nightmareSel: 0,
+    runLog: [],
   };
 }
 
@@ -61,6 +71,9 @@ export function migrate(raw: unknown): SaveData {
     best: { ...d.best, ...(r.best ?? {}) },
     totals: { ...d.totals, ...(r.totals ?? {}) },
     bestiary: { ...(r.bestiary ?? {}) },
+    nightmare: typeof r.nightmare === 'number' ? r.nightmare : 0,
+    nightmareSel: typeof r.nightmareSel === 'number' ? Math.min(r.nightmareSel, r.nightmare ?? 0) : 0,
+    runLog: Array.isArray(r.runLog) ? r.runLog.slice(-30) : [],
   };
 }
 

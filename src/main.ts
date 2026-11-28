@@ -3,10 +3,14 @@ import { Sfx } from './audio/sfx';
 import { Input } from './core/input';
 import { scaleModifier, type Modifier } from './core/stats';
 import { ACHIEVEMENTS } from './content/achievements';
+import { ESSENCE, NIGHTMARE } from './content/balance';
 import { CHARACTERS, CHARACTER_BY_ID } from './content/characters';
-import { BASE_BANISHES, BASE_REROLLS, BASE_SKIPS, SHOP, SHOP_BY_ID, essenceFromRun, shopCost } from './content/meta';
-import { EVENTS } from './content/waves';
+import { ENEMIES } from './content/enemies';
+import { ITEMS } from './content/items';
+import { BASE_BANISHES, BASE_REROLLS, BASE_SKIPS, SHOP, SHOP_BY_ID, shopCost } from './content/meta';
+import { spawnEnemyById } from './game/combat';
 import type { FxSink } from './game/fx';
+import { addItem, availableItems } from './game/items';
 import { EMPTY_INPUT, type InputFrame } from './game/player';
 import { TICK, World } from './game/world';
 import { Overlay } from './render/overlay';
@@ -14,11 +18,13 @@ import { GameRenderer } from './render/renderer';
 import { loadAssets } from './render/assets';
 import { PortraitStudio } from './render/portraitStudio';
 import { loadSave, writeSave, type Options } from './save/save';
+import { THEME, applyTheme } from './ui/theme';
 import { UI, type ResultData } from './ui/ui';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const params = new URLSearchParams(location.search);
 
+applyTheme();
 const save = loadSave();
 const renderer = new GameRenderer(canvas);
 const overlay = new Overlay(document.getElementById('overlay') as HTMLCanvasElement);
@@ -30,17 +36,22 @@ let mode: Mode = 'menu';
 let world: World | null = null;
 let acc = 0;
 let hitstop = 0;
+/** Câmera lenta do level up (segundos reais restantes). */
+let slowMo = 0;
 let shownState = '';
+let shownStage = 1;
 let debugOn = params.has('debug');
+let devOn = params.has('dev');
 let fpsAcc = 0;
 let fpsFrames = 0;
 let fps = 0;
 let ticksThisSecond = 0;
 let tps = 0;
+let heartT = 0;
 let lastResult: ResultData | null = null;
 
 const fx: FxSink = {
-  damage: (x, y, z, a, c, e) => overlay.addDamage(x, y, z, a, c, e),
+  damage: (x, y, z, a, kind, e) => overlay.addFloat(x, y, z, a, kind, e),
   burst: (x, y, z, color, n, speed) => renderer.particles.spawn(x, y, z, color, save.options.quality === 'low' ? Math.ceil(n / 2) : n, speed),
   lightning: (x0, y0, z0, x1, y1, z1, c) => renderer.lightning.add(x0, y0, z0, x1, y1, z1, c),
   cone: (x, y, z, a, r, c) => renderer.cones.add(x, y, z, a, r, c),
@@ -50,6 +61,20 @@ const fx: FxSink = {
     hitstop = Math.max(hitstop, s);
   },
   toast: (t, k) => ui.toast(t, k),
+  levelUp: () => {
+    slowMo = THEME.time.levelUpSlowMoSec;
+    sfx.play('levelup');
+    ui.levelUpFx();
+    if (world) renderer.shockwave(world.player.x, world.player.y, world.player.z, 0xffd54f);
+  },
+  itemGet: (id) => {
+    ui.itemBanner(id);
+    sfx.play('itemGet', ITEMS.find((i) => i.id === id)?.rarity ?? 0);
+  },
+  playerHit: (amount) => {
+    ui.playerHit();
+    if (world) overlay.addFloat(world.player.x, world.player.y + 2.4, world.player.z, amount, 4);
+  },
 };
 
 // ---------------- Ações da UI ----------------
@@ -85,7 +110,7 @@ const ui = new UI({
   },
   reroll: () => {
     world?.reroll();
-    if (world) ui.levelUp(world);
+    if (world) refreshModal(world);
   },
   banish: (i) => {
     world?.banish(i);
@@ -101,12 +126,30 @@ const ui = new UI({
     ui.hideScreens();
     input.lock();
   },
+  nextStage: () => {
+    if (!world) return;
+    world.advanceStage();
+    shownState = '';
+    ui.hideScreens();
+    input.lock();
+  },
+  setNightmare: (n) => {
+    if (n > save.nightmare) return;
+    save.nightmareSel = n;
+    writeSave(save);
+    ui.chars(save);
+  },
   endVictory: () => endRun(),
   click: () => {
     sfx.unlock();
     sfx.play('click');
   },
 });
+
+ui.onHeal = (amount) => {
+  if (world) overlay.addFloat(world.player.x, world.player.y + 2.6, world.player.z, amount, 3);
+  renderer.particles.spawn(world?.player.x ?? 0, (world?.player.y ?? 0) + 1, world?.player.z ?? 0, 0x4cff8f, 10, 3);
+};
 
 ui.navCb = (v) => {
   if (v === 'menu') ui.menu(save);
@@ -135,17 +178,6 @@ function applyOptions(): void {
   if (world) world.manualAim = o.manualAim;
 }
 
-// ---------------- Fluxo da run ----------------
-
-function metaMods(): Modifier[] {
-  const mods: Modifier[] = [];
-  for (const s of SHOP) {
-    const lvl = save.shop[s.id] ?? 0;
-    if (lvl > 0 && s.mods) for (const m of s.mods) mods.push(scaleModifier(m, lvl));
-  }
-  return mods;
-}
-
 // ---------------- Carregamento dos modelos ----------------
 
 let assetsReady = false;
@@ -162,13 +194,24 @@ loadAssets((p) => {
     assetsReady = true;
     document.getElementById('loading')?.remove();
     if (pendingPlay) startRun(pendingPlay);
-    else if (ui.screen) ui.navCb?.(ui.screen === 'menu' ? 'menu' : ui.screen);
+    else if (ui.screen) ui.navCb?.(ui.screen);
   })
   .catch((err) => {
     console.error(err);
     const l = document.querySelector('#loading .lbl');
     if (l) l.textContent = 'Falha ao carregar os modelos. Recarregue a página.';
   });
+
+// ---------------- Fluxo da run ----------------
+
+function metaMods(): Modifier[] {
+  const mods: Modifier[] = [];
+  for (const s of SHOP) {
+    const lvl = save.shop[s.id] ?? 0;
+    if (lvl > 0 && s.mods) for (const m of s.mods) mods.push(scaleModifier(m, lvl));
+  }
+  return mods;
+}
 
 function startRun(charId: string): void {
   if (!assetsReady) {
@@ -189,6 +232,7 @@ function startRun(charId: string): void {
     banishes: BASE_BANISHES + (save.shop.banish ?? 0),
     skips: BASE_SKIPS + (save.shop.skip ?? 0),
     revives: save.shop.revive ?? 0,
+    nightmare: params.has('nightmare') ? Number(params.get('nightmare')) : save.nightmareSel,
   });
   world.manualAim = save.options.manualAim;
   if (params.has('god')) world.godMode = true;
@@ -196,12 +240,13 @@ function startRun(charId: string): void {
     world.spawner.stressTarget = Number(params.get('stress')) || 600;
     world.godMode = true;
   }
-  if (params.has('time')) {
-    const t = Number(params.get('time'));
-    world.time = t;
-    while (world.spawner.eventIdx < EVENTS.length && EVENTS[world.spawner.eventIdx].at < t) world.spawner.eventIdx++;
+  if (params.has('time')) skipTo(world, Number(params.get('time')));
+  if (params.has('act2')) {
+    world.state = 'victory';
+    world.advanceStage();
   }
   renderer.attach(world);
+  shownStage = world.stage;
   overlay.clear();
   ui.clearToasts();
   ui.hideScreens();
@@ -213,6 +258,14 @@ function startRun(charId: string): void {
   input.clearEdges();
   input.lock();
   ui.toast(`${character.name} acende a lanterna. Sobreviva até o amanhecer.`, 'info');
+  if (world.nightmare > 0) ui.toast(`Pesadelo ${world.nightmare}`, 'boss');
+}
+
+/** Pula o tempo do ato (eventos anteriores são ignorados). */
+function skipTo(w: World, t: number): void {
+  w.time = t;
+  const evs = w.stageDef.events;
+  while (w.spawner.eventIdx < evs.length && evs[w.spawner.eventIdx].at < t) w.spawner.eventIdx++;
 }
 
 function pause(): void {
@@ -230,6 +283,11 @@ function resume(): void {
   input.lock();
 }
 
+function refreshModal(w: World): void {
+  if (w.state === 'merchant') ui.merchant(w);
+  else ui.levelUp(w);
+}
+
 function afterModal(): void {
   if (!world) return;
   if (world.state === 'playing') {
@@ -237,15 +295,17 @@ function afterModal(): void {
     ui.hideScreens();
     input.clearEdges();
     input.lock();
-  } else if (world.state === 'levelup' || world.state === 'shrine') {
-    ui.levelUp(world);
+  } else if (world.state === 'levelup' || world.state === 'shrine' || world.state === 'merchant') {
+    refreshModal(world);
   }
 }
 
 function endRun(): void {
   if (!world) return;
   const s = world.summary();
-  const essence = essenceFromRun(s.gold, s.kills, s.seconds, s.won);
+  // Essência (fórmula em balance.ts → ESSENCE)
+  const raw = Math.min(s.gold, ESSENCE.goldCap) * ESSENCE.perGold + s.kills / ESSENCE.killsPer + (s.seconds / 60) * ESSENCE.perMinute;
+  const essence = Math.floor(raw * (s.won ? ESSENCE.winMult : 1) * (1 + Math.max(0, s.acts - 1) * ESSENCE.perAct) * (1 + s.nightmare * NIGHTMARE.essence));
   let bonus = 0;
   const newAch: string[] = [];
   for (const a of ACHIEVEMENTS) {
@@ -262,6 +322,8 @@ function endRun(): void {
       unlockedChars.push(c.id);
     }
   }
+  // vencer o Ato I num nível de pesadelo libera o próximo
+  if (s.won && s.nightmare >= save.nightmare && save.nightmare < NIGHTMARE.max) save.nightmare = s.nightmare + 1;
   save.essence += essence + bonus;
   for (const [id, n] of Object.entries(s.killsByEnemy)) save.bestiary[id] = (save.bestiary[id] ?? 0) + n;
   save.totals.runs++;
@@ -270,9 +332,15 @@ function endRun(): void {
   save.best.seconds = Math.max(save.best.seconds, s.seconds);
   save.best.kills = Math.max(save.best.kills, s.kills);
   save.best.level = Math.max(save.best.level, s.level);
+  const cause = world.state === 'dead' ? world.lastHitBy : '';
+  // Registro da run (estatísticas para balanceamento; também no console)
+  const entry = { at: Date.now(), char: s.character, seconds: Math.round(s.seconds), level: s.level, stage: s.stage, acts: s.acts, kills: s.kills, cause, nightmare: s.nightmare, dmg: Object.fromEntries(Object.entries(s.damageByWeapon).map(([k, v]) => [k, Math.round(v)])) };
+  save.runLog.push(entry);
+  save.runLog = save.runLog.slice(-30);
+  console.info('[hordefall] run', entry);
   writeSave(save);
 
-  lastResult = { summary: s, essence: essence + bonus, newAchievements: newAch, unlockedChars, killedBy: world.state === 'dead' ? world.lastHitBy : '' };
+  lastResult = { summary: s, essence: essence + bonus, newAchievements: newAch, unlockedChars, killedBy: cause };
   mode = 'menu';
   input.unlock();
   ui.setHud(false);
@@ -292,6 +360,94 @@ window.addEventListener('resize', () => {
   renderer.resize();
   overlay.resize();
 });
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'F4') {
+    devOn = !devOn;
+    e.preventDefault();
+  }
+});
+
+// ---------------- Painel de desenvolvedor (F4 ou ?dev) ----------------
+
+const devEl = document.getElementById('devPanel') as HTMLElement;
+let devBuilt = false;
+let devText: HTMLElement | null = null;
+
+function buildDev(): void {
+  devBuilt = true;
+  const acts: [string, (w: World) => void][] = [
+    ['+1 nível', (w) => w.addXp(w.player.xpNext - w.player.xp + 0.01)],
+    ['+500 ouro', (w) => (w.player.gold += 500)],
+    ['Item aleatório', (w) => {
+      const pool = availableItems(w);
+      if (pool.length) {
+        const it = pool[Math.floor(Math.random() * pool.length)];
+        addItem(w, it.id);
+        fx.itemGet(it.id);
+      }
+    }],
+    ['Item lendário', (w) => {
+      const pool = availableItems(w).filter((i) => i.rarity === 4);
+      if (pool.length) {
+        const it = pool[Math.floor(Math.random() * pool.length)];
+        addItem(w, it.id);
+        fx.itemGet(it.id);
+      }
+    }],
+    ['Spawn 50', (w) => {
+      const mix = w.stageDef.waves[Math.min(w.stageDef.waves.length - 1, Math.floor(w.time / 120))].mix;
+      for (let k = 0; k < 50; k++) {
+        const [x, z] = w.spawner.ringPos(w, 14, 26);
+        spawnEnemyById(w, mix[k % mix.length].id, x, z);
+      }
+    }],
+    ['Elite', (w) => {
+      const [x, z] = w.spawner.ringPos(w, 14, 20);
+      spawnEnemyById(w, w.stageDef.waves[3].mix[0].id, x, z, true);
+    }],
+    ['Vilão', (w) => {
+      const vs = ENEMIES.filter((d) => d.behavior === 'villain');
+      const d = vs[Math.floor(Math.random() * vs.length)];
+      const [x, z] = w.spawner.ringPos(w, 20, 26);
+      w.spawner.spawnVillain(w, ENEMIES.indexOf(d), x, z);
+    }],
+    ['+60 s', (w) => skipTo(w, w.time + 60)],
+    ['Ir ao chefe', (w) => skipTo(w, 895)],
+    ['God mode', (w) => (w.godMode = !w.godMode)],
+    ['Matar todos', (w) => {
+      const e = w.enemies;
+      for (let i = 0; i < e.s.count; i++) if (e.s.alive[i]) e.hp[i] = 0.001;
+    }],
+    ['Ato II', (w) => {
+      w.state = 'victory';
+      w.advanceStage();
+    }],
+  ];
+  devEl.innerHTML = `<h4>DEV (F4) — balanceamento</h4><div class="grid2">${acts.map(([n], i) => `<button data-i="${i}">${n}</button>`).join('')}</div><pre id="devText"></pre>`;
+  devEl.addEventListener('click', (ev) => {
+    const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-i]');
+    if (b && world) acts[+b.dataset.i!][1](world);
+  });
+  devText = document.getElementById('devText');
+}
+
+function updateDev(w: World | null): void {
+  devEl.classList.toggle('hidden', !devOn || !w);
+  if (!devOn || !w) return;
+  if (!devBuilt) buildDev();
+  if (devText) {
+    const p = w.player;
+    devText.textContent =
+      `ato ${w.stage}  t ${(w.time / 60).toFixed(1)}min  nv ${p.level}\n` +
+      `DPS (ema 8s) ${Math.round(w.dpsEma)}\n` +
+      `diretor taxa ×${w.spawner.director.toFixed(2)}  vida ×${w.directorHp.toFixed(2)}\n` +
+      `vivos ${w.enemies.s.aliveCount}  parado ${w.stillT.toFixed(1)}s  embalo +${Math.round(w.momentumBonus * 100)}%\n` +
+      `itens ${w.itemCounts.reduce((a, b) => a + b, 0)}  god ${w.godMode ? 'sim' : 'não'}  pesadelo ${w.nightmare}\n` +
+      `dano por arma:\n` +
+      Object.entries(w.damageBy).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([k, v]) => `  ${k.padEnd(16)}${Math.round(v)}`).join('\n');
+  }
+}
 
 // ---------------- Loop ----------------
 
@@ -327,21 +483,21 @@ function handleModalKeys(w: World): void {
   }
   if (input.take('left')) {
     ui.focus = (ui.focus + n - 1) % n;
-    ui.levelUp(w);
+    refreshModal(w);
   }
   if (input.take('right')) {
     ui.focus = (ui.focus + 1) % n;
-    ui.levelUp(w);
+    refreshModal(w);
   }
   if (input.take('confirm')) {
     w.choose(ui.focus);
     afterModal();
     return;
   }
-  if (w.state === 'levelup') {
+  if (w.state === 'levelup' || w.state === 'merchant') {
     if (input.take('reroll')) {
       w.reroll();
-      ui.levelUp(w);
+      refreshModal(w);
     }
     if (input.take('skip')) {
       w.skip();
@@ -380,6 +536,10 @@ function frame(now: number): void {
         hitstop -= realDt;
         dt *= 0.08;
       }
+      if (slowMo > 0) {
+        slowMo -= realDt;
+        dt *= THEME.time.levelUpSlowMo;
+      }
       acc += dt;
       let steps = 0;
       while (acc >= TICK && steps < 5) {
@@ -392,27 +552,46 @@ function frame(now: number): void {
       if (acc > TICK * 5) acc = 0;
     }
 
+    // Troca de ato: reconstrói o mapa e a atmosfera
+    if (w.stage !== shownStage) {
+      shownStage = w.stage;
+      renderer.attach(w);
+      overlay.clear();
+    }
+
+    // Batimento cardíaco com vida baixa
+    const hpFrac = w.player.hp / w.player.stats.get('maxHp');
+    if (w.state === 'playing' && hpFrac < 0.3 && hpFrac > 0) {
+      heartT -= realDt;
+      if (heartT <= 0) {
+        heartT = 0.55 + hpFrac * 1.2;
+        sfx.play('heartbeat');
+      }
+    } else heartT = 0;
+
     if (w.state !== 'playing' && shownState !== w.state) {
       shownState = w.state;
       acc = 0;
       input.unlock();
       input.clearEdges();
-      if (w.state === 'levelup' || w.state === 'shrine') {
+      if (w.state === 'levelup' || w.state === 'shrine' || w.state === 'merchant') {
         ui.focus = 0;
-        ui.levelUp(w);
-      } else if (w.state === 'victory') ui.victory();
+        refreshModal(w);
+      } else if (w.state === 'victory') ui.victory(w);
       else if (w.state === 'dead') setTimeout(() => endRun(), 900);
     }
-    if (w.state === 'levelup' || w.state === 'shrine') handleModalKeys(w);
-    if (mode === 'run') ui.hud(w, save.options.manualAim);
+    if (w.state === 'levelup' || w.state === 'shrine' || w.state === 'merchant') handleModalKeys(w);
+    if (mode === 'run') ui.hud(w, save.options.manualAim, realDt);
   } else if (mode === 'paused') {
     if (input.take('pause')) resume();
     if (input.take('confirm')) resume();
   }
 
-  const alpha = world && mode === 'run' && world.state === 'playing' ? acc / TICK : 1;
-  renderer.render(alpha, mode === 'run' && world?.state === 'playing' ? realDt : 0);
+  const playing = !!world && mode === 'run' && world.state === 'playing';
+  const alpha = playing ? acc / TICK : 1;
+  renderer.render(alpha, playing ? realDt * (slowMo > 0 ? THEME.time.levelUpSlowMo : 1) : 0);
   overlay.draw(renderer, mode === 'menu' ? null : world, mode === 'run' ? realDt : 0);
+  updateDev(mode === 'menu' ? null : world);
 
   fpsAcc += realDt;
   fpsFrames++;
@@ -436,7 +615,7 @@ function frame(now: number): void {
   } else ui.debug(null);
 }
 
-if (import.meta.env.DEV) Object.defineProperty(window, '__hf', { get: () => ({ world, renderer, save }) });
+if (import.meta.env.DEV || params.has('dev')) Object.defineProperty(window, '__hf', { get: () => ({ world, renderer, save }) });
 
 applyOptions();
 ui.menu(save);

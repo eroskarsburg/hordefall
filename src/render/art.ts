@@ -39,6 +39,22 @@ export const ENEMY_ART: Record<string, EnemyArt> = {
   witch: { model: 'q/witch.glb', clip: WALK, height: 1.9, tint: 0xa0d090 },
   reaper: { model: 'kk/Skeleton_Mage.glb', clip: /^Walking_A$/, height: 1.9, tint: 0x504858 },
   devourer: { model: 'q/dragon_evolved.glb', clip: FLY, height: 1.6, tint: 0x8060a0, animRate: 0.6 },
+
+  // ---- Ato II: tons de carvão, brasa e carne viva ----
+  husk: { model: 'q/zombie_a.glb', clip: WALK, height: 1.8, tint: 0x6a4a3a },
+  ash_spider: { model: 'q/spider.glb', clip: /^Spider_Walk$/, height: 0.95, tint: 0xd06040 },
+  ember_wraith: { model: 'q/ghost.glb', clip: FLY, height: 1.9, center: true, tint: 0xffa060 },
+  gargoyle: { model: 'q/bat.glb', clip: FLY, height: 1.2, center: true, tint: 0x8a8480 },
+  magma_hound: { model: 'q/wolf_a.glb', clip: /^Gallop$/, height: 1.45, tint: 0xff7040 },
+  cinder_eye: { model: 'q/alien.glb', clip: WALK, height: 1.8, tint: 0xffa050 },
+  bone_golem: { model: 'q/yeti_a.glb', clip: WALK, height: 1.9, tint: 0xf0e0c0 },
+  flayed: { model: 'q/orc.glb', clip: WALK, height: 1.85, tint: 0xff7a6a },
+  horned_demon: { model: 'q/demon_a.glb', clip: WALK, height: 1.5, tint: 0xc04030 },
+  pyre_priest: { model: 'kk/Skeleton_Mage.glb', clip: /^Walking_A$/, height: 1.9, tint: 0xff9a50 },
+  ash_knight: { model: 'kk/Skeleton_Warrior.glb', clip: /^Walking_A$/, height: 1.9, tint: 0x806050 },
+  flayed_lord: { model: 'q/orc.glb', clip: WALK, height: 1.9, tint: 0xff5040 },
+  cinder_witch: { model: 'q/witch.glb', clip: WALK, height: 1.9, tint: 0xff8a50 },
+  ash_mother: { model: 'q/witch.glb', clip: WALK, height: 1.9, tint: 0xd04020, animRate: 0.7 },
 };
 
 /** Variações de obstáculo por tipo (OB_* do terreno). `fit`: encaixe pela altura ou pelo raio. */

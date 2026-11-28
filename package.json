@@ -8,7 +8,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "sim": "vitest run --mode sim"
+    "sim": "vitest run --mode sim tests/balance.sim.ts",
+    "dps": "vitest run --mode sim tests/dps.sim.ts"
   },
   "keywords": [],
   "author": "Eros Karsburg",

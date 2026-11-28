@@ -40,6 +40,11 @@ const KITS: Record<string, BossKit> = {
   bride: { patterns: [P_BLINK, P_NOVA, P_SUMMON, P_SPIRAL], summon: ['wraith'], cooldown: 2.6, chargeSpeed: 22 },
   witch: { patterns: [P_SCATTER, P_SUMMON, P_NOVA, P_SCATTER], summon: ['rat', 'spider'], cooldown: 2.8, chargeSpeed: 20 },
   reaper: { patterns: [P_BLINK, P_SLAM, P_CHARGE, P_SPIRAL, P_SCATTER], summon: ['shade'], cooldown: 2.2, chargeSpeed: 32 },
+  // Ato II
+  ash_knight: { patterns: [P_CHARGE, P_SLAM, P_SCATTER, P_CHARGE, P_SUMMON], summon: ['husk', 'magma_hound'], cooldown: 2.6, chargeSpeed: 30 },
+  flayed_lord: { patterns: [P_CHARGE, P_CHARGE, P_SLAM, P_NOVA], summon: ['flayed'], cooldown: 2.4, chargeSpeed: 30 },
+  cinder_witch: { patterns: [P_SCATTER, P_SPIRAL, P_SUMMON, P_BLINK], summon: ['ember_wraith', 'ash_spider'], cooldown: 2.5, chargeSpeed: 22 },
+  ash_mother: { patterns: [P_SCATTER, P_SUMMON, P_SPIRAL, P_BLINK, P_SLAM, P_NOVA], summon: ['husk', 'ember_wraith', 'horned_demon'], cooldown: 2.1, chargeSpeed: 30 },
 };
 
 const kitFor = (id: string): BossKit => KITS[id] ?? KITS.gravedigger;

@@ -42,6 +42,8 @@ export interface PassiveDef {
   desc: string;
   perLevel: Modifier[];
   maxLevel: number;
+  /** Tomo maldito: ganho forte com um custo (ex.: +dano, −vida). */
+  cursed?: boolean;
 }
 
 export type EnemyBehavior =
@@ -53,7 +55,7 @@ export type EnemyShape =
   | 'rat' | 'bat' | 'werewolf' | 'hound' | 'spider' | 'eye' | 'shade' | 'imp' | 'mimic'
   | 'gravedigger' | 'butcher' | 'bride' | 'witch' | 'reaper' | 'boss';
 
-export type EnemyCategory = 'undead' | 'spirit' | 'beast' | 'aberration' | 'occult' | 'demon' | 'villain' | 'boss';
+export type EnemyCategory = 'undead' | 'spirit' | 'beast' | 'aberration' | 'occult' | 'demon' | 'infernal' | 'villain' | 'boss';
 
 export interface EnemyDef {
   id: string;

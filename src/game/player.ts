@@ -1,5 +1,7 @@
 import { StatSheet } from '../core/stats';
+import { PLAYER } from '../content/balance';
 import { silverDagger, useAbility } from './abilities';
+import { onItemJump } from './items';
 import type { CharacterDef } from '../content/types';
 import { PLAY_HALF } from './terrain';
 import type { WeaponInst } from './weapons';
@@ -26,13 +28,14 @@ export const EMPTY_INPUT: InputFrame = {
 };
 
 export const PLAYER_RADIUS = 0.6;
-const GRAVITY = 32;
-const JUMP_V = 11.5;
-const GROUND_RESPONSE = 12;
-const AIR_ACCEL = 18;
+// Física (valores em content/balance.ts → PLAYER)
+const GRAVITY = PLAYER.gravity;
+const JUMP_V = PLAYER.jumpV;
+const GROUND_RESPONSE = PLAYER.groundResponse;
+const AIR_ACCEL = PLAYER.airAccel;
 /** Inclinação (subida/unidade) a partir da qual a encosta vira parede (~49°). */
-export const CLIFF_GRADE = 1.15;
-const UPHILL_SLOW_FROM = 0.45;
+export const CLIFF_GRADE = PLAYER.cliffGrade;
+const UPHILL_SLOW_FROM = PLAYER.uphillSlowFrom;
 
 export interface OwnedPassive {
   id: string;
@@ -116,12 +119,12 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
       dz = Math.cos(p.facing);
     }
     const l = Math.hypot(dx, dz) || 1;
-    const dashSpeed = Math.max(spd * 2.8, p.speed2d);
+    const dashSpeed = Math.max(spd * PLAYER.dashSpeedMult, p.speed2d);
     p.vx = (dx / l) * dashSpeed;
     p.vz = (dz / l) * dashSpeed;
-    p.dashT = 0.18;
+    p.dashT = PLAYER.dashTime;
     p.dashCd = p.char.dashCooldown;
-    p.iframes = Math.max(p.iframes, 0.28);
+    p.iframes = Math.max(p.iframes, PLAYER.dashIframes);
     w.fx.sfx('dash');
   }
 
@@ -138,6 +141,7 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
       p.vz *= boost;
     }
     w.fx.sfx('jump');
+    onItemJump(w);
   }
 
   p.sliding = p.onGround && input.dashHeld && p.dashT <= 0 && p.speed2d > spd * 0.5;
@@ -172,7 +176,7 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
     }
   }
 
-  const cap = spd * 3;
+  const cap = spd * PLAYER.speedCapMult;
   const s2 = p.speed2d;
   if (s2 > cap) {
     p.vx *= cap / s2;

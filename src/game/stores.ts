@@ -109,6 +109,12 @@ export const AR_MINE = 2;
 export const AR_TELEGRAPH = 3;
 export const AR_BLAST = 4;
 
+/** Origem das áreas que ferem o jogador. */
+export const AS_BOSS = 0;
+export const AS_METEOR = 1;
+export const AS_HANDS = 2;
+export const AREA_SOURCE_NAMES = ['golpe de vilão', 'brasa infernal', 'Mãos da Cova'] as const;
+
 export class AreaStore {
   readonly s = new Slots(AREA_CAP);
   readonly x = new Float32Array(AREA_CAP);
@@ -130,4 +136,6 @@ export class AreaStore {
   readonly color = new Uint32Array(AREA_CAP);
   /** Telegrafia que também fere inimigos (meteoros). */
   readonly hurtsEnemies = new Uint8Array(AREA_CAP);
+  /** Origem (AS_*): define o nome da causa da morte. */
+  readonly src = new Uint8Array(AREA_CAP);
 }

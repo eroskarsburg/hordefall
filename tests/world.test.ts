@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { SpatialHash } from '../src/core/spatial';
-import { enemyScaling, xpForLevel, BOSS_TIME, EVENTS } from '../src/content/waves';
+import { enemyScaling, xpForLevel, BOSS_TIME, EVENTS, WAVES, segmentAt, segmentAvgHp } from '../src/content/waves';
 import { ENEMIES } from '../src/content/enemies';
+import { ITEM_INDEX } from '../src/content/items';
+import { addItem } from '../src/game/items';
 import { CHARACTER_BY_ID, CHARACTERS } from '../src/content/characters';
 import { World, TICK } from '../src/game/world';
 import { EMPTY_INPUT, type InputFrame } from '../src/game/player';
@@ -31,15 +33,27 @@ describe('hash espacial', () => {
 });
 
 describe('escalonamento', () => {
-  it('cresce com o tempo e explode no modo infinito', () => {
-    const a = enemyScaling(0, 1, false);
-    const b = enemyScaling(600, 1, false);
-    const c = enemyScaling(BOSS_TIME + 300, 1, true);
-    const d = enemyScaling(BOSS_TIME + 300, 1, false);
+  it('vida derivada da linha de poder: cresce com o tempo e no modo infinito', () => {
+    const ctx = (t: number, endlessSec = 0) => ({ t, playerLevel: 1, endlessSec, waves: WAVES, hpMult: 1, dmgMult: 1 });
+    const a = enemyScaling(ctx(0));
+    const b = enemyScaling(ctx(600));
+    const c = enemyScaling(ctx(BOSS_TIME + 300, 300));
+    const d = enemyScaling(ctx(BOSS_TIME + 300));
     expect(a.hp).toBeCloseTo(1);
     expect(b.hp).toBeGreaterThan(3);
-    expect(c.hp).toBeGreaterThan(d.hp * 2);
+    expect(c.hp).toBeGreaterThan(d.hp * 1.5);
     expect(b.dmg).toBeGreaterThan(a.dmg);
+  });
+
+  it('sem degraus: a vida que entra por segundo sobe suavemente minuto a minuto', () => {
+    let prev = 0;
+    // a partir do minuto 3: antes disso a linha de poder cresce rápido de propósito (montagem da build)
+    for (let m = 3; m <= 15; m++) {
+      const s = segmentAt(m + 0.5, WAVES);
+      const inflow = s.rate * segmentAvgHp(s) * enemyScaling({ t: (m + 0.5) * 60, playerLevel: 1, endlessSec: 0, waves: WAVES, hpMult: 1, dmgMult: 1 }).hp;
+      if (prev) expect(inflow / prev).toBeLessThan(1.9);
+      prev = inflow;
+    }
   });
 
   it('curva de XP é crescente', () => {
@@ -138,7 +152,78 @@ describe('simulação da run', () => {
       w.step(EMPTY_INPUT, TICK);
     }
     expect(w.won).toBe(true);
+    expect(w.state).toBe('victory');
+    expect(w.hasNextStage).toBe(true);
+  });
+
+  it('vencer o Ato I leva ao Ato II com mapa e inimigos novos, mantendo a build', () => {
+    const w = new World({ seed: 12, character: CHARACTER_BY_ID.kael });
+    w.godMode = true;
+    w.applyOption({ type: 'weaponUp', id: 'arcane_bolt', rarity: 0 });
+    const oldTerrain = w.terrain;
+    w.state = 'victory';
+    w.advanceStage();
+    expect(w.stage).toBe(2);
+    expect(w.state).toBe('playing');
+    expect(w.terrain).not.toBe(oldTerrain);
+    expect(w.terrain.stage).toBe(2);
+    expect(w.player.weapons[0].level).toBe(2);
+    simulate(w, 30, 0.3);
+    const ids = new Set<string>();
+    for (let i = 0; i < w.enemies.s.count; i++) if (w.enemies.s.alive[i]) ids.add(ENEMIES[w.enemies.type[i]].id);
+    expect([...ids].some((id) => ENEMIES.find((e) => e.id === id)!.category === 'infernal')).toBe(true);
+  });
+
+  it('continuar no modo infinito liga o escalonamento infinito', () => {
+    const w = new World({ seed: 13, character: CHARACTER_BY_ID.kael });
+    w.time = BOSS_TIME + 10;
+    w.state = 'victory';
+    w.continueEndless();
     expect(w.endless).toBe(true);
+    expect(w.state).toBe('playing');
+  });
+
+  it('itens: baú dá item e o item muda o jogo (Coroa do Eclipse dobra o XP)', () => {
+    const w = new World({ seed: 14, character: CHARACTER_BY_ID.kael });
+    const xp0 = w.player.stats.get('xpGain');
+    addItem(w, 'eclipse_crown');
+    expect(w.player.stats.get('xpGain')).toBeGreaterThan(xp0 * 1.9);
+    addItem(w, 'eclipse_crown');
+    expect(w.itemCounts[ITEM_INDEX.eclipse_crown]).toBe(1);
+    w.player.gold = 9999;
+    w.addChest(20, 20, false, 'gold');
+    const before = w.itemCounts.reduce((a, b) => a + b, 0);
+    w.openChest(w.terrain.chests.length - 1);
+    expect(w.itemCounts.reduce((a, b) => a + b, 0)).toBeGreaterThan(before);
+  });
+
+  it('Mãos da Cova: ficar parado faz a terra atacar', () => {
+    const w = new World({ seed: 15, character: CHARACTER_BY_ID.brann });
+    w.godMode = true;
+    w.time = 150;
+    let hands = 0;
+    for (let k = 0; k < 10 * 60; k++) {
+      w.step(EMPTY_INPUT, TICK);
+      if (w.state !== 'playing') w.choose(0);
+      for (let i = 0; i < w.areas.s.count; i++) if (w.areas.s.alive[i] && w.areas.src[i] === 2) hands++;
+    }
+    expect(w.stillT).toBeGreaterThan(3);
+    expect(hands).toBeGreaterThan(0);
+  });
+
+  it('mercador vende itens por ouro', () => {
+    const w = new World({ seed: 16, character: CHARACTER_BY_ID.kael });
+    const idx = w.terrain.sites.findIndex((s) => s.kind === 'merchant');
+    expect(idx).toBeGreaterThanOrEqual(0);
+    w.player.gold = 5000;
+    w.openMerchant(idx);
+    expect(w.state).toBe('merchant');
+    expect(w.options.length).toBe(3);
+    w.choose(0);
+    expect(w.options[0].sold).toBe(true);
+    expect(w.player.gold).toBeLessThan(5000);
+    w.skip();
+    expect(w.state).toBe('playing');
   });
 
   it('evolui arma ao abrir baú com requisitos', () => {

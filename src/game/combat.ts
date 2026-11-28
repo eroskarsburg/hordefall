@@ -1,5 +1,7 @@
-﻿import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
+import { BOSS_SCALE_SHARE, COMBAT, DIRECTOR_XP_DAMPING, DROPS, ELITE } from '../content/balance';
+import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
 import { enemyScaling } from '../content/waves';
+import { ITEM_SLOT, itemDamageMult, onItemHit, onItemHurt, onItemKill, superCritChance } from './items';
 import {
   AR_BLAST, HIT_SLOTS, PK_STRAIGHT, PU_GOLD, PU_HEART, PU_MAGNET, PU_XP,
 } from './stores';
@@ -12,8 +14,8 @@ export function spawnEnemy(w: World, defIdx: number, x: number, z: number, elite
   const i = e.s.alloc();
   if (i < 0) return -1;
   const def = ENEMIES[defIdx];
-  const sc = enemyScaling(w.time, w.player.level, w.endless);
-  const eliteHp = elite ? 10 : 1;
+  const sc = enemyScaling(w.scalingCtx());
+  const eliteHp = elite ? ELITE.hp : 1;
   e.type[i] = defIdx;
   e.x[i] = e.px[i] = x;
   e.z[i] = e.pz[i] = z;
@@ -22,13 +24,13 @@ export function spawnEnemy(w: World, defIdx: number, x: number, z: number, elite
   e.dvx[i] = e.dvz[i] = e.dashT[i] = 0;
   // Chefes escalam pela metade: a luta não deve virar esponja de dano.
   const isBoss = isBossLike(def);
-  const hpMul = isBoss ? 1 + (sc.hp - 1) * 0.5 : sc.hp;
+  const hpMul = isBoss ? 1 + (sc.hp - 1) * BOSS_SCALE_SHARE : sc.hp;
   e.maxHp[i] = e.hp[i] = def.hp * hpMul * eliteHp;
   // Chefes/vilões também escalam o dano pela metade: o perigo vem dos padrões, não de números.
-  e.dmg[i] = def.damage * (isBoss ? 1 + (sc.dmg - 1) * 0.5 : sc.dmg) * (elite ? 1.5 : 1);
-  e.speed[i] = def.speed * (elite ? 1.08 : 1) * w.rng.range(0.92, 1.08);
-  e.radius[i] = def.radius * (elite ? 1.5 : 1);
-  e.scale[i] = def.scale * (elite ? 1.6 : 1);
+  e.dmg[i] = def.damage * (isBoss ? 1 + (sc.dmg - 1) * BOSS_SCALE_SHARE : sc.dmg) * (elite ? ELITE.dmg : 1);
+  e.speed[i] = def.speed * (elite ? ELITE.speed : 1) * w.rng.range(0.92, 1.08);
+  e.radius[i] = def.radius * (elite ? ELITE.radius : 1);
+  e.scale[i] = def.scale * (elite ? ELITE.scale : 1);
   e.flash[i] = 0;
   e.burnT[i] = e.burnDps[i] = e.burnTick[i] = 0;
   e.burnSlot[i] = -1;
@@ -101,7 +103,7 @@ export function spawnPickup(w: World, type: number, x: number, z: number, value:
 
 export function spawnArea(
   w: World, kind: number, x: number, z: number, r: number, life: number, delay: number, dmg: number,
-  slot: number, color: number, opts: { slow?: number; burn?: number; crit?: number; kb?: number; hurtsEnemies?: boolean } = {},
+  slot: number, color: number, opts: { slow?: number; burn?: number; crit?: number; kb?: number; hurtsEnemies?: boolean; src?: number } = {},
 ): number {
   const a = w.areas;
   const i = a.s.alloc();
@@ -122,6 +124,7 @@ export function spawnArea(
   a.crit[i] = opts.crit ?? 0;
   a.kb[i] = opts.kb ?? 0;
   a.hurtsEnemies[i] = opts.hurtsEnemies ? 1 : 0;
+  a.src[i] = opts.src ?? 0;
   return i;
 }
 
@@ -137,6 +140,10 @@ export function hitReady(w: World, ei: number, slot: number, cd: number): boolea
 }
 
 export function weaponIdForSlot(w: World, slot: number): string {
+  if (slot === ITEM_SLOT) return 'itens';
+  if (slot === 7) return 'habilidade';
+  if (slot === ITEM_SLOT) return 'itens';
+  if (slot === 7) return 'habilidade';
   return slot >= 0 && slot < w.player.weapons.length ? w.player.weapons[slot].def.id : 'ambiente';
 }
 
@@ -153,18 +160,27 @@ export function hitEnemy(
   const st = w.player.stats;
   let dmg = base;
   let crit = false;
+  let superCrit = false;
   if (canCrit && w.rng.next() < st.get('critChance') + critBonus) {
     crit = true;
     dmg *= st.get('critDamage');
+    // Olho do Abismo: supercrítico
+    const sc = superCritChance(w);
+    if (sc > 0 && w.rng.next() < sc) {
+      dmg *= 2;
+      superCrit = true;
+    }
   }
-  dmg *= w.rng.range(0.92, 1.08);
+  dmg *= w.rng.range(1 - COMBAT.damageJitter, 1 + COMBAT.damageJitter);
   const def = ENEMIES[e.type[i]];
   if (w.relic === 'holy_rosary' && (e.elite[i] || isBossLike(def))) dmg *= 1.3;
+  dmg *= itemDamageMult(w, i, def);
+  w.recentDmg += dmg;
   e.hp[i] -= dmg;
   e.flash[i] = 0.09;
 
   if (kb > 0) {
-    const res = e.elite[i] ? Math.max(def.kbResist, 0.6) : def.kbResist;
+    const res = e.elite[i] ? Math.max(def.kbResist, ELITE.kbResistMin) : def.kbResist;
     const k = kb * (1 - res);
     if (k > 0) {
       let dx = e.x[i] - fromX;
@@ -172,28 +188,30 @@ export function hitEnemy(
       const l = Math.hypot(dx, dz) || 1;
       dx /= l;
       dz /= l;
-      e.kbx[i] += dx * k * 2.2;
-      e.kbz[i] += dz * k * 2.2;
+      e.kbx[i] += dx * k * COMBAT.knockbackGain;
+      e.kbz[i] += dz * k * COMBAT.knockbackGain;
     }
   }
   if (burn > 0) {
-    e.burnT[i] = 3;
+    e.burnT[i] = COMBAT.burnDuration;
     if (burn > e.burnDps[i]) e.burnDps[i] = burn;
     e.burnSlot[i] = slot;
   }
   if (slow > 0) {
-    e.slowT[i] = 0.6;
+    e.slowT[i] = COMBAT.slowDuration;
     if (slow > e.slowAmt[i]) e.slowAmt[i] = slow;
   }
   const ls = st.get('lifesteal');
   if (ls > 0 && w.rng.next() < ls) {
     const p = w.player;
-    p.hp = Math.min(st.get('maxHp'), p.hp + 1);
+    const max = st.get('maxHp');
+    p.hp = Math.min(max, p.hp + COMBAT.lifesteal.flat + max * COMBAT.lifesteal.pctMaxHp);
   }
+  if (canCrit) onItemHit(w, i, dmg, crit);
 
   const wid = weaponIdForSlot(w, slot);
   w.damageBy[wid] = (w.damageBy[wid] ?? 0) + dmg;
-  w.fx.damage(e.x[i], e.y[i] + def.radius * e.scale[i] + 0.8, e.z[i], dmg, crit, i);
+  w.fx.damage(e.x[i], e.y[i] + def.radius * e.scale[i] + 0.8, e.z[i], dmg, superCrit ? 2 : crit ? 1 : 0, i);
   if (crit) w.fx.sfx('crit');
   else w.fx.sfx('hit');
   if (e.hp[i] <= 0) killEnemy(w, i, slot);
@@ -221,20 +239,22 @@ export function killEnemy(w: World, i: number, slot: number, dropLoot = true): v
   // Relíquia da Mira: quem morre queimando explode.
   if (burning && w.relic === 'ember_heart' && w.emberBudget > 0) {
     w.emberBudget--;
-    blastAround(w, x, z, 3.2, 10 * w.player.stats.get('damage'), 3, -1, 0, 0xff6d00);
+    w.deferBlast(x, z, 3.2, 10 * w.player.stats.get('damage'), 3, -1, 0xff6d00);
   }
+  onItemKill(w, x, z, elite || isBossLike(def));
 
   if (dropLoot) {
-    const xp = def.xp * (elite ? 12 : 1) * (w.bloodMoon > 0 ? 1.5 : 1);
-    if (xp >= 100) {
+    const damp = DIRECTOR_XP_DAMPING ? 1 / Math.max(1, w.spawner.director) : 1;
+    const xp = def.xp * (elite ? ELITE.xp : 1) * (w.bloodMoon > 0 ? 1.5 : 1) * damp;
+    if (xp >= DROPS.bigXpSplit) {
       for (let k = 0; k < 10; k++) spawnPickup(w, PU_XP, x + w.rng.range(-3, 3), z + w.rng.range(-3, 3), xp / 10);
     } else spawnPickup(w, PU_XP, x, z, xp);
     const gg = w.player.stats.get('goldGain');
-    if (w.rng.next() < 0.12) spawnPickup(w, PU_GOLD, x, z, Math.max(1, Math.round(w.rng.int(1, 4) * gg)));
-    if (w.rng.next() < 0.012) spawnPickup(w, PU_HEART, x, z, 20);
-    if (w.rng.next() < 0.0025) spawnPickup(w, PU_MAGNET, x, z, 0);
+    if (w.rng.next() < DROPS.goldChance) spawnPickup(w, PU_GOLD, x, z, Math.max(1, Math.round(w.rng.int(DROPS.goldMin, DROPS.goldMax) * gg)));
+    if (w.rng.next() < DROPS.heartChance) spawnPickup(w, PU_HEART, x, z, 20);
+    if (w.rng.next() < DROPS.magnetChance) spawnPickup(w, PU_MAGNET, x, z, 0);
     if (elite) {
-      for (let k = 0; k < 6; k++) spawnPickup(w, PU_GOLD, x + w.rng.range(-2, 2), z + w.rng.range(-2, 2), Math.round(3 * gg));
+      for (let k = 0; k < DROPS.eliteGoldPiles; k++) spawnPickup(w, PU_GOLD, x + w.rng.range(-2, 2), z + w.rng.range(-2, 2), Math.round(DROPS.eliteGoldValue * gg));
     }
   }
 
@@ -277,13 +297,14 @@ export function killEnemy(w: World, i: number, slot: number, dropLoot = true): v
 }
 
 /** Dano ao jogador, já com armadura e i-frames. */
-export function damagePlayer(w: World, amount: number, source = 'contato'): void {
+export function damagePlayer(w: World, amount: number, source = 'contato', strong = false): void {
   const p = w.player;
   if (p.iframes > 0 || w.state === 'dead' || w.godMode) return;
   const armor = p.stats.get('armor');
-  const dmg = amount * (50 / (50 + Math.max(0, armor)));
+  const dmg = amount * (COMBAT.armorK / (COMBAT.armorK + Math.max(0, armor))) * onItemHurt(w, strong);
   p.hp -= dmg;
-  p.iframes = 0.12;
+  p.iframes = COMBAT.hurtIframes;
+  w.fx.playerHit(dmg);
   p.hurtFlash = 0.25;
   w.damageTaken += dmg;
   w.damageFrom[source] = (w.damageFrom[source] ?? 0) + dmg;
@@ -293,7 +314,7 @@ export function damagePlayer(w: World, amount: number, source = 'contato'): void
   // Relíquia do Brann: devolve uma onda de choque.
   if (w.relic === 'martyr_shield' && w.time >= w.martyrT && p.hp > 0) {
     w.martyrT = w.time + 1;
-    blastAround(w, p.x, p.z, 5, 12 * p.stats.get('damage') + amount * 1.5, 10, -1, 0, 0xffcc80);
+    w.deferBlast(p.x, p.z, 5, 12 * p.stats.get('damage') + amount * 1.5, 10, -1, 0xffcc80);
   }
   if (p.hp <= 0) {
     if (p.revives > 0) {

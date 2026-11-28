@@ -1,4 +1,6 @@
-﻿import type { WaveEvent, WaveSegment } from './types';
+import { ENEMY_DMG, ENEMY_HP, ENDLESS, expectedDps, pressureAt, xpForLevelFormula } from './balance';
+import { ENEMY_BY_ID } from './enemies';
+import type { WaveEvent, WaveSegment } from './types';
 
 /** Duração da run até o chefe final (segundos). */
 export const BOSS_TIME = 900;
@@ -25,7 +27,7 @@ export const EVENTS: WaveEvent[] = [
   { at: 150, type: 'elite', enemy: 'ghoul', count: 1, message: 'Um Carniçal de elite fareja você!' },
   { at: 200, type: 'graves', enemy: 'skeleton', count: 30, message: 'Os túmulos se abrem!' },
   { at: 240, type: 'meteors', count: 18, message: 'Brasas infernais caem do céu!' },
-  { at: 300, type: 'villain', enemy: 'butcher', message: 'O CARNICEIRO sentiu seu cheiro…' },
+  { at: 360, type: 'villain', enemy: 'butcher', message: 'O CARNICEIRO sentiu seu cheiro…' },
   { at: 320, type: 'elite', enemy: 'abomination', count: 1, message: 'Uma Abominação de elite arrasta-se até você!' },
   { at: 330, type: 'bloodmoon', duration: 60, message: 'LUA DE SANGUE! Eles ficam mais rápidos — e valem mais.' },
   { at: 360, type: 'rush', enemy: 'skeleton', count: 40, message: 'Debandada de Esqueletos!' },
@@ -44,25 +46,95 @@ export const EVENTS: WaveEvent[] = [
   { at: BOSS_TIME, type: 'boss', enemy: 'devourer', count: 1, message: 'O DEVORADOR DO ECLIPSE ENGOLE A LUA' },
 ];
 
-export function segmentAt(minute: number): WaveSegment {
-  for (const s of WAVES) if (minute >= s.from && minute < s.to) return s;
-  return WAVES[WAVES.length - 1];
+/** Segmento de onda ativo no minuto `minute` de uma tabela. */
+export function segmentAt(minute: number, waves: WaveSegment[] = WAVES): WaveSegment {
+  for (const s of waves) if (minute >= s.from && minute < s.to) return s;
+  return waves[waves.length - 1];
 }
 
-/** XP necessário para passar do nível `level` ao próximo. */
+/** XP necessário para passar do nível `level` ao próximo (fórmula em balance.ts). */
 export function xpForLevel(level: number): number {
-  return Math.floor(6 + level * 3.6 + Math.pow(level, 1.6));
+  return xpForLevelFormula(level);
 }
 
-/** Multiplicadores de vida/dano dos inimigos por tempo (s), nível do jogador e modo infinito. */
-export function enemyScaling(t: number, playerLevel: number, endless: boolean): { hp: number; dmg: number } {
-  const m = t / 60;
-  let hp = 1 + 0.12 * m + 0.024 * m * m + 0.006 * Math.max(0, playerLevel - 1);
-  let dmg = 1 + 0.09 * m;
-  if (endless) {
-    const extra = Math.max(0, (t - BOSS_TIME) / 60);
-    hp *= Math.pow(1.18, extra);
-    dmg *= Math.pow(1.1, extra);
+const avgHpCache = new WeakMap<WaveSegment, number>();
+/** Vida base média ponderada da mistura de um segmento. */
+export function segmentAvgHp(s: WaveSegment): number {
+  let v = avgHpCache.get(s);
+  if (v === undefined) {
+    const tw = s.mix.reduce((a, x) => a + x.w, 0);
+    v = s.mix.reduce((a, x) => a + ENEMY_BY_ID[x.id].hp * x.w, 0) / tw;
+    avgHpCache.set(s, v);
   }
-  return { hp, dmg };
+  return v;
 }
+
+export interface ScalingCtx {
+  /** Segundos desde o início do ato. */
+  t: number;
+  playerLevel: number;
+  /** Segundos de modo infinito (0 se não estiver). */
+  endlessSec: number;
+  waves: WaveSegment[];
+  /** Multiplicadores do ato, do pesadelo e do diretor. */
+  hpMult: number;
+  dmgMult: number;
+  /** Segundos somados ao tempo na linha de poder (atos seguintes continuam a curva). */
+  powerOffsetSec?: number;
+}
+
+/**
+ * Multiplicadores de vida e dano dos inimigos comuns.
+ * Vida derivada da linha de poder (ver balance.ts): a vida que entra por segundo acompanha
+ * P(m)·pressão(m), independentemente de qual mistura de inimigos está ativa.
+ */
+export function enemyScaling(c: ScalingCtx): { hp: number; dmg: number } {
+  const m = c.t / 60;
+  const mp = (c.t + (c.powerOffsetSec ?? 0)) / 60;
+  const seg = segmentAt(m, c.waves);
+  const target = expectedDps(mp) * pressureAt(mp);
+  let hp = Math.max(ENEMY_HP.floor, target / (seg.rate * segmentAvgHp(seg)));
+  const expected = ENEMY_HP.expectedLevel.a + ENEMY_HP.expectedLevel.b * mp;
+  hp *= 1 + ENEMY_HP.perLevelAhead * Math.max(0, c.playerLevel - expected);
+  let dmg = 1 + ENEMY_DMG.slope * mp;
+  if (c.endlessSec > 0) {
+    const extra = c.endlessSec / 60;
+    hp *= Math.pow(ENDLESS.hpPerMin, extra);
+    dmg *= Math.pow(ENDLESS.dmgPerMin, extra);
+  }
+  return { hp: hp * c.hpMult, dmg: dmg * c.dmgMult };
+}
+
+// ---------------------------------------------------------------------------
+// ATO II — O Abismo de Cinzas
+// ---------------------------------------------------------------------------
+
+export const WAVES_ACT2: WaveSegment[] = [
+  { from: 0, to: 1, rate: 2.6, maxAlive: 90, mix: [{ id: 'husk', w: 3 }, { id: 'ash_spider', w: 1 }] },
+  { from: 1, to: 3, rate: 3.4, maxAlive: 160, mix: [{ id: 'husk', w: 3 }, { id: 'ash_spider', w: 1.5 }, { id: 'ember_wraith', w: 1 }, { id: 'gargoyle', w: 0.8 }] },
+  { from: 3, to: 5, rate: 4.4, maxAlive: 230, mix: [{ id: 'husk', w: 2.5 }, { id: 'ash_spider', w: 1.5 }, { id: 'magma_hound', w: 1 }, { id: 'cinder_eye', w: 0.7 }, { id: 'ember_wraith', w: 1 }] },
+  { from: 5, to: 8, rate: 5.6, maxAlive: 300, mix: [{ id: 'husk', w: 2 }, { id: 'magma_hound', w: 1.2 }, { id: 'bone_golem', w: 0.8 }, { id: 'cinder_eye', w: 0.8 }, { id: 'flayed', w: 0.8 }, { id: 'gargoyle', w: 1 }] },
+  { from: 8, to: 11, rate: 7, maxAlive: 400, mix: [{ id: 'husk', w: 1.5 }, { id: 'horned_demon', w: 1 }, { id: 'bone_golem', w: 1.2 }, { id: 'pyre_priest', w: 0.5 }, { id: 'flayed', w: 1.2 }, { id: 'ember_wraith', w: 1.2 }, { id: 'cinder_eye', w: 1 }] },
+  { from: 11, to: 15, rate: 9, maxAlive: 520, mix: [{ id: 'husk', w: 1 }, { id: 'horned_demon', w: 1.6 }, { id: 'bone_golem', w: 1.5 }, { id: 'pyre_priest', w: 0.7 }, { id: 'flayed', w: 1.4 }, { id: 'magma_hound', w: 1.4 }, { id: 'gargoyle', w: 1.2 }, { id: 'cinder_eye', w: 1 }] },
+  { from: 15, to: 9999, rate: 11.5, maxAlive: 660, mix: [{ id: 'horned_demon', w: 2 }, { id: 'bone_golem', w: 2 }, { id: 'pyre_priest', w: 1 }, { id: 'flayed', w: 1.6 }, { id: 'magma_hound', w: 1.6 }, { id: 'ember_wraith', w: 1.4 }, { id: 'cinder_eye', w: 1.2 }] },
+];
+
+export const EVENTS_ACT2: WaveEvent[] = [
+  { at: 20, type: 'swarm', enemy: 'gargoyle', count: 30, message: 'Gárgulas despencam das torres de obsidiana!' },
+  { at: 70, type: 'ring', enemy: 'husk', count: 40, message: 'As Cascas Calcinadas cercam você!' },
+  { at: 130, type: 'fog', duration: 40, message: 'Fumaça sulfúrica cobre o abismo…' },
+  { at: 170, type: 'elite', enemy: 'magma_hound', count: 2, message: 'Sabujos de Magma de elite farejam seu sangue!' },
+  { at: 230, type: 'meteors', count: 30, message: 'Chuva de rochas incandescentes!' },
+  { at: 290, type: 'villain', enemy: 'flayed_lord', message: 'O SENHOR ESFOLADO quer a sua pele.' },
+  { at: 330, type: 'bloodmoon', duration: 60, message: 'O ECLIPSE DE SANGUE COMEÇA!' },
+  { at: 380, type: 'graves', enemy: 'bone_golem', count: 16, message: 'Golems de ossos se erguem das cinzas!' },
+  { at: 450, type: 'rush', enemy: 'magma_hound', count: 40, message: 'Matilha de magma!' },
+  { at: 510, type: 'villain', enemy: 'cinder_witch', message: 'A BRUXA DE CINZAS desce do céu em chamas.' },
+  { at: 570, type: 'elite', enemy: 'pyre_priest', count: 2, message: 'Sacerdotes da Pira iniciam o rito!' },
+  { at: 600, type: 'miniboss', enemy: 'ash_knight', count: 1, message: 'O CAVALEIRO DE CINZAS ergue a lâmina!' },
+  { at: 660, type: 'swarm', enemy: 'ember_wraith', count: 50, message: 'Almas em brasa uivam ao seu redor!' },
+  { at: 720, type: 'ring', enemy: 'horned_demon', count: 22, message: 'Os Demônios Cornífero fecham o círculo!' },
+  { at: 780, type: 'bloodmoon', duration: 60, message: 'O CÉU QUEIMA!' },
+  { at: 840, type: 'meteors', count: 50, message: 'O abismo cospe fogo!' },
+  { at: BOSS_TIME, type: 'boss', enemy: 'ash_mother', count: 1, message: 'A MÃE DAS CINZAS ABRE OS OLHOS' },
+];

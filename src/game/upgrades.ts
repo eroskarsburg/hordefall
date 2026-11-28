@@ -1,25 +1,31 @@
 import { Rng, weightedIndex } from '../core/rng';
 import { scaleModifier, type Modifier, type StatId } from '../core/stats';
+import { ITEMS_PER_FILLER_LEVELUP, RARITY, UPGRADE_POOL } from '../content/balance';
+import { ITEMS, ITEM_BY_ID, type ItemDef } from '../content/items';
 import { BASE_WEAPONS, WEAPONS, WEAPON_BY_ID } from '../content/weapons';
 import { PASSIVES, PASSIVE_BY_ID } from '../content/passives';
 import type { WeaponStats } from '../content/types';
 
-export type Rarity = 0 | 1 | 2 | 3;
-export const RARITY_NAMES = ['Comum', 'Raro', 'Épico', 'Lendário'] as const;
-export const RARITY_MULT = [1, 1.35, 1.75, 2.3] as const;
-export const RARITY_BASE_WEIGHTS = [62, 25, 10, 3] as const;
-export const RARITY_COLORS = ['#cfd8dc', '#4fc3f7', '#ce93d8', '#ffca28'] as const;
+export type Rarity = 0 | 1 | 2 | 3 | 4;
+export const RARITY_NAMES = RARITY.names;
+export const RARITY_MULT = RARITY.mult;
+export const RARITY_BASE_WEIGHTS = RARITY.baseWeights;
+export const RARITY_COLORS = RARITY.colors;
 
-export const MAX_WEAPONS = 6;
-export const MAX_PASSIVES = 6;
+export const MAX_WEAPONS = UPGRADE_POOL.maxWeapons;
+export const MAX_PASSIVES = UPGRADE_POOL.maxPassives;
 
-export type OptionType = 'newWeapon' | 'weaponUp' | 'newPassive' | 'passiveUp' | 'statBuff' | 'gold' | 'heal';
+export type OptionType = 'newWeapon' | 'weaponUp' | 'newPassive' | 'passiveUp' | 'statBuff' | 'gold' | 'heal' | 'item';
 
 export interface UpgradeOption {
   type: OptionType;
   id: string;
   rarity: Rarity;
   mod?: Modifier;
+  /** Preço em ouro (ofertas do mercador). */
+  price?: number;
+  /** Já comprado (mercador). */
+  sold?: boolean;
 }
 
 export interface Loadout {
@@ -31,14 +37,25 @@ export interface Loadout {
 export const EVOLVED_FROM: Record<string, string> = {};
 for (const w of WEAPONS) if (w.evolution) EVOLVED_FROM[w.evolution.into] = w.id;
 
-/** Pesos de raridade: a sorte multiplica as raridades altas exponencialmente. */
+/** Pesos de raridade: a sorte multiplica as raridades altas exponencialmente (ver RARITY). */
 export function rarityWeights(luck: number): number[] {
   const l = Math.max(0, luck);
-  return RARITY_BASE_WEIGHTS.map((w, i) => w * Math.pow(1 + l * 1.5, i));
+  return RARITY_BASE_WEIGHTS.map((w, i) => w * Math.pow(1 + l * RARITY.luckGain, i));
 }
 
 export function rollRarity(rng: Rng, luck: number): Rarity {
   return Math.max(0, weightedIndex(rarityWeights(luck), rng.next())) as Rarity;
+}
+
+/** Sorteia um item (raridade pela sorte; se não houver item daquela raridade, desce). */
+export function rollItem(rng: Rng, luck: number, available: readonly ItemDef[], minRarity = 0): ItemDef | null {
+  if (!available.length) return null;
+  let r = Math.max(minRarity, rollRarity(rng, luck));
+  for (; r >= 0; r--) {
+    const pool = available.filter((i) => i.rarity === r);
+    if (pool.length) return rng.pick(pool);
+  }
+  return rng.pick(available);
 }
 
 interface Candidate {
@@ -49,6 +66,7 @@ interface Candidate {
 
 export function candidates(l: Loadout, banished: ReadonlySet<string>): Candidate[] {
   const out: Candidate[] = [];
+  const W = UPGRADE_POOL.weights;
   const ownedBase = new Set<string>();
   for (const w of l.weapons) {
     ownedBase.add(w.id);
@@ -56,16 +74,21 @@ export function candidates(l: Loadout, banished: ReadonlySet<string>): Candidate
   }
   const ownedP = new Set(l.passives.map((p) => p.id));
 
-  for (const w of l.weapons) if (w.level < w.maxLevel && !banished.has(w.id)) out.push({ type: 'weaponUp', id: w.id, w: 1.3 });
+  for (const w of l.weapons) if (w.level < w.maxLevel && !banished.has(w.id)) out.push({ type: 'weaponUp', id: w.id, w: W.weaponUp });
   if (l.weapons.length < MAX_WEAPONS)
-    for (const d of BASE_WEAPONS) if (!ownedBase.has(d.id) && !banished.has(d.id)) out.push({ type: 'newWeapon', id: d.id, w: 0.8 });
-  for (const p of l.passives) if (p.level < p.maxLevel && !banished.has(p.id)) out.push({ type: 'passiveUp', id: p.id, w: 1 });
+    for (const d of BASE_WEAPONS) if (!ownedBase.has(d.id) && !banished.has(d.id)) out.push({ type: 'newWeapon', id: d.id, w: W.newWeapon });
+  for (const p of l.passives) if (p.level < p.maxLevel && !banished.has(p.id)) out.push({ type: 'passiveUp', id: p.id, w: W.passiveUp });
   if (l.passives.length < MAX_PASSIVES)
-    for (const d of PASSIVES) if (!ownedP.has(d.id) && !banished.has(d.id)) out.push({ type: 'newPassive', id: d.id, w: 0.55 });
+    for (const d of PASSIVES)
+      if (!ownedP.has(d.id) && !banished.has(d.id)) out.push({ type: 'newPassive', id: d.id, w: d.cursed ? W.cursedPassive : W.newPassive });
   return out;
 }
 
-/** Sorteia até `count` opções distintas (sem reposição). Completa com ouro/cura se faltar. */
+/**
+ * Sorteia até `count` opções distintas (sem reposição).
+ * Se faltar opção (armas e tomos no máximo), completa com ITENS (quando `items` é dado) e só
+ * depois com ouro/cura — assim o fim da run continua tendo decisões.
+ */
 export function rollOptions(
   rng: Rng,
   l: Loadout,
@@ -73,6 +96,7 @@ export function rollOptions(
   luck: number,
   count = 3,
   exclude: ReadonlySet<string> = new Set(),
+  items?: readonly ItemDef[],
 ): UpgradeOption[] {
   const pool = candidates(l, banished).filter((c) => !exclude.has(c.id));
   const out: UpgradeOption[] = [];
@@ -82,6 +106,17 @@ export function rollOptions(
     const isNew = c.type === 'newWeapon' || c.type === 'newPassive';
     out.push({ type: c.type, id: c.id, rarity: isNew ? 0 : rollRarity(rng, luck) });
   }
+  if (items) {
+    const avail = items.filter((i) => !exclude.has(i.id));
+    let added = 0;
+    for (let tries = 0; out.length < count && added < ITEMS_PER_FILLER_LEVELUP && tries < 12; tries++) {
+      const it = rollItem(rng, luck, avail);
+      if (!it) break;
+      if (out.some((o) => o.id === it.id)) continue;
+      out.push({ type: 'item', id: it.id, rarity: it.rarity });
+      added++;
+    }
+  }
   const fillers: OptionType[] = ['heal', 'gold'];
   while (out.length < count && fillers.length > 0) {
     const t = fillers.shift()!;
@@ -89,6 +124,7 @@ export function rollOptions(
   }
   return out;
 }
+export const ITEM_POOL = ITEMS;
 
 const SHRINE_BUFFS: Modifier[] = [
   { stat: 'damage', pct: 0.08 },
@@ -178,17 +214,21 @@ export function describeOption(o: UpgradeOption, currentLevel = 0): OptionText {
     }
     case 'newPassive': {
       const d = PASSIVE_BY_ID[o.id];
-      return { icon: d.icon, title: d.name, tag: 'Novo tomo', lines: d.perLevel.map(describeModifier) };
+      return { icon: d.icon, title: d.name, tag: d.cursed ? 'Tomo maldito' : 'Novo tomo', lines: d.perLevel.map(describeModifier) };
     }
     case 'passiveUp': {
       const d = PASSIVE_BY_ID[o.id];
       return { icon: d.icon, title: d.name, tag: `Nível ${currentLevel + 1}`, lines: d.perLevel.map((m) => describeModifier(scaleModifier(m, k))) };
     }
     case 'statBuff':
-      return { icon: '✧', title: 'Bênção do Santuário', tag: 'Permanente', lines: [describeModifier(o.mod!)] };
+      return { icon: 'statBuff', title: 'Bênção do Santuário', tag: 'Permanente', lines: [describeModifier(o.mod!)] };
+    case 'item': {
+      const d = ITEM_BY_ID[o.id];
+      return { icon: d.icon, title: d.name, tag: `Item `, lines: [d.desc] };
+    }
     case 'gold':
-      return { icon: '🪙', title: 'Bolsa de Ouro', tag: 'Recompensa', lines: ['+25 de ouro'] };
+      return { icon: 'goldGain', title: 'Bolsa de Ouro', tag: 'Recompensa', lines: [`+${UPGRADE_POOL.fillerGold} de ouro`] };
     case 'heal':
-      return { icon: '♥', title: 'Poção Vital', tag: 'Recompensa', lines: ['Recupera 40% da vida'] };
+      return { icon: 'heal', title: 'Poção Vital', tag: 'Recompensa', lines: [`Recupera ${Math.round(UPGRADE_POOL.fillerHealPct * 100)}% da vida`] };
   }
 }

@@ -1,11 +1,12 @@
 export type SfxName =
   | 'hit' | 'crit' | 'kill' | 'gem' | 'gold' | 'levelup' | 'hurt' | 'explode' | 'shoot'
   | 'zap' | 'chest' | 'shrine' | 'boss' | 'dash' | 'jump' | 'heal' | 'evolve' | 'warn' | 'click'
-  | 'growl' | 'blink' | 'bell' | 'ability' | 'altar' | 'villainDown';
+  | 'growl' | 'blink' | 'bell' | 'ability' | 'altar' | 'villainDown' | 'heartbeat' | 'itemGet';
 
 /** Interface entre a simulação e a apresentação (render/áudio/UI). */
 export interface FxSink {
-  damage(x: number, y: number, z: number, amount: number, crit: boolean, enemy: number): void;
+  /** kind: 0 normal · 1 crítico · 2 supercrítico */
+  damage(x: number, y: number, z: number, amount: number, kind: number, enemy: number): void;
   burst(x: number, y: number, z: number, color: number, count: number, speed?: number): void;
   lightning(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: number): void;
   cone(x: number, y: number, z: number, angle: number, range: number, color: number): void;
@@ -13,6 +14,12 @@ export interface FxSink {
   shake(amount: number): void;
   hitstop(seconds: number): void;
   toast(text: string, kind?: 'info' | 'warn' | 'good' | 'boss'): void;
+  /** Subiu de nível (flash, onda de choque, câmera lenta). */
+  levelUp(): void;
+  /** Item obtido (destaque na HUD). */
+  itemGet(id: string): void;
+  /** Jogador levou dano (número vermelho, tremida da barra). */
+  playerHit(amount: number): void;
 }
 
 export const NOOP_FX: FxSink = {
@@ -24,4 +31,7 @@ export const NOOP_FX: FxSink = {
   shake() {},
   hitstop() {},
   toast() {},
+  levelUp() {},
+  itemGet() {},
+  playerHit() {},
 };

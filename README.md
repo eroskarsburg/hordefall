@@ -37,11 +37,12 @@ Cada push em `main` publica o jogo no GitHub Pages pelo workflow `.github/workfl
 | Pular (pule ao pousar para manter o embalo) | Espaço | A |
 | Dash (segure para deslizar ladeira abaixo) | Shift | B / RB |
 | Habilidade do herói | F | LB |
-| Abrir baú / usar altar | E | X |
+| Abrir baú / usar altar / falar com o mercador | E | X |
 | Alternar mira manual/automática | Q | — |
 | Pausar | Esc / P | Start |
 | Level-up: escolher / reroll / pular | 1-3 / R / X | ←→ + A / Y |
 | Overlay de debug | F3 | — |
+| Painel de balanceamento (com `?dev`) | F4 | — |
 
 ## Conteúdo
 
@@ -54,6 +55,12 @@ Cada push em `main` publica o jogo no GitHub Pages pelo workflow `.github/workfl
 - **Mapa procedural ~3x maior** por seed, com 4 biomas (cemitério, floresta morta, pântano, ruínas), 7 tipos de obstáculo, **3 covis de vilão**, 48 baús de 5 tipos (caixote, ferro, relicário dourado, baú de sangue e **mímico**), fogueiras que curam, altares de sangue e 20 santuários.
 - **Eventos**: lua de sangue, névoa densa, túmulos que se abrem, enxames de morcegos e ratos, cercos, debandadas, brasas infernais e elites.
 - **Diretor de dificuldade**: alivia quando sua vida está baixa e aperta quando você está sobrando.
+- **Ato II — O Abismo de Cinzas**: ao matar a Devoradora (15:00), um portal leva a um segundo mapa com lava, céu em brasa, 10 inimigos novos, 3 vilões e a chefe **Mãe das Cinzas**. A dificuldade continua a curva do Ato I.
+- **27 itens em 5 raridades** (Comum → Lendário) com gatilhos (ao acertar, ao matar, ao pular, ao critar, ao sofrer dano), limite de cópias por raridade, vindos de baús e do **Mercador Encapuzado** (compre com ouro, reroll de ofertas).
+- **Tomos malditos**: bônus forte com custo (Fúria, Frenesi, Gula, Sacrifício, Vidro).
+- **Anti-`parado mata tudo`**: diretor por saturação (mais inimigos quando a tela esvazia), **Mãos da Cova** (ficar parado atrai mãos que agarram) e **Embalo** (correr dá até +20% de dano).
+- **Pesadelo 1–5**: mais vida, dano e spawn, com mais essência. Desbloqueia ao vencer.
+- **HUD polida**: vida com dano atrasado, cura, escudo e batimento em vida baixa; XP com brilho; level up com flash, onda e câmera lenta; cartas com números `Dano: 12 → 15`; moedas 3D quicando com ímã e contador rolante; ícones com raridade, recarga radial e tooltips; números de dano por tipo; barra de chefe com fases. Cores, tempos e easings em `src/ui/theme.ts`.
 - **Meta-progressão**: a essência ganha nas runs compra melhorias permanentes, rerolls, banimentos, pulos e revive. São 11 conquistas. O save fica no `localStorage` com versionamento e migração.
 
 ## Arquitetura
@@ -105,6 +112,11 @@ Stats efetivos de arma (`src/game/weaponStats.ts`):
 | `?god` | invulnerável |
 | `?stress=600` | mantém 600 inimigos vivos (com god mode) para medir performance |
 | `?debug` | abre o overlay F3 |
+| `?dev` | habilita o painel de balanceamento (F4): +nível, ouro, itens, spawn, vilão, ir ao chefe, Ato II |
+| `?act2` | começa direto no Ato II |
+| `?nightmare=3` | começa no nível de pesadelo 3 |
+
+Balanceamento: todos os números em `src/content/balance.ts`; `npm run sim` (bot joga com cada herói, log em `balance.log`; `SIM_SEEDS=1,2,3`) e `npm run dps` (DPS por arma). Documentação em `docs/balanceamento/`.
 
 No modo dev, `window.__hf` expõe `{ world, renderer, save }` para inspeção no console.
 

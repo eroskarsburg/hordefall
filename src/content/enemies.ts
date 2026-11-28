@@ -1,4 +1,4 @@
-﻿import type { EnemyCategory, EnemyDef } from './types';
+import type { EnemyCategory, EnemyDef } from './types';
 
 export const CATEGORY_INFO: Record<EnemyCategory, { name: string; color: string; desc: string }> = {
   undead: { name: 'Mortos-Vivos', color: '#9ccc65', desc: 'Corpos que a terra devolveu.' },
@@ -7,6 +7,7 @@ export const CATEGORY_INFO: Record<EnemyCategory, { name: string; color: string;
   aberration: { name: 'Aberrações', color: '#f06292', desc: 'Carne que esqueceu a forma certa.' },
   occult: { name: 'Ocultistas', color: '#ce93d8', desc: 'Os que chamaram a noite.' },
   demon: { name: 'Demônios', color: '#ff7043', desc: 'Vieram pelo cheiro de enxofre.' },
+  infernal: { name: 'Infernais', color: '#ff6d00', desc: 'Os que moram abaixo do cemitério, no Abismo de Cinzas (Ato II).' },
   villain: { name: 'Vilões', color: '#ff1744', desc: 'Nomes sussurrados em velórios.' },
   boss: { name: 'Chefes', color: '#d500f9', desc: 'O fim da noite.' },
 };
@@ -71,8 +72,37 @@ export const ENEMIES: EnemyDef[] = [
     hp: 1800, speed: 3.4, damage: 12, radius: 1.4, xp: 80, behavior: 'villain', shape: 'witch', color: 0x3e5a2c, glow: 0x76ff03, scale: 2.4, kbResist: 0.9 },
   { id: 'reaper', name: 'O Ceifador', category: 'villain', lore: 'Não corre. Não precisa. Ele sempre chega.',
     hp: 9000, speed: 4.6, damage: 40, radius: 1.6, xp: 300, behavior: 'villain', shape: 'reaper', color: 0x141018, glow: 0xb388ff, scale: 2.8, kbResist: 1 },
+  // ---- Ato II: O Abismo de Cinzas ----
+  { id: 'husk', name: 'Casca Calcinada', category: 'infernal', lore: 'Um morto que queimou por dentro e continuou andando. Ainda fumega.',
+    hp: 16, speed: 4.4, damage: 7, radius: 0.6, xp: 2, behavior: 'chase', shape: 'ghoul', color: 0x3a2620, glow: 0xff6d00, scale: 1, kbResist: 0.1 },
+  { id: 'ash_spider', name: 'Aranha de Cinzas', category: 'infernal', lore: 'Tece teias de brasa. Corre em bandos sobre a lava fria.',
+    hp: 12, speed: 7.6, damage: 6, radius: 0.6, xp: 2, behavior: 'chase', shape: 'spider', color: 0x5a1a10, glow: 0xffab40, scale: 1.1, kbResist: 0.1 },
+  { id: 'ember_wraith', name: 'Alma em Brasa', category: 'infernal', lore: 'O fantasma de quem morreu na fogueira. Ainda grita.',
+    hp: 18, speed: 5.4, damage: 8, radius: 0.5, xp: 2, behavior: 'flyer', shape: 'wraith', color: 0xff8a40, glow: 0xffe0b2, scale: 1, kbResist: 0 },
+  { id: 'gargoyle', name: 'Gárgula', category: 'infernal', lore: 'Pedra que aprendeu a ter fome. Mergulha das torres de obsidiana.',
+    hp: 14, speed: 7.2, damage: 6, radius: 0.5, xp: 1, behavior: 'flyer', shape: 'bat', color: 0x6a6460, glow: 0xff3d00, scale: 1.1, kbResist: 0.2 },
+  { id: 'magma_hound', name: 'Sabujo de Magma', category: 'infernal', lore: 'Investe deixando pegadas de fogo. Sempre em matilha.',
+    hp: 40, speed: 6.4, damage: 12, radius: 0.75, xp: 4, behavior: 'charger', shape: 'hound', color: 0x7a2a10, glow: 0xffd740, scale: 1.2, kbResist: 0.3 },
+  { id: 'cinder_eye', name: 'Olho de Cinzas', category: 'infernal', lore: 'Arde sem pálpebras e cospe gotas de magma.',
+    hp: 26, speed: 3.6, damage: 10, radius: 0.6, xp: 3, behavior: 'ranged', shape: 'eye', color: 0x8a3a10, glow: 0xffea00, scale: 1.1, kbResist: 0.2 },
+  { id: 'bone_golem', name: 'Golem de Ossos', category: 'infernal', lore: 'Mil ossos fundidos pelo calor num só corpo. Lento e incansável.',
+    hp: 110, speed: 2.8, damage: 18, radius: 1.2, xp: 8, behavior: 'chase', shape: 'abomination', color: 0xd8ccb0, glow: 0xff6d00, scale: 1.7, kbResist: 0.85 },
+  { id: 'flayed', name: 'Esfolado', category: 'infernal', lore: 'Sem pele, sem medo. Rosna e dispara contra você.',
+    hp: 60, speed: 5, damage: 15, radius: 0.9, xp: 6, behavior: 'charger', shape: 'butcher', color: 0xa03028, glow: 0xffffff, scale: 1.3, kbResist: 0.5 },
+  { id: 'horned_demon', name: 'Demônio Cornífero', category: 'infernal', lore: 'Guarda os portões do abismo. Agora guarda você.',
+    hp: 90, speed: 4.2, damage: 16, radius: 1.0, xp: 8, behavior: 'chase', shape: 'imp', color: 0x8a1a10, glow: 0xffc400, scale: 1.8, kbResist: 0.6 },
+  { id: 'pyre_priest', name: 'Sacerdote da Pira', category: 'infernal', lore: 'Reza em chamas. Cada oração tira uma Casca das cinzas.',
+    hp: 70, speed: 2.8, damage: 8, radius: 0.8, xp: 8, behavior: 'summoner', shape: 'cultist', color: 0x5a1a08, glow: 0xff9100, scale: 1.3, kbResist: 0.5, summons: 'husk' },
+  { id: 'ash_knight', name: 'O Cavaleiro de Cinzas', category: 'villain', lore: 'Jurou proteger a Mãe das Cinzas. Juramento é tudo o que restou dele.',
+    hp: 4200, speed: 3.8, damage: 22, radius: 2.2, xp: 150, behavior: 'miniboss', shape: 'gravedigger', color: 0x3a2a24, glow: 0xff6d00, scale: 3.1, kbResist: 0.95 },
+  { id: 'flayed_lord', name: 'O Senhor Esfolado', category: 'villain', lore: 'Coleciona peles. A sua combina com o resto.',
+    hp: 2600, speed: 3.8, damage: 15, radius: 1.8, xp: 100, behavior: 'villain', shape: 'butcher', color: 0xb04030, glow: 0xffffff, scale: 2.6, kbResist: 0.95 },
+  { id: 'cinder_witch', name: 'A Bruxa de Cinzas', category: 'villain', lore: 'Irmã da Bruxa do Pântano. Prefere fogo a veneno.',
+    hp: 2400, speed: 3.6, damage: 14, radius: 1.4, xp: 100, behavior: 'villain', shape: 'witch', color: 0x6a1a10, glow: 0xff9100, scale: 2.5, kbResist: 0.9 },
+  { id: 'ash_mother', name: 'A Mãe das Cinzas', category: 'boss', lore: 'Ela deu à luz o fogo que queimou o mundo. Agora quer o seu.',
+    hp: 18000, speed: 3.4, damage: 34, radius: 3.4, xp: 900, behavior: 'boss', shape: 'witch', color: 0x8a1a08, glow: 0xffab00, scale: 4.6, kbResist: 1 },
   { id: 'devourer', name: 'O Devorador do Eclipse', category: 'boss', lore: 'A boca que engoliu a lua. Quando ela cair, a noite acaba.',
-    hp: 12000, speed: 3.2, damage: 30, radius: 3.2, xp: 600, behavior: 'boss', shape: 'boss', color: 0x3a0f3f, glow: 0xff1744, scale: 4.5, kbResist: 1 },
+    hp: 16000, speed: 3.4, damage: 32, radius: 3.2, xp: 600, behavior: 'boss', shape: 'boss', color: 0x3a0f3f, glow: 0xff1744, scale: 4.5, kbResist: 1 },
 ];
 
 export const ENEMY_INDEX: Record<string, number> = Object.fromEntries(ENEMIES.map((e, i) => [e.id, i]));

@@ -1,9 +1,11 @@
 import { ENEMY_CAP } from '../game/stores';
 import type { World } from '../game/world';
+import { THEME } from '../ui/theme';
 import type { GameRenderer } from './renderer';
 
 const CAP = 220;
-const LIFE = 0.8;
+const LIFE = THEME.time.dmgLife;
+const backOut = (t: number) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2);
 
 export function formatNum(v: number): string {
   if (v >= 1e6) return (v / 1e6).toFixed(1).replace('.0', '') + 'M';
@@ -24,7 +26,10 @@ export class Overlay {
   private readonly z = new Float32Array(CAP);
   private readonly val = new Float32Array(CAP);
   private readonly age = new Float32Array(CAP);
+  /** 0 normal · 1 crítico · 2 supercrítico · 3 cura · 4 dano recebido */
   private readonly crit = new Uint8Array(CAP);
+  /** Deslocamento lateral aleatório (px), para os números não se empilharem. */
+  private readonly jx = new Float32Array(CAP);
   private readonly enemy = new Int32Array(CAP);
   private readonly byEnemy = new Int16Array(ENEMY_CAP).fill(-1);
   private readonly pt = { x: 0, y: 0, behind: false };
@@ -48,11 +53,17 @@ export class Overlay {
   }
 
   addDamage(x: number, y: number, z: number, amount: number, crit: boolean, enemy: number): void {
-    if (!this.enabled) return;
+    // supercrítico: dano de crítico muito acima do normal é marcado pelo chamador como amount negativo? não: usa a razão
+    this.addFloat(x, y, z, amount, crit ? 1 : 0, enemy);
+  }
+
+  /** Número flutuante de qualquer tipo (ver crit). enemy agrega acertos seguidos no mesmo alvo. */
+  addFloat(x: number, y: number, z: number, amount: number, kind: number, enemy = -1): void {
+    if (!this.enabled && kind < 3) return;
     const k = enemy >= 0 ? this.byEnemy[enemy] : -1;
     if (k >= 0 && k < this.n && this.enemy[k] === enemy && this.age[k] < 0.35) {
       this.val[k] += amount;
-      if (crit) this.crit[k] = 1;
+      if (kind > this.crit[k]) this.crit[k] = kind;
       this.x[k] = x;
       this.y[k] = y;
       this.z[k] = z;
@@ -72,7 +83,8 @@ export class Overlay {
     this.z[i] = z;
     this.val[i] = amount;
     this.age[i] = 0;
-    this.crit[i] = crit ? 1 : 0;
+    this.crit[i] = kind;
+    this.jx[i] = (Math.random() - 0.5) * 34;
     this.enemy[i] = enemy;
     if (enemy >= 0) this.byEnemy[enemy] = i;
   }
@@ -93,19 +105,31 @@ export class Overlay {
         continue;
       }
       const t = this.age[i] / LIFE;
-      r.project(this.x[i], this.y[i] + t * 1.4, this.z[i], this.pt);
+      const kind = this.crit[i];
+      // sobe desacelerando; dano recebido cai um pouco antes de sumir
+      const rise = kind === 4 ? 1.2 * Math.sin(t * Math.PI) : 1.6 * (1 - (1 - t) * (1 - t));
+      r.project(this.x[i], this.y[i] + rise, this.z[i], this.pt);
       if (this.pt.behind) continue;
       const v = this.val[i];
-      const big = this.crit[i] === 1;
-      const size = (13 + Math.min(14, Math.log10(Math.max(1, v)) * 4)) * (big ? 1.35 : 1) * (t < 0.12 ? 1 + (0.12 - t) * 4 : 1);
-      ctx.globalAlpha = t > 0.7 ? (1 - t) / 0.3 : 1;
-      ctx.font = `900 ${size.toFixed(0)}px "Trebuchet MS", system-ui, sans-serif`;
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = 'rgba(20,10,30,0.85)';
-      const s = formatNum(v) + (big ? '!' : '');
-      ctx.strokeText(s, this.pt.x, this.pt.y);
-      ctx.fillStyle = big ? '#ffd740' : '#ffffff';
-      ctx.fillText(s, this.pt.x, this.pt.y);
+      const S = THEME.size;
+      const mult = kind === 1 ? S.dmgCrit : kind === 2 ? S.dmgSuper : kind === 4 ? S.dmgPlayer : 1;
+      // 'pop': cresce rápido e assenta (easeOutBack)
+      const pop = t < 0.15 ? 0.6 + 0.4 * backOut(t / 0.15) : 1;
+      const size = (S.dmgBase + Math.min(14, Math.log10(Math.max(1, v)) * 4)) * mult * pop;
+      ctx.globalAlpha = t > 0.72 ? (1 - t) / 0.28 : 1;
+      ctx.font = `900 ${size.toFixed(0)}px Cinzel, "Trebuchet MS", serif`;
+      ctx.lineWidth = kind >= 1 ? 5 : 3.5;
+      ctx.strokeStyle = THEME.color.outline;
+      const s = (kind === 3 ? '+' : kind === 4 ? '−' : '') + formatNum(v) + (kind === 1 ? '!' : kind === 2 ? '!!' : '');
+      const px = this.pt.x + this.jx[i] * (0.4 + t);
+      ctx.strokeText(s, px, this.pt.y);
+      ctx.fillStyle = kind === 1 ? THEME.color.dmgCrit : kind === 2 ? THEME.color.dmgSuper : kind === 3 ? THEME.color.dmgHeal : kind === 4 ? THEME.color.dmgPlayer : THEME.color.dmgNormal;
+      if (kind === 1 || kind === 2) {
+        ctx.shadowColor = ctx.fillStyle;
+        ctx.shadowBlur = 10;
+      }
+      ctx.fillText(s, px, this.pt.y);
+      ctx.shadowBlur = 0;
     }
     ctx.globalAlpha = 1;
     this.drawArrows(r, w);
@@ -121,6 +145,7 @@ export class Overlay {
       this.val[i] = this.val[last];
       this.age[i] = this.age[last];
       this.crit[i] = this.crit[last];
+      this.jx[i] = this.jx[last];
       this.enemy[i] = this.enemy[last];
       if (this.enemy[i] >= 0 && this.byEnemy[this.enemy[i]] === last) this.byEnemy[this.enemy[i]] = i;
     }

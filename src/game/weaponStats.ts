@@ -1,4 +1,5 @@
 import type { StatBlock } from '../core/stats';
+import { COMBAT } from '../content/balance';
 import type { WeaponDef, WeaponStats } from '../content/types';
 
 export const WEAPON_STAT_KEYS: (keyof WeaponStats)[] = [
@@ -26,7 +27,7 @@ export function addScaled(into: WeaponStats, add: Partial<WeaponStats>, k: numbe
 export function computeWeaponStats(def: WeaponDef, bonus: WeaponStats, s: Readonly<StatBlock>, out: WeaponStats): WeaponStats {
   const b = def.base;
   out.damage = Math.max(0, b.damage + bonus.damage) * s.damage;
-  out.cooldown = Math.max(b.cooldown * 0.25, b.cooldown + bonus.cooldown) / s.attackSpeed;
+  out.cooldown = Math.max(b.cooldown * COMBAT.minCooldownFrac, b.cooldown + bonus.cooldown) / s.attackSpeed;
   out.amount = Math.max(0, Math.floor(b.amount + bonus.amount + s.amount + 1e-6));
   out.area = Math.max(0.2, b.area + bonus.area) * s.area;
   out.duration = Math.max(0.1, b.duration + bonus.duration) * s.duration;
@@ -35,6 +36,6 @@ export function computeWeaponStats(def: WeaponDef, bonus: WeaponStats, s: Readon
   out.knockback = Math.max(0, b.knockback + bonus.knockback) * s.knockback;
   out.crit = b.crit + bonus.crit;
   out.burn = Math.max(0, b.burn + bonus.burn) * s.damage;
-  out.slow = Math.min(0.8, Math.max(0, b.slow + bonus.slow));
+  out.slow = Math.min(COMBAT.maxSlow, Math.max(0, b.slow + bonus.slow));
   return out;
 }

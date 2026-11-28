@@ -1,4 +1,5 @@
 import { blastAround, hitEnemy, hitReady, spawnArea } from './combat';
+import { abilityCdMult } from './items';
 import { AR_BLAST, AR_POOL, PU_XP } from './stores';
 import { PLAY_HALF } from './terrain';
 import type { World } from './world';
@@ -13,7 +14,8 @@ export function useAbility(w: World): boolean {
   if (w.abilityCd > 0 || w.state !== 'playing') return false;
   const ab = p.char.ability;
   const D = p.stats.get('damage');
-  w.abilityCd = ab.cooldown;
+  w.abilityCd = ab.cooldown * abilityCdMult(w);
+  w.abilityCdMax = w.abilityCd;
   w.abilityFlash = 0.6;
   w.fx.sfx('ability');
   switch (ab.id) {

@@ -1,4 +1,6 @@
+import { PLAYER, SPAWN, STILLNESS } from '../content/balance';
 import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
+import { enemySpeedMult } from './items';
 import { damagePlayer, hitEnemy, killEnemy, spawnArea, spawnEnemy, spawnEnemyShot } from './combat';
 import { PLAYER_RADIUS } from './player';
 import { AR_TELEGRAPH } from './stores';
@@ -14,6 +16,8 @@ export function updateEnemies(w: World, dt: number): void {
   const p = w.player;
   const t = w.terrain;
   const kbDecay = Math.exp(-7 * dt);
+  // lua de sangue, Coroa do Eclipse e frenesi das Mãos da Cova aceleram a horda
+  const globalSpeed = (w.bloodMoon > 0 ? 1.2 : 1) * enemySpeedMult(w) * (w.stillT >= STILLNESS.graceSec ? STILLNESS.frenzySpeed : 1);
 
   for (let i = 0; i < e.s.count; i++) {
     if (!e.s.alive[i]) continue;
@@ -48,7 +52,7 @@ export function updateEnemies(w: World, dt: number): void {
     dz /= dist;
 
     // Inimigo muito para trás: reposiciona à frente do jogador.
-    if (dist > 85 && !isBossLike(def)) {
+    if (dist > SPAWN.leashDist && !isBossLike(def)) {
       const a = Math.atan2(p.vx, p.vz) + w.rng.range(-0.8, 0.8);
       const d = w.rng.range(36, 44);
       e.x[i] = e.px[i] = clamp(p.x + Math.sin(a) * d);
@@ -169,7 +173,7 @@ export function updateEnemies(w: World, dt: number): void {
       vz = e.dvz[i];
     } else {
       const ml = Math.hypot(mvx, mvz) || 1;
-      const sp = e.speed[i] * speedMul * (1 - e.slowAmt[i]) * (w.bloodMoon > 0 ? 1.2 : 1);
+      const sp = e.speed[i] * speedMul * (1 - e.slowAmt[i]) * globalSpeed;
       vx = (mvx / ml) * sp;
       vz = (mvz / ml) * sp;
     }
@@ -203,8 +207,8 @@ export function updateEnemies(w: World, dt: number): void {
     if (def.behavior !== 'flyer') {
       const sl = Math.hypot(nx - e.x[i], nz - e.z[i]);
       if (sl > 1e-5 && (t.height(nx, nz) - t.height(e.x[i], e.z[i])) / sl > 1.0) {
-        nx = e.x[i] + (nx - e.x[i]) * 0.35;
-        nz = e.z[i] + (nz - e.z[i]) * 0.35;
+        nx = e.x[i] + (nx - e.x[i]) * PLAYER.enemyClimb;
+        nz = e.z[i] + (nz - e.z[i]) * PLAYER.enemyClimb;
       }
     }
     if (def.behavior !== 'flyer' && t.pushOut(nx, nz, r, tmp)) {
@@ -228,7 +232,7 @@ export function updateEnemies(w: World, dt: number): void {
           explodeBomber(w, i);
           continue;
         }
-        damagePlayer(w, e.dmg[i], def.name);
+        damagePlayer(w, e.dmg[i], def.name, e.elite[i] === 1 || isBossLike(def));
       }
     }
   }

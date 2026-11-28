@@ -2,7 +2,7 @@ import { ENEMIES } from '../content/enemies';
 import { blastAround, damagePlayer, hitEnemy, hitReady, spawnPickup } from './combat';
 import { PLAYER_RADIUS } from './player';
 import {
-  AR_BLAST, AR_MINE, AR_POOL, AR_STRIKE, AR_TELEGRAPH, PK_BOOMERANG, PK_HOMING,
+  AR_BLAST, AR_MINE, AR_POOL, AR_STRIKE, AR_TELEGRAPH, AREA_SOURCE_NAMES, PK_BOOMERANG, PK_HOMING,
   PU_GOLD, PU_HEART, PU_MAGNET, PU_XP,
 } from './stores';
 import { PLAY_HALF } from './terrain';
@@ -131,7 +131,7 @@ export function updateAreas(w: World, dt: number): void {
           const dx = pl.x - a.x[i];
           const dz = pl.z - a.z[i];
           const rr = a.r[i] + PLAYER_RADIUS * 0.5;
-          if (dx * dx + dz * dz < rr * rr) damagePlayer(w, a.dmg[i], a.hurtsEnemies[i] ? 'brasa infernal' : 'golpe de vilão');
+          if (dx * dx + dz * dz < rr * rr) damagePlayer(w, a.dmg[i], AREA_SOURCE_NAMES[a.src[i]] ?? 'golpe de vilão', a.src[i] === 0);
           if (a.hurtsEnemies[i]) blastAround(w, a.x[i], a.z[i], a.r[i], a.dmg[i] * 3, 4, -1, 0, a.color[i]);
           else w.fx.burst(a.x[i], a.y[i] + 0.3, a.z[i], a.color[i], 16, 9);
           w.fx.sfx('explode');

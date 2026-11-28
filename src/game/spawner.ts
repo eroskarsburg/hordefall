@@ -1,15 +1,16 @@
 import { weightedIndex } from '../core/rng';
+import { BOSS_WARNING_SEC, DIRECTOR, ENDLESS, NIGHTMARE, SPAWN, STILLNESS } from '../content/balance';
 import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
-import { BOSS_TIME, EVENTS, REAPER_TIME, segmentAt } from '../content/waves';
+import { REAPER_TIME, segmentAt } from '../content/waves';
 import type { WaveEvent } from '../content/types';
 import { spawnArea, spawnEnemy } from './combat';
-import { AR_TELEGRAPH, ENEMY_CAP } from './stores';
+import { AR_TELEGRAPH, AS_HANDS, AS_METEOR, ENEMY_CAP } from './stores';
 import { PLAY_HALF } from './terrain';
 import type { World } from './world';
 
 const tmp = { x: 0, z: 0 };
 
-/** Ondas por tempo, eventos programados e diretor de dificuldade. */
+/** Ondas por tempo, eventos programados do ato, diretor de dificuldade e Mãos da Cova. */
 export class Spawner {
   acc = 0;
   eventIdx = 0;
@@ -19,48 +20,73 @@ export class Spawner {
   private meteorT = 0;
   private endlessT = 30;
   private reaperSent = false;
+  private warnedIdx = -1;
+  private handsT = 0;
+  private clearT = 0;
   /** Para testes/performance: força N inimigos simultâneos. */
   stressTarget = 0;
 
   update(w: World, dt: number): void {
     const t = w.time;
-    while (this.eventIdx < EVENTS.length && t >= EVENTS[this.eventIdx].at) this.runEvent(w, EVENTS[this.eventIdx++]);
+    const events = w.stageDef.events;
+    while (this.eventIdx < events.length && t >= events[this.eventIdx].at) this.runEvent(w, events[this.eventIdx++]);
+
+    // Aviso antecipado dos grandes inimigos: sino + mensagem alguns segundos antes.
+    for (let k = this.eventIdx; k < events.length; k++) {
+      const ev = events[k];
+      if (ev.at - t > BOSS_WARNING_SEC) break;
+      if (k <= this.warnedIdx) continue;
+      if (ev.type === 'villain' || ev.type === 'miniboss' || ev.type === 'boss') {
+        this.warnedIdx = k;
+        w.bossWarning = BOSS_WARNING_SEC;
+        w.fx.toast(ev.type === 'boss' ? 'O chão treme. Algo enorme se aproxima…' : 'Um sino distante toca. Algo vem atrás de você…', 'warn');
+        w.fx.sfx('bell');
+      }
+    }
 
     if (w.endless) {
       this.endlessT -= dt;
       if (this.endlessT <= 0) {
-        this.endlessT = 40;
-        const pool = ['abomination', 'bone_archer', 'bloated', 'cultist', 'crawler', 'werewolf', 'shade', 'hellhound'];
-        this.runEvent(w, { at: t, type: 'elite', enemy: w.rng.pick(pool), count: 2, message: 'Elites do vazio!' });
-        this.runEvent(w, { at: t, type: 'ring', enemy: w.rng.pick(pool), count: 30, message: '' });
-        if (w.rng.next() < 0.35) this.runEvent(w, { at: t, type: 'bloodmoon', duration: 40, message: 'A lua sangra outra vez…' });
+        this.endlessT = ENDLESS.eventEvery;
+        const pool = w.stageDef.waves[w.stageDef.waves.length - 1].mix.map((m) => m.id);
+        this.runEvent(w, { at: t, type: 'elite', enemy: w.rng.pick(pool), count: 3, message: 'Elites do vazio!' });
+        this.runEvent(w, { at: t, type: 'ring', enemy: w.rng.pick(pool), count: 34, message: '' });
+        if (w.rng.next() < 0.35) this.runEvent(w, { at: t, type: 'bloodmoon', duration: 40, message: 'O céu sangra outra vez…' });
       }
-      if (!this.reaperSent && t >= REAPER_TIME) {
+      if (!this.reaperSent && w.totalTime + t >= REAPER_TIME) {
         this.reaperSent = true;
         this.runEvent(w, { at: t, type: 'villain', enemy: 'reaper', message: 'O CEIFADOR VEIO BUSCAR VOCÊ.' });
       }
     }
 
-    // Diretor: alivia quando o jogador está mal, aperta quando sobra.
+    // Diretor: alivia quando o jogador está mal; aperta quando o DPS dele passa da linha de poder.
     this.directorT -= dt;
     if (this.directorT <= 0) {
       this.directorT = 1;
       const p = w.player;
       const ratio = p.hp / p.stats.get('maxHp');
-      const seg = segmentAt(t / 60);
+      const sat = w.enemies.s.aliveCount / Math.max(1, segmentAt(t / 60, w.stageDef.waves).maxAlive);
       let target = 1;
-      if (ratio < 0.3) target = 0.6;
-      else if (ratio > 0.8 && w.enemies.s.aliveCount < seg.maxAlive * 0.6) target = 1.4;
-      this.director += (target - this.director) * 0.25;
+      if (ratio < DIRECTOR.lowHp) target = DIRECTOR.rateMin;
+      this.clearT = sat < DIRECTOR.clearFrac ? this.clearT + 1 : 0;
+      if (ratio < DIRECTOR.lowHp) target = DIRECTOR.rateMin;
+      else if (t / 60 >= DIRECTOR.activeFromMin && this.clearT >= DIRECTOR.clearHoldSec && ratio > DIRECTOR.highHp && w.bosses.length === 0) {
+        target = DIRECTOR.rateMax;
+        w.directorHp = Math.min(DIRECTOR.hpMax, w.directorHp * (1 + DIRECTOR.hpUpPerSec));
+      } else if (sat > DIRECTOR.crowdFrac || ratio < DIRECTOR.lowHp) {
+        w.directorHp = Math.max(1, w.directorHp * (1 - DIRECTOR.hpDownPerSec));
+      }
+      this.director += (target - this.director) * DIRECTOR.lerpPerSec;
     }
 
     this.updateMeteors(w, dt);
+    this.updateHands(w, dt);
 
-    const seg = segmentAt(t / 60);
-    let rate = seg.rate * this.director * (1 + w.curse * 0.15) * (w.bloodMoon > 0 ? 1.4 : 1);
-    if (w.endless) rate *= 1 + (t - BOSS_TIME) / 120;
-    if (w.bosses.length > 0) rate *= 0.55;
-    let maxAlive = Math.min(ENEMY_CAP - 80, Math.floor(seg.maxAlive * (1 + w.curse * 0.1)));
+    const seg = segmentAt(t / 60, w.stageDef.waves);
+    let rate = seg.rate * this.director * (1 + w.curse * SPAWN.cursePerStack.rate) * (w.bloodMoon > 0 ? 1.4 : 1) * (1 + w.nightmare * NIGHTMARE.rate);
+    if (w.endless) rate *= 1 + w.endlessSec() / ENDLESS.rateRampSec;
+    if (w.bosses.length > 0) rate *= SPAWN.bossAliveRate;
+    let maxAlive = Math.min(ENEMY_CAP - 80, Math.floor(seg.maxAlive * (1 + w.curse * SPAWN.cursePerStack.maxAlive)));
     if (this.stressTarget > 0) {
       maxAlive = Math.min(ENEMY_CAP - 80, this.stressTarget);
       rate = 400;
@@ -74,11 +100,31 @@ export class Spawner {
         break;
       }
       const m = seg.mix[weightedIndex(weights, w.rng.next())];
-      const [x, z] = this.ringPos(w, 34, 44);
+      const [x, z] = this.ringPos(w, SPAWN.ringMin, SPAWN.ringMax);
       spawnEnemy(w, ENEMY_INDEX[m.id], x, z);
     }
   }
 
+  /**
+   * Mãos da Cova: quem fica parado é puxado pela terra (ver STILLNESS em balance.ts).
+   * Círculos telegrafados surgem sob o jogador e a horda entra em frenesi.
+   */
+  private updateHands(w: World, dt: number): void {
+    if (w.stillT < STILLNESS.graceSec) {
+      this.handsT = 0;
+      return;
+    }
+    this.handsT -= dt;
+    if (this.handsT > 0) return;
+    this.handsT = STILLNESS.interval;
+    const p = w.player;
+    if (!w.handsWarned) {
+      w.handsWarned = true;
+      w.fx.toast('A terra puxa quem fica parado! Mexa-se!', 'boss');
+    }
+    spawnArea(w, AR_TELEGRAPH, p.x, p.z, STILLNESS.radiusHit, 0.2, STILLNESS.telegraph, p.stats.get('maxHp') * STILLNESS.dmgPctMaxHp, -1, 0x8d6e63, { src: AS_HANDS });
+    w.fx.sfx('growl');
+  }
   ringPos(w: World, dmin: number, dmax: number, angle?: number): [number, number] {
     const p = w.player;
     const a = angle ?? w.rng.range(0, Math.PI * 2);
@@ -190,7 +236,7 @@ export class Spawner {
     const d = w.rng.next() < 0.35 ? 0 : w.rng.range(3, 14);
     const x = p.x + Math.sin(a) * d + p.vx * 0.6;
     const z = p.z + Math.cos(a) * d + p.vz * 0.6;
-    const dmg = 14 * (1 + w.time / 600);
-    spawnArea(w, AR_TELEGRAPH, x, z, 3.6, 0.2, 1.4, dmg, -1, 0xff3d00, { hurtsEnemies: true });
+    const dmg = 14 * (1 + w.time / 600) * w.stageDef.dmgMult;
+    spawnArea(w, AR_TELEGRAPH, x, z, 3.6, 0.2, 1.4, dmg, -1, 0xff3d00, { hurtsEnemies: true, src: AS_METEOR });
   }
 }

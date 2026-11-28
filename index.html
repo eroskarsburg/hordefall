@@ -15,25 +15,43 @@
   <div id="vignette"></div>
 
   <div id="hud" class="hidden">
-    <div class="xpbar"><div class="xpfill" id="xpFill"></div><span id="lvl">Nv 1</span></div>
+    <div class="xpbar"><div class="xpfill" id="xpFill"><i class="shine"></i></div><span id="lvl" class="lvl-badge">1</span></div>
     <div class="top-center">
+      <div id="act" class="act-label"></div>
       <div id="timer">00:00</div>
       <div id="status" class="hidden"></div>
-      <div id="bossbar" class="hidden"><div class="bossname" id="bossName"></div><div class="bosstrack"><div id="bossFill"></div></div></div>
+      <div id="warn" class="hidden">⚠ ALGO SE APROXIMA</div>
+      <div id="bossbar" class="hidden">
+        <div class="bossname"><span id="bossName"></span><span id="bossPhase"></span></div>
+        <div class="bosstrack"><div id="bossGhost"></div><div id="bossFill"></div><i class="tick" style="left:33%"></i><i class="tick" style="left:66%"></i></div>
+      </div>
     </div>
     <div class="top-left">
-      <div class="hpbar"><div class="hpfill" id="hpFill"></div><span id="hpText">100/100</span></div>
+      <div class="hp-frame" id="hpFrame">
+        <div class="hp-heart" id="hpHeart"></div>
+        <div class="hpbar"><div class="hpghost" id="hpGhost"></div><div class="hpfill" id="hpFill"></div><div class="hpshield" id="hpShield"></div><div class="hpgloss"></div><span id="hpText">100 / 100</span></div>
+      </div>
       <div class="loadout" id="loadout"></div>
-      <div class="counters"><span id="kills">☠ 0</span><span id="gold">🪙 0</span></div>
+      <div class="passives" id="passives"></div>
+      <div class="items" id="items"></div>
+      <div class="counters"><span class="cnt kills">☠ <b id="kills">0</b></span><span class="cnt gold" id="goldBox"><i class="coin"></i><b id="gold">0</b></span></div>
     </div>
     <canvas id="minimap" width="170" height="170"></canvas>
     <div id="prompt" class="hidden"></div>
-    <div id="ability"><div id="abilityIcon"></div><div id="abilityCd"></div><span id="abilityTxt"></span><kbd>F</kbd></div>
-    <div id="dashbar"><div id="dashFill"></div></div>
+    <div class="bottom-center">
+      <div id="ability"><div id="abilityIcon"></div><div id="abilityCd"></div><span id="abilityTxt"></span><kbd>F</kbd></div>
+      <div class="meters">
+        <div class="meter" title="Dash"><div id="dashFill"></div><span>DASH</span></div>
+        <div class="meter mom" title="Embalo: correr rápido dá dano extra"><div id="momFill"></div><span>EMBALO</span></div>
+      </div>
+    </div>
+    <div id="levelupFx" class="hidden"><div class="lu-ring"></div><div class="lu-text">LEVEL UP!</div></div>
+    <div id="itemBanner"></div>
     <div id="crosshair" class="hidden">+</div>
     <div id="toasts"></div>
   </div>
-
+  <div id="flash"></div>
+  <div id="devPanel" class="hidden"></div>
   <div id="screens"></div>
   <div id="loading"><div class="lbl">INVOCANDO A NOITE… <span id="loadPct">0%</span></div><div class="trk"><div class="fill" id="loadFill"></div></div></div>
   <pre id="debug" class="hidden"></pre>

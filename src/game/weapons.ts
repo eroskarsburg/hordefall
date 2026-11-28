@@ -2,6 +2,7 @@ import type { WeaponDef, WeaponStats } from '../content/types';
 import { blastAround, hitEnemy, hitReady, spawnArea, spawnProj } from './combat';
 import { AR_MINE, AR_POOL, AR_STRIKE, PK_BOOMERANG, PK_HOMING, PK_STRAIGHT } from './stores';
 import { computeWeaponStats, emptyWeaponStats } from './weaponStats';
+import { WEAPON_GEOMETRY } from '../content/balance';
 import type { World } from './world';
 
 export interface WeaponInst {
@@ -100,6 +101,13 @@ function bolt(w: World, inst: WeaponInst, st: WeaponStats, dt: number): void {
   w.fx.sfx('shoot');
 }
 
+function countPools(w: World, slot: number): number {
+  const a = w.areas;
+  let n = 0;
+  for (let i = 0; i < a.s.count; i++) if (a.s.alive[i] && a.kind[i] === AR_POOL && a.slot[i] === slot) n++;
+  return n;
+}
+
 export function orbitRadius(st: WeaponStats): number {
   return 3.2 * st.area;
 }
@@ -125,7 +133,7 @@ function orbit(w: World, inst: WeaponInst, st: WeaponStats, dt: number): void {
       const rr = br + e.radius[i];
       if (dx * dx + dz * dz > rr * rr) continue;
       if (Math.abs(e.y[i] - p.y) > 4) continue;
-      if (!hitReady(w, i, inst.slot, 0.45)) continue;
+      if (!hitReady(w, i, inst.slot, WEAPON_GEOMETRY.orbitHitCd)) continue;
       hitEnemy(w, i, st.damage, inst.slot, st.knockback, p.x, p.z, st.crit);
     }
   }
@@ -193,6 +201,8 @@ function pool(w: World, inst: WeaponInst, st: WeaponStats, dt: number): void {
   if (cnt === 0) return;
   inst.timer = st.cooldown;
   const e = w.enemies;
+  // limite de poças ativas por arma: era a arma dominante (poças acumulavam sem teto)
+  if (countPools(w, inst.slot) >= WEAPON_GEOMETRY.poolMaxActive + n) return;
   for (let k = 0; k < n; k++) {
     const t = tbuf[w.rng.int(0, cnt - 1)];
     spawnArea(w, AR_POOL, e.x[t], e.z[t], 2.6 * st.area, 3 * st.duration, 0, st.damage, inst.slot, inst.def.color, { slow: st.slow, crit: st.crit });
@@ -211,7 +221,8 @@ function boomerang(w: World, inst: WeaponInst, st: WeaponStats, dt: number): voi
   }
   const outT = 0.55 * st.duration;
   for (let k = 0; k < n; k++) {
-    const a = base + (n > 1 ? (k - (n - 1) / 2) * (TAU / Math.max(n, 5)) : 0);
+    // discos convergem no alvo (antes abriam em leque e só um acertava: não escalava em alvo único)
+    const a = base + (n > 1 ? (k - (n - 1) / 2) * WEAPON_GEOMETRY.discSpread : 0);
     spawnProj(w, 0, PK_BOOMERANG, p.x, p.y + 1.1, p.z, Math.sin(a), Math.cos(a), st.speed, st.damage, outT * 4 + 2, 0.7 * st.area, 9999, inst.slot, inst.def.color, 1, st.crit, st.knockback, -1, outT);
   }
   w.fx.sfx('shoot');

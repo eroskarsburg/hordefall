@@ -9,13 +9,14 @@ import type { Assets } from './assets';
  * O atributo `splat` (rocha, lama, cinza) vem do gerador do terreno; `color` tinge por bioma.
  * Duas escalas de amostragem do chão quebram a repetição visível do ladrilho.
  */
-export function makeTerrainMaterial(a: Assets): THREE.MeshLambertMaterial {
+export function makeTerrainMaterial(a: Assets, abyss = false): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.tGround = { value: a.tex.ground };
+    // Ato II: o chão vira cinza queimada; as manchas viram rocha calcinada
+    sh.uniforms.tGround = { value: abyss ? a.tex.ash : a.tex.ground };
     sh.uniforms.tRock = { value: a.tex.rock };
     sh.uniforms.tMud = { value: a.tex.mud };
-    sh.uniforms.tAsh = { value: a.tex.ash };
+    sh.uniforms.tAsh = { value: abyss ? a.tex.rock : a.tex.ash };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 splat;\nvarying vec3 vSplat;\nvarying vec3 vWPos;\nvarying vec3 vWNrm;')
       .replace(

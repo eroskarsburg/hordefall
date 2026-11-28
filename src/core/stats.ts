@@ -94,7 +94,8 @@ export class StatSheet {
     this.cache.critChance = Math.max(0, this.cache.critChance);
     this.cache.attackSpeed = Math.max(0.1, this.cache.attackSpeed);
     this.cache.moveSpeed = Math.max(2, this.cache.moveSpeed);
-    this.cache.maxHp = Math.max(1, this.cache.maxHp);
+    // piso: tomos malditos + Pacto de Sangue não podem zerar a vida
+    this.cache.maxHp = Math.max(20, this.cache.maxHp);
     this.dirty = false;
   }
 }

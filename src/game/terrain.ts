@@ -1,5 +1,6 @@
 import { Rng } from '../core/rng';
-import { LAIR_VILLAINS } from '../content/enemies';
+import { MERCHANT, SITES } from '../content/balance';
+import type { UpgradeOption } from './upgrades';
 
 /** Mapa com ~3x a área do original (lado 400 → 690). */
 export const MAP_HALF = 345;
@@ -54,7 +55,9 @@ export interface Shrine {
 export interface Site {
   x: number;
   z: number;
-  kind: 'campfire' | 'altar';
+  kind: 'campfire' | 'altar' | 'merchant';
+  /** Ofertas do mercador (geradas ao abrir pela primeira vez). */
+  offers?: UpgradeOption[];
   used: boolean;
   /** Fogueira: cura restante (fração da vida). */
   charge: number;
@@ -69,6 +72,11 @@ export interface Lair {
 }
 
 export type Biome = 'cemetery' | 'forest' | 'swamp' | 'ruins';
+
+/** Vilões que guardam covis, por ato. */
+export const LAIR_VILLAINS: Record<number, string[]> = { 1: ['butcher', 'bride', 'witch'], 2: ['flayed_lord', 'cinder_witch', 'reaper'] };
+/** Altura da superfície da água/lava. */
+export const LIQUID_Y = -3.4;
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const smoothstep = (a: number, b: number, x: number) => {
@@ -121,13 +129,18 @@ export class Terrain {
   private readonly gridCols: number;
   private readonly biomeNoise: ValueNoise;
 
-  constructor(rng: Rng) {
+  /** 1 = cemitério; 2 = abismo de cinzas (lava no lugar do pântano, mais montanhas). */
+  readonly stage: number;
+
+  constructor(rng: Rng, stage = 1) {
+    this.stage = stage;
+    const abyss = stage >= 2;
     const noise = new ValueNoise(rng);
     this.biomeNoise = new ValueNoise(rng);
     const ridgeNoise = new ValueNoise(rng);
 
     // Platôs: topo plano, penhasco em volta e UMA rampa de acesso (o resto só no pulo).
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < (abyss ? 22 : 16); i++) {
       const a = rng.range(0, Math.PI * 2);
       const d = rng.range(70, PLAY_HALF - 45);
       this.plateaus.push({
@@ -150,7 +163,7 @@ export class Terrain {
         const mountMask = smoothstep(0.05, 0.4, ridgeNoise.sample(x / 170 + 9, z / 170 - 4));
         if (mountMask > 0) {
           const rn = 1 - Math.abs(ridgeNoise.sample(x / 62, z / 62));
-          h += rn * rn * rn * 30 * mountMask;
+          h += rn * rn * rn * (abyss ? 40 : 30) * mountMask;
         }
         // ravinas: vales estreitos e fundos
         const rv = 1 - Math.abs(noise.sample(x / 58 + 200, z / 58 - 70));
@@ -184,14 +197,18 @@ export class Terrain {
       }
     }
 
+    // Ato II: a lava preenche as bacias (anda-se na superfície, com os pés no magma)
+    if (abyss) for (let i = 0; i < this.heights.length; i++) if (this.heights[i] < LIQUID_Y - 0.12) this.heights[i] = LIQUID_Y - 0.12;
+
     this.gridCols = Math.ceil((MAP_HALF * 2) / this.gridCell);
     this.grid = Array.from({ length: this.gridCols * this.gridCols }, () => []);
 
     const taken: { x: number; z: number; r: number }[] = [];
     const free = (x: number, z: number, r: number) => {
       if (Math.hypot(x, z) < 14 + r) return false;
-      // nada em encosta íngreme (nem no meio do penhasco)
+      // nada em encosta íngreme (nem no meio do penhasco), nem dentro da lava (Ato II)
       if (this.slopeAt(x, z) > 0.75) return false;
+      if (this.stage >= 2 && this.swampness(x, z) > 0.25) return false;
       for (const t of taken) if (Math.abs(t.x - x) < t.r + r + 1.5 && Math.hypot(t.x - x, t.z - z) < t.r + r + 1.5) return false;
       return true;
     };
@@ -221,8 +238,9 @@ export class Terrain {
 
     // Covis de vilões: longe do centro e entre si.
     const lairAngle = rng.range(0, Math.PI * 2);
-    LAIR_VILLAINS.forEach((v, k) => {
-      const a = lairAngle + (k / LAIR_VILLAINS.length) * Math.PI * 2 + rng.range(-0.3, 0.3);
+    const lairs = LAIR_VILLAINS[Math.min(2, stage)];
+    lairs.forEach((v, k) => {
+      const a = lairAngle + (k / lairs.length) * Math.PI * 2 + rng.range(-0.3, 0.3);
       const d = rng.range(170, PLAY_HALF - 40);
       const x = Math.cos(a) * d;
       const z = Math.sin(a) * d;
@@ -239,11 +257,15 @@ export class Terrain {
     }
     for (let i = 0; i < 10; i++) {
       const p = place(3, 30, 30);
-      if (p) this.sites.push({ ...p, kind: 'campfire', used: false, charge: 0.6 });
+      if (p) this.sites.push({ ...p, kind: 'campfire', used: false, charge: SITES.campfireCharge });
     }
     for (let i = 0; i < 8; i++) {
       const p = place(3, 30, 40);
       if (p) this.sites.push({ ...p, kind: 'altar', used: false, charge: 0 });
+    }
+    for (let i = 0; i < MERCHANT.count; i++) {
+      const p = place(3, 30, 35);
+      if (p) this.sites.push({ ...p, kind: 'merchant', used: false, charge: 0 });
     }
 
     const chestRoll = (): ChestKind => {
@@ -276,6 +298,11 @@ export class Terrain {
       const idx = this.obstacles.push(o) - 1;
       this.insertGrid(idx, o);
     }
+  }
+
+  /** Lava (Ato II): baixadas do 'pântano' viram rios de magma. */
+  isLava(x: number, z: number): boolean {
+    return this.stage >= 2 && this.height(x, z) < LIQUID_Y - 0.05;
   }
 
   /** 0..1: quanto o ponto é pântano. */

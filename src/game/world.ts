@@ -1,29 +1,33 @@
 import { Rng } from '../core/rng';
 import { SpatialHash } from '../core/spatial';
-import { StatSheet, BASE_STATS, scaleModifier, type Modifier } from '../core/stats';
+import { StatSheet, BASE_STATS, computeStat, scaleModifier, type Modifier, type StatId } from '../core/stats';
 import type { RunSummary } from '../content/achievements';
-import { PASSIVE_BY_ID } from '../content/passives';
+import { ACT_POWER_OFFSET_SEC, CHEST, LEVELUP_HOLD_SEC, LAVA, MERCHANT, NIGHTMARE, SITES, STILLNESS, UPGRADE_POOL } from '../content/balance';
 import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
-import type { CharacterDef, RelicId } from '../content/types';
-import { xpForLevel } from '../content/waves';
+import { ITEM_BY_ID } from '../content/items';
+import { PASSIVE_BY_ID } from '../content/passives';
+import { LAST_STAGE, stageDef, type StageDef } from '../content/stages';
+import type { CharacterDef, RelicId, WeaponStats } from '../content/types';
+import { BOSS_TIME, xpForLevel, type ScalingCtx } from '../content/waves';
 import { WEAPON_BY_ID } from '../content/weapons';
 import { updateBosses, type BossKind, type BossState } from './bosses';
-import { spawnEnemy } from './combat';
+import { blastAround, damagePlayer, hitEnemy, spawnEnemy } from './combat';
 import { updateEnemies } from './enemies';
 import { updateAreas, updatePickups, updateProjectiles } from './entities';
 import { NOOP_FX, type FxSink } from './fx';
+import { ITEM_SLOT, addItem, availableItems, updateItems } from './items';
 import { Player, updatePlayer, type InputFrame } from './player';
 import { Spawner } from './spawner';
 import { AreaStore, ENEMY_CAP, EnemyStore, PickupStore, ProjStore } from './stores';
 import { MAP_HALF, Terrain, type ChestKind } from './terrain';
 import {
-  MAX_PASSIVES, MAX_WEAPONS, RARITY_MULT, RARITY_NAMES, describeOption, rollOptions, rollShrineBuffs,
+  MAX_PASSIVES, MAX_WEAPONS, RARITY_MULT, RARITY_NAMES, STAT_LABELS, describeOption, rollItem, rollOptions, rollShrineBuffs,
   type Loadout, type UpgradeOption,
 } from './upgrades';
-import { addScaled } from './weaponStats';
+import { addScaled, computeWeaponStats, emptyWeaponStats } from './weaponStats';
 import { makeWeapon, markWeaponDirty, updateWeapons, type WeaponInst } from './weapons';
 
-export type WorldState = 'playing' | 'levelup' | 'shrine' | 'dead' | 'victory';
+export type WorldState = 'playing' | 'levelup' | 'shrine' | 'merchant' | 'dead' | 'victory';
 
 export interface RunConfig {
   seed: number;
@@ -33,16 +37,20 @@ export interface RunConfig {
   banishes?: number;
   skips?: number;
   revives?: number;
+  /** Nível de pesadelo (0 = normal). */
+  nightmare?: number;
   fx?: FxSink;
 }
 
 export const TICK = 1 / 60;
-const SHRINE_TIME = { power: 4, greed: 3, curse: 2 } as const;
+
+/** Efeito adiado para o fim do tick (evita consultas espaciais aninhadas). */
+interface Deferred { kind: 0 | 1; x: number; y: number; z: number; r: number; dmg: number; kb: number; slot: number; color: number; from: number }
 
 export class World {
   readonly rng: Rng;
   fx: FxSink;
-  readonly terrain: Terrain;
+  terrain: Terrain;
   readonly enemies = new EnemyStore();
   readonly proj = new ProjStore();
   readonly pickups = new PickupStore();
@@ -50,15 +58,28 @@ export class World {
   readonly hash = new SpatialHash(4, -MAP_HALF, -MAP_HALF, MAP_HALF * 2, MAP_HALF * 2, ENEMY_CAP);
   readonly qbuf = new Int32Array(2048);
   readonly player: Player;
-  readonly spawner = new Spawner();
+  spawner = new Spawner();
   readonly bosses: BossState[] = [];
+  private readonly seed: number;
 
+  /** Segundos desde o início do ATO atual. */
   time = 0;
+  /** Segundos de atos anteriores (para o resumo). */
+  totalTime = 0;
+  stage = 1;
+  stageDef: StageDef = stageDef(1);
+  /** Muda quando o ato muda (o render reconstrói o mapa). */
+  stageVersion = 0;
+  actsCleared = 0;
+  readonly nightmare: number;
+
   state: WorldState = 'playing';
   pendingLevels = 0;
+  private levelHold = -1;
   options: UpgradeOption[] = [];
   readonly banished = new Set<string>();
   endless = false;
+  private endlessStart = 0;
   won = false;
   minibossKilled = false;
   evolutions = 0;
@@ -69,21 +90,57 @@ export class World {
   nearChest = -1;
   nearSite = -1;
   activeShrine = -1;
+  /** Mercador aberto (índice do site). */
+  merchantSite = -1;
   readonly relic: RelicId;
-  /** Explosões do Coração de Brasa restantes neste tick (evita reação em cadeia infinita). */
+  /** Explosões em cadeia restantes neste tick (evita reação infinita). */
   emberBudget = 25;
+  glassEyeBudget = 12;
   martyrT = 0;
   abilityCd = 0;
+  abilityCdMax = 1;
   abilityFlash = 0;
   /** Muralha de Ferro ativa (visual). */
   wallT = 0;
-  /** Lua de sangue: segundos restantes. */
   bloodMoon = 0;
-  /** Névoa densa: segundos restantes. */
   fogT = 0;
+  /** Contagem regressiva do aviso de vilão/chefe (HUD). */
+  bossWarning = 0;
   villainsKilled = 0;
   reaperKilled = false;
   readonly killsByEnemy: Record<string, number> = {};
+
+  // itens
+  readonly itemCounts = new Uint8Array(64);
+  itemVersion = 0;
+  momentumBonus = 0;
+  trailT = 0;
+  lanternT = 2;
+  clockT = 10;
+  heartKills = 0;
+  heartBonus = 0;
+  roseT = 0;
+
+  // diretor: DPS recente
+  recentDmg = 0;
+  dpsEma = 0;
+  /** Multiplicador de vida do diretor (jogador muito acima da linha de poder). */
+  directorHp = 1;
+  private dpsT = 0;
+
+  // Mãos da Cova
+  stillT = 0;
+  handsWarned = false;
+  private readonly trail = new Float32Array(16);
+  private trailN = 0;
+  private trailTick = 0;
+  private lavaT = 0;
+
+  /** Duas filas que se alternam (sem alocação por tick). */
+  private deferred: Deferred[] = [];
+  private deferredSpare: Deferred[] = [];
+  private deferredN = 0;
+
   mergeT = 1.5;
   gemCombo = 0;
   gemComboT = 0;
@@ -98,9 +155,11 @@ export class World {
   readonly timings: Record<string, number> = {};
 
   constructor(cfg: RunConfig) {
+    this.seed = cfg.seed;
     this.rng = new Rng(cfg.seed);
     this.fx = cfg.fx ?? NOOP_FX;
-    this.terrain = new Terrain(new Rng(cfg.seed ^ 0x5bd1e995));
+    this.nightmare = Math.max(0, Math.min(NIGHTMARE.max, cfg.nightmare ?? 0));
+    this.terrain = new Terrain(new Rng(cfg.seed ^ 0x5bd1e995), 1);
     const stats = new StatSheet({ ...BASE_STATS });
     stats.add(cfg.character.mods);
     if (cfg.metaMods) stats.add(cfg.metaMods);
@@ -116,6 +175,7 @@ export class World {
     if (this.relic === 'cracked_grimoire') this.player.rerolls++;
     if (this.relic === 'whispering_skull') stats.add({ stat: 'xpGain', pct: 0.15 });
     this.abilityCd = 5;
+    this.abilityCdMax = 5;
   }
 
   // ---------------- Loop ----------------
@@ -128,12 +188,14 @@ export class World {
     this.gemComboT -= dt;
     if (this.gemComboT <= 0) this.gemCombo = 0;
     this.emberBudget = 25;
+    this.glassEyeBudget = 12;
     this.abilityCd -= dt;
     this.abilityFlash -= dt;
     this.wallT -= dt;
+    this.bossWarning -= dt;
     if (this.bloodMoon > 0) {
       this.bloodMoon -= dt;
-      if (this.bloodMoon <= 0) this.fx.toast('A lua volta a ser branca… por enquanto.', 'info');
+      if (this.bloodMoon <= 0) this.fx.toast('O céu volta ao normal… por enquanto.', 'info');
     }
     if (this.fogT > 0) this.fogT -= dt;
 
@@ -146,12 +208,27 @@ export class World {
     this.timed('enemies', () => updateEnemies(this, dt));
     this.timed('bosses', () => updateBosses(this, dt));
     this.timed('weapons', () => updateWeapons(this, dt));
+    this.timed('items', () => updateItems(this, dt));
     this.timed('projectiles', () => updateProjectiles(this, dt));
     this.timed('areas', () => updateAreas(this, dt));
+    this.flushDeferred();
     this.timed('pickups', () => updatePickups(this, dt));
+    this.updateTracking(dt);
     this.updateInteractables(input, dt);
 
-    if (this.state === 'playing' && this.pendingLevels > 0) this.openLevelUp();
+    // Level up: um instante de 'câmera lenta' (a apresentação desacelera o tempo) antes das cartas.
+    if (this.state === 'playing' && this.pendingLevels > 0) {
+      if (this.levelHold < 0) {
+        this.levelHold = LEVELUP_HOLD_SEC;
+        this.fx.levelUp();
+      } else {
+        this.levelHold -= dt;
+        if (this.levelHold <= 0) {
+          this.levelHold = -1;
+          this.openLevelUp();
+        }
+      }
+    }
   }
 
   private timed(name: string, fn: () => void): void {
@@ -159,6 +236,89 @@ export class World {
     fn();
     const dtm = performance.now() - t0;
     this.timings[name] = (this.timings[name] ?? dtm) * 0.95 + dtm * 0.05;
+  }
+
+  /** DPS recente (diretor), detecção de jogador parado (Mãos da Cova) e lava. */
+  private updateTracking(dt: number): void {
+    const p = this.player;
+    this.dpsT += dt;
+    if (this.dpsT >= 1) {
+      // média móvel exponencial com janela de ~8 s
+      this.dpsEma += (this.recentDmg / this.dpsT - this.dpsEma) / 8;
+      this.recentDmg = 0;
+      this.dpsT = 0;
+    }
+    this.trailTick -= dt;
+    if (this.trailTick <= 0) {
+      this.trailTick = STILLNESS.window / 8;
+      const k = (this.trailN++ % 8) * 2;
+      this.trail[k] = p.x;
+      this.trail[k + 1] = p.z;
+    }
+    let still = this.trailN >= 8 && this.bosses.length === 0 && this.time >= STILLNESS.fromMin * 60;
+    if (still) {
+      for (let k = 0; k < 16; k += 2) {
+        if (Math.hypot(this.trail[k] - p.x, this.trail[k + 1] - p.z) > STILLNESS.radius) {
+          still = false;
+          break;
+        }
+      }
+    }
+    this.stillT = still ? this.stillT + dt : Math.max(0, this.stillT - dt * 2);
+
+    if (p.onGround && this.terrain.isLava(p.x, p.z)) {
+      this.lavaT -= dt;
+      if (this.lavaT <= 0) {
+        this.lavaT = 0.25;
+        damagePlayer(this, p.stats.get('maxHp') * LAVA.dmgPctPerSec * 0.25 * (1 + p.stats.get('armor') / 50), 'lava');
+        this.fx.burst(p.x, p.y + 0.3, p.z, 0xff6d00, 6, 4);
+      }
+    }
+  }
+
+  // ---------------- Efeitos adiados ----------------
+
+  private pushDeferred(): Deferred {
+    if (this.deferredN >= this.deferred.length) this.deferred.push({ kind: 0, x: 0, y: 0, z: 0, r: 0, dmg: 0, kb: 0, slot: -1, color: 0, from: -1 });
+    return this.deferred[this.deferredN++];
+  }
+
+  /** Explosão no fim do tick (não dentro de laços que usam o buffer de consulta). */
+  deferBlast(x: number, z: number, r: number, dmg: number, kb: number, slot: number, color: number): void {
+    if (this.deferredN > 256) return;
+    const d = this.pushDeferred();
+    d.kind = 0; d.x = x; d.z = z; d.r = r; d.dmg = dmg; d.kb = kb; d.slot = slot; d.color = color;
+  }
+
+  /** Raio para o inimigo mais próximo de (x,z), excluindo `from`. */
+  deferChain(x: number, y: number, z: number, from: number, dmg: number, range: number): void {
+    if (this.deferredN > 256) return;
+    const d = this.pushDeferred();
+    d.kind = 1; d.x = x; d.y = y; d.z = z; d.from = from; d.dmg = dmg; d.r = range;
+  }
+
+  private flushDeferred(): void {
+    // efeitos podem gerar novos efeitos: processa em ondas (máx. 4), alternando as filas
+    for (let pass = 0; pass < 4 && this.deferredN > 0; pass++) {
+      const n = this.deferredN;
+      const batch = this.deferred;
+      this.deferred = this.deferredSpare;
+      this.deferredSpare = batch;
+      this.deferredN = 0;
+      for (let q = 0; q < n; q++) {
+        const d = batch[q];
+        if (d.kind === 0) blastAround(this, d.x, d.z, d.r, d.dmg, d.kb, d.slot, 0, d.color);
+        else {
+          const j = this.nearestExcludingOne(d.x, d.z, d.r, d.from);
+          if (j >= 0) {
+            const e = this.enemies;
+            this.fx.lightning(d.x, d.y, d.z, e.x[j], e.y[j] + 1, e.z[j], 0x80deea);
+            hitEnemy(this, j, d.dmg, ITEM_SLOT, 0, d.x, d.z, -1);
+          }
+        }
+      }
+    }
+    this.deferredN = 0;
   }
 
   // ---------------- Consultas ----------------
@@ -229,6 +389,28 @@ export class World {
     return this.nearestExcluding(x, z, range, single, 1);
   }
 
+  /** Contexto do escalonamento dos inimigos (ato, pesadelo, infinito). */
+  scalingCtx(): ScalingCtx {
+    return {
+      t: this.time,
+      playerLevel: this.player.level,
+      endlessSec: this.endlessSec(),
+      waves: this.stageDef.waves,
+      hpMult: this.stageDef.hpMult * (1 + this.nightmare * NIGHTMARE.hp) * this.directorHp,
+      powerOffsetSec: (this.stage - 1) * ACT_POWER_OFFSET_SEC,
+      dmgMult: this.stageDef.dmgMult * (1 + this.nightmare * NIGHTMARE.dmg),
+    };
+  }
+
+  /** Minutos na linha de poder (atos seguintes continuam a curva). */
+  powerMinutes(): number {
+    return (this.time + (this.stage - 1) * ACT_POWER_OFFSET_SEC) / 60;
+  }
+
+  endlessSec(): number {
+    return this.endless ? Math.max(0, this.time - this.endlessStart) : 0;
+  }
+
   // ---------------- Progressão ----------------
 
   addXp(v: number): void {
@@ -260,15 +442,19 @@ export class World {
     p.hp = Math.min(p.hp, after);
   }
 
+  private roll(luck: number, count = 3, exclude?: ReadonlySet<string>): UpgradeOption[] {
+    return rollOptions(this.rng, this.loadout(), this.banished, luck, count, exclude, availableItems(this));
+  }
+
   openLevelUp(): void {
-    this.options = rollOptions(this.rng, this.loadout(), this.banished, this.player.stats.get('luck'));
+    this.options = this.roll(this.player.stats.get('luck'));
     this.state = 'levelup';
-    this.fx.sfx('levelup');
   }
 
   levelOf(o: UpgradeOption): number {
     if (o.type === 'weaponUp') return this.player.weapons.find((w) => w.def.id === o.id)?.level ?? 0;
     if (o.type === 'passiveUp') return this.player.passives.find((p) => p.id === o.id)?.level ?? 0;
+    if (o.type === 'item') return this.itemCounts[itemIdx(o.id)] ?? 0;
     return 0;
   }
 
@@ -301,21 +487,71 @@ export class World {
         this.addStats(PASSIVE_BY_ID[o.id].perLevel.map((m) => scaleModifier(m, k)));
         break;
       }
+      case 'item':
+        addItem(this, o.id);
+        break;
       case 'statBuff':
         if (o.mod) this.addStats(o.mod);
         break;
       case 'gold':
-        p.gold += 25;
+        p.gold += UPGRADE_POOL.fillerGold;
         this.maxGold = Math.max(this.maxGold, p.gold);
         break;
       case 'heal':
-        p.hp = Math.min(p.stats.get('maxHp'), p.hp + p.stats.get('maxHp') * 0.4);
+        p.hp = Math.min(p.stats.get('maxHp'), p.hp + p.stats.get('maxHp') * UPGRADE_POOL.fillerHealPct);
         break;
     }
   }
 
+  /**
+   * Linhas "antes → depois" para a carta de upgrade (ex.: "Dano: 13 → 17").
+   * Vazio quando não há prévia numérica (arma nova, item, ouro…).
+   */
+  previewLines(o: UpgradeOption): string[] {
+    const p = this.player;
+    const fmt = (v: number, d = 0) => (Math.round(v * 10 ** d) / 10 ** d).toString().replace('.', ',');
+    if (o.type === 'weaponUp') {
+      const inst = p.weapons.find((w) => w.def.id === o.id);
+      if (!inst) return [];
+      const next = emptyWeaponStats();
+      Object.assign(next, inst.bonus);
+      addScaled(next, inst.def.perLevel, RARITY_MULT[o.rarity]);
+      const a = computeWeaponStats(inst.def, inst.bonus, p.stats.all(), emptyWeaponStats());
+      const b = computeWeaponStats(inst.def, next, p.stats.all(), emptyWeaponStats());
+      const out: string[] = [];
+      const row = (label: string, k: keyof WeaponStats, d = 0, suf = '', mul = 1) => {
+        if (Math.abs(a[k] - b[k]) > 1e-4) out.push(`${label}: ${fmt(a[k] * mul, d)}${suf} → ${fmt(b[k] * mul, d)}${suf}`);
+      };
+      row('Dano', 'damage', 0);
+      row('Recarga', 'cooldown', 2, 's');
+      row('Quantidade', 'amount');
+      row('Área', 'area', 0, '%', 100);
+      row('Duração', 'duration', 0, '%', 100);
+      row('Perfuração', 'pierce');
+      row('Queimadura', 'burn', 0, '/s');
+      row('Velocidade', 'speed', 1);
+      return out;
+    }
+    if (o.type === 'passiveUp' || o.type === 'newPassive' || o.type === 'statBuff') {
+      const mods = o.type === 'statBuff' ? [o.mod!] : PASSIVE_BY_ID[o.id].perLevel.map((m) => scaleModifier(m, o.type === 'newPassive' ? 1 : RARITY_MULT[o.rarity]));
+      return mods.map((m) => {
+        const st = m.stat as StatId;
+        const before = p.stats.get(st);
+        const after = computeStat(p.stats.base[st], [...p.stats.mods, m], st);
+        const pctStat = st === 'damage' || st === 'attackSpeed' || st === 'area' || st === 'duration' || st === 'projSpeed' || st === 'xpGain' || st === 'goldGain' || st === 'knockback' || st === 'critChance' || st === 'critDamage' || st === 'lifesteal' || st === 'luck';
+        const label = STAT_LABELS[st].charAt(0).toUpperCase() + STAT_LABELS[st].slice(1);
+        return pctStat ? `${label}: ${fmt(before * 100)}% → ${fmt(after * 100)}%` : `${label}: ${fmt(before, 1)} → ${fmt(after, 1)}`;
+      });
+    }
+    return [];
+  }
+
   choose(index: number): void {
     const o = this.options[index];
+    if (this.state === 'merchant') {
+      this.buy(index);
+      return;
+    }
     if (!o || (this.state !== 'levelup' && this.state !== 'shrine')) return;
     this.applyOption(o);
     this.fx.sfx('click');
@@ -335,9 +571,13 @@ export class World {
   }
 
   reroll(): void {
+    if (this.state === 'merchant') {
+      this.rerollMerchant();
+      return;
+    }
     if (this.state !== 'levelup' || this.player.rerolls <= 0) return;
     this.player.rerolls--;
-    this.options = rollOptions(this.rng, this.loadout(), this.banished, this.player.stats.get('luck'));
+    this.options = this.roll(this.player.stats.get('luck'));
   }
 
   banish(index: number): void {
@@ -346,15 +586,75 @@ export class World {
     this.player.banishes--;
     this.banished.add(o.id);
     const keep = new Set(this.options.map((x) => x.id));
-    const repl = rollOptions(this.rng, this.loadout(), this.banished, this.player.stats.get('luck'), 1, keep);
+    const repl = this.roll(this.player.stats.get('luck'), 1, keep);
     this.options.splice(index, 1, ...repl.slice(0, 1));
   }
 
   skip(): void {
+    if (this.state === 'merchant') {
+      this.closeMerchant();
+      return;
+    }
     if (this.state !== 'levelup' || this.player.skips <= 0) return;
     this.player.skips--;
-    this.player.gold += 10;
+    this.player.gold += UPGRADE_POOL.skipGold;
     this.finishChoice();
+  }
+
+  // ---------------- Mercador ----------------
+
+  itemPrice(rarity: number): number {
+    return Math.round(MERCHANT.price[rarity] * (1 + (this.totalTime + this.time) / MERCHANT.doubleEverySec));
+  }
+
+  private rollMerchantOffers(): UpgradeOption[] {
+    const avail = availableItems(this);
+    const out: UpgradeOption[] = [];
+    for (let t = 0; t < 20 && out.length < MERCHANT.offers; t++) {
+      const it = rollItem(this.rng, this.player.stats.get('luck') + 0.5, avail, 1);
+      if (!it || out.some((o) => o.id === it.id)) continue;
+      out.push({ type: 'item', id: it.id, rarity: it.rarity, price: this.itemPrice(it.rarity) });
+    }
+    return out;
+  }
+
+  openMerchant(idx: number): void {
+    const s = this.terrain.sites[idx];
+    if (!s || s.kind !== 'merchant') return;
+    if (!s.offers) s.offers = this.rollMerchantOffers();
+    this.merchantSite = idx;
+    this.options = s.offers;
+    this.state = 'merchant';
+    this.fx.sfx('chest');
+  }
+
+  private buy(index: number): void {
+    const o = this.options[index];
+    if (!o || o.sold || o.price === undefined) return;
+    if (this.player.gold < o.price) {
+      this.fx.toast(`Ouro insuficiente (precisa de ${o.price}).`, 'warn');
+      return;
+    }
+    this.player.gold -= o.price;
+    o.sold = true;
+    addItem(this, o.id);
+    this.fx.sfx('gold');
+    this.fx.toast(`Comprado: ${ITEM_BY_ID[o.id].name}`, 'good');
+  }
+
+  private rerollMerchant(): void {
+    const s = this.terrain.sites[this.merchantSite];
+    if (!s || this.player.gold < MERCHANT.rerollCost) return;
+    this.player.gold -= MERCHANT.rerollCost;
+    s.offers = this.rollMerchantOffers();
+    this.options = s.offers;
+  }
+
+  closeMerchant(): void {
+    if (this.state !== 'merchant') return;
+    this.merchantSite = -1;
+    this.options = [];
+    this.state = 'playing';
   }
 
   // ---------------- Baús e santuários ----------------
@@ -363,17 +663,17 @@ export class World {
     this.terrain.chests.push({ x, z, cost: 0, opened: false, free, kind });
   }
 
-  /** Custo em ouro (0 para baús grátis e de sangue). */
+  /** Custo em ouro (0 para baús grátis e de sangue). Fórmula em balance.ts → CHEST. */
   chestCost(kind: ChestKind = 'iron'): number {
-    if (kind === 'blood' || kind === 'elite') return 0;
-    const base = (12 + this.chestsOpened * 9) * (1 + this.time / 900);
-    const k = kind === 'wood' ? 0.55 : kind === 'gold' ? 2.4 : 1;
+    const k = CHEST.kindMult[kind];
+    if (!k) return 0;
+    const base = (CHEST.base + this.chestsOpened * CHEST.perOpen) * (1 + this.time / CHEST.doubleEverySec);
     return Math.round(base * k);
   }
 
   /** Custo em vida do baú de sangue. */
   bloodCost(): number {
-    return Math.round(this.player.stats.get('maxHp') * 0.2);
+    return Math.round(this.player.stats.get('maxHp') * CHEST.bloodHpPct);
   }
 
   costOf(c: { free: boolean; kind: ChestKind }): number {
@@ -438,9 +738,19 @@ export class World {
       this.fx.shake(0.6);
       if (c.kind !== 'gold') return;
     }
-    const luck = p.stats.get('luck') + ({ wood: 0.3, iron: 0.8, elite: 0.8, gold: 2.5, blood: 1.6, mimic: 0 } as const)[c.kind];
+    const luck = p.stats.get('luck') + CHEST.luck[c.kind];
     const rolls = c.kind === 'gold' && !evo ? 2 : 1;
     for (let r = 0; r < rolls; r++) {
+      // Baús dão principalmente ITENS (estilo survivors); o resto é upgrade.
+      if (this.rng.next() < CHEST.itemChance[c.kind]) {
+        const it = rollItem(this.rng, luck, availableItems(this), c.kind === 'gold' ? 2 : 0);
+        if (it) {
+          addItem(this, it.id);
+          this.fx.itemGet(it.id);
+          this.fx.toast(`${CHEST_NAMES[c.kind]}: ${it.name} (${RARITY_NAMES[it.rarity]})`, it.rarity >= 3 ? 'boss' : 'good');
+          continue;
+        }
+      }
       const opt = rollOptions(this.rng, this.loadout(), this.banished, luck, 1)[0];
       if (!opt) return;
       const lvl = this.levelOf(opt);
@@ -451,12 +761,12 @@ export class World {
     }
   }
 
-  /** Altar de sangue: troca 25% da vida máxima por uma bênção forte. */
+  /** Altar de sangue: troca vida máxima por uma bênção forte. */
   useAltar(idx: number): void {
     const s = this.terrain.sites[idx];
     const p = this.player;
     if (!s || s.used || s.kind !== 'altar') return;
-    const cost = Math.round(p.stats.get('maxHp') * 0.25);
+    const cost = Math.round(p.stats.get('maxHp') * SITES.altarHpPct);
     if (p.hp <= cost + 1) {
       this.fx.toast(`O altar exige ${cost} de vida.`, 'warn');
       return;
@@ -466,7 +776,7 @@ export class World {
     p.hurtFlash = 0.3;
     this.fx.sfx('altar');
     this.fx.burst(s.x, this.terrain.height(s.x, s.z) + 1.5, s.z, 0xb71c1c, 50, 9);
-    this.options = rollShrineBuffs(this.rng, p.stats.get('luck') + 1.2);
+    this.options = rollShrineBuffs(this.rng, p.stats.get('luck') + SITES.altarLuck);
     this.state = 'shrine';
   }
 
@@ -495,7 +805,7 @@ export class World {
           this.nearSite = i;
           const max = p.stats.get('maxHp');
           if (p.hp < max) {
-            const heal = Math.min(max * 0.12 * dt, max - p.hp, s.charge * max);
+            const heal = Math.min(max * SITES.campfireHealPerSec * dt, max - p.hp, s.charge * max);
             p.hp += heal;
             s.charge -= heal / max;
             if (s.charge <= 0.001) {
@@ -504,18 +814,22 @@ export class World {
             }
           }
         }
-      } else if (d < 3.2 && this.nearChest < 0) this.nearSite = i;
+      } else if (d < 3.4 && this.nearChest < 0) this.nearSite = i;
     }
 
     if (input.interact) {
       if (this.nearChest >= 0) this.openChest(this.nearChest);
-      else if (this.nearSite >= 0 && sites[this.nearSite].kind === 'altar') this.useAltar(this.nearSite);
+      else if (this.nearSite >= 0) {
+        const kind = sites[this.nearSite].kind;
+        if (kind === 'altar') this.useAltar(this.nearSite);
+        else if (kind === 'merchant') this.openMerchant(this.nearSite);
+      }
     }
 
     // Covis: o vilão acorda quando você chega perto.
     for (const l of this.terrain.lairs) {
       if (l.state !== 0) continue;
-      if (Math.hypot(l.x - p.x, l.z - p.z) < 24) {
+      if (Math.hypot(l.x - p.x, l.z - p.z) < SITES.lairWakeDist) {
         l.state = 1;
         const idx = ENEMY_INDEX[l.villain];
         this.spawner.spawnVillain(this, idx, l.x, l.z);
@@ -535,7 +849,7 @@ export class World {
       }
       this.activeShrine = i;
       s.charge += dt;
-      if (s.charge >= SHRINE_TIME[s.kind]) {
+      if (s.charge >= SITES.shrineTime[s.kind]) {
         s.used = true;
         this.activateShrine(s.kind, s.x, s.z);
       }
@@ -544,7 +858,7 @@ export class World {
 
   shrineProgress(i: number): number {
     const s = this.terrain.shrines[i];
-    return s ? Math.min(1, s.charge / SHRINE_TIME[s.kind]) : 0;
+    return s ? Math.min(1, s.charge / SITES.shrineTime[s.kind]) : 0;
   }
 
   private activateShrine(kind: 'power' | 'greed' | 'curse', x: number, z: number): void {
@@ -554,19 +868,20 @@ export class World {
       this.options = rollShrineBuffs(this.rng, this.player.stats.get('luck'));
       this.state = 'shrine';
     } else if (kind === 'greed') {
-      const g = Math.round((30 + this.time / 8) * this.player.stats.get('goldGain'));
+      const g = Math.round((SITES.greedGold.base + this.time * SITES.greedGold.perSec) * this.player.stats.get('goldGain'));
       this.player.gold += g;
       this.maxGold = Math.max(this.maxGold, this.player.gold);
       this.fx.toast(`Santuário da Ganância: +${g} de ouro… e eles ouviram.`, 'warn');
-      this.spawner.runEvent(this, { at: this.time, type: 'ring', enemy: 'skeleton', count: 20, message: '' });
+      const ring = this.stageDef.waves[0].mix[0].id;
+      this.spawner.runEvent(this, { at: this.time, type: 'ring', enemy: ring, count: 20, message: '' });
     } else {
       this.curse++;
-      this.addStats({ stat: 'xpGain', pct: 0.2 });
-      this.fx.toast('Maldição aceita: mais inimigos, +20% de XP.', 'warn');
+      this.addStats({ stat: 'xpGain', pct: SITES.curseXp });
+      this.fx.toast(`Maldição aceita: mais inimigos, +${Math.round(SITES.curseXp * 100)}% de XP.`, 'warn');
     }
   }
 
-  // ---------------- Chefes ----------------
+  // ---------------- Chefes e atos ----------------
 
   addBoss(idx: number, kind: BossKind): void {
     this.bosses.push({ idx, kind, atkT: 2.5, pattern: 0, windup: 0, phase: 0 });
@@ -578,18 +893,62 @@ export class World {
   }
 
   onBossDefeated(): void {
-    if (this.won) return;
+    if (this.endless) return;
+    this.actsCleared = Math.max(this.actsCleared, this.stage);
     this.won = true;
-    this.endless = true;
     this.state = 'victory';
-    this.fx.toast('O DEVORADOR CAIU! A LUA RETORNA!', 'boss');
+    this.fx.toast(this.stage >= LAST_STAGE ? 'A MÃE DAS CINZAS CAIU! O FOGO SE APAGA!' : 'O DEVORADOR CAIU! A LUA RETORNA!', 'boss');
+  }
+
+  /** Há um próximo ato? */
+  get hasNextStage(): boolean {
+    return this.stage < LAST_STAGE;
   }
 
   continueEndless(): void {
     if (this.state === 'victory') {
       this.state = 'playing';
-      this.fx.toast('Modo infinito: a horda não para de crescer.', 'warn');
+      this.endless = true;
+      this.endlessStart = Math.max(this.time, BOSS_TIME);
+      this.fx.toast('Noite eterna: a horda não para de crescer.', 'warn');
     }
+  }
+
+  /**
+   * Desce para o próximo ato: novo mapa e novos inimigos; o jogador mantém a build
+   * (armas, tomos, itens, nível, ouro). O tempo do ato recomeça (os multiplicadores do ato
+   * mantêm a dificuldade acima do Ato I).
+   */
+  advanceStage(): void {
+    if (this.state !== 'victory' || !this.hasNextStage) return;
+    this.totalTime += this.time;
+    this.time = 0;
+    this.stage++;
+    this.stageDef = stageDef(this.stage);
+    this.stageVersion++;
+    this.terrain = new Terrain(new Rng(this.seed ^ (0x9e3779b9 * this.stage)), this.stage);
+    this.enemies.s.clear();
+    this.proj.s.clear();
+    this.pickups.s.clear();
+    this.areas.s.clear();
+    this.bosses.length = 0;
+    this.spawner = new Spawner();
+    this.bloodMoon = 0;
+    this.fogT = 0;
+    this.stillT = 0;
+    this.trailN = 0;
+    this.chestsOpened = Math.floor(this.chestsOpened / 2);
+    const p = this.player;
+    p.x = p.px = 0;
+    p.z = p.pz = 0;
+    p.y = p.py = this.terrain.height(0, 0);
+    p.vx = p.vz = p.vy = 0;
+    p.hp = p.stats.get('maxHp');
+    p.iframes = 2;
+    this.state = 'playing';
+    this.fx.toast(this.stageDef.name.toUpperCase(), 'boss');
+    this.fx.toast(this.stageDef.subtitle, 'warn');
+    this.fx.sfx('boss');
   }
 
   // ---------------- Resultado ----------------
@@ -597,7 +956,7 @@ export class World {
   summary(): RunSummary {
     return {
       character: this.player.char.id,
-      seconds: this.time,
+      seconds: this.totalTime + this.time,
       kills: this.player.kills,
       level: this.player.level,
       gold: this.player.gold,
@@ -607,6 +966,10 @@ export class World {
       evolutions: this.evolutions,
       villains: this.villainsKilled,
       reaperKilled: this.reaperKilled,
+      acts: this.actsCleared,
+      stage: this.stage,
+      nightmare: this.nightmare,
+      items: this.itemCounts.reduce((a, b) => a + b, 0),
       killsByEnemy: { ...this.killsByEnemy },
       killsByWeapon: { ...this.killsBy },
       damageByWeapon: { ...this.damageBy },
@@ -617,6 +980,9 @@ export class World {
 export const CHEST_NAMES: Record<ChestKind, string> = {
   wood: 'Caixote Podre', iron: 'Baú de Ferro', gold: 'Relicário Dourado', blood: 'Baú de Sangue', mimic: 'Baú de Ferro', elite: 'Baú do Elite',
 };
+
+import { ITEM_INDEX } from '../content/items';
+const itemIdx = (id: string) => ITEM_INDEX[id];
 
 const nearestDist = new Float32Array(64);
 const single = new Int32Array(1);

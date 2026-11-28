@@ -2,6 +2,9 @@ import { ACHIEVEMENTS, type RunSummary } from '../content/achievements';
 import { CHARACTERS } from '../content/characters';
 import { CATEGORY_INFO, ENEMIES } from '../content/enemies';
 import { SHOP, shopCost } from '../content/meta';
+import { ITEMS, ITEM_BY_ID, ITEM_INDEX } from '../content/items';
+import { MERCHANT, NIGHTMARE } from '../content/balance';
+import { THEME } from './theme';
 import { PASSIVE_BY_ID } from '../content/passives';
 import type { EnemyCategory } from '../content/types';
 import { WEAPON_BY_ID } from '../content/weapons';
@@ -26,6 +29,8 @@ export interface UIHandlers {
   banish(i: number): void;
   skip(): void;
   continueEndless(): void;
+  nextStage(): void;
+  setNightmare(n: number): void;
   endVictory(): void;
   click(): void;
 }
@@ -67,6 +72,8 @@ function optionIcon(o: UpgradeOption, size: number, frame?: string): string {
       return iconSvg('goldGain', 0xffc107, { size, frame });
     case 'heal':
       return iconSvg('heal', 0xff1744, { size, frame });
+    case 'item':
+      return iconSvg(o.id, ITEM_BY_ID[o.id].color, { size, frame, round: true });
   }
 }
 
@@ -127,11 +134,23 @@ export class UI {
       case 'banish': this.h.banish(+v); break;
       case 'skip': this.h.skip(); break;
       case 'endless': this.h.continueEndless(); break;
+      case 'nextstage': this.h.nextStage(); break;
+      case 'nightmare': this.h.setNightmare(+v); break;
       case 'endvictory': this.h.endVictory(); break;
     }
   }
 
   navCb: ((v: string) => void) | null = null;
+
+  /** Seletor de dificuldade: Pesadelo 0..N (desbloqueia vencendo o Ato I no nível anterior). */
+  private nightmareRow(save: SaveData): string {
+    const btns = Array.from({ length: NIGHTMARE.max + 1 }, (_, n) => {
+      const locked = n > save.nightmare;
+      const tip = n === 0 ? 'Normal' : `Pesadelo ${n}: inimigos +${Math.round(n * NIGHTMARE.hp * 100)}% vida, +${Math.round(n * NIGHTMARE.dmg * 100)}% dano · essência +${Math.round(n * NIGHTMARE.essence * 100)}%`;
+      return `<button class="nm ${n === save.nightmareSel ? 'sel' : ''}" data-a="nightmare" data-v="${n}" ${locked ? 'disabled' : ''} title="${tip}">${n === 0 ? 'Normal' : '☠'.repeat(n)}</button>`;
+    }).join('');
+    return `<div class="nm-row"><span class="kit-tag">Dificuldade</span>${btns}<span class="nm-hint">${save.nightmare < NIGHTMARE.max ? 'Vença o Ato I para liberar o próximo Pesadelo.' : ''}</span></div>`;
+  }
 
   private heroImg(c: (typeof CHARACTERS)[number], locked: boolean, bust: boolean): string {
     if (!this.portraits) return heroPortrait(c, locked);
@@ -228,6 +247,7 @@ export class UI {
             <div class="kit-row passive"><span class="kit-tag">Passiva</span> ${esc(c.passiveDesc)}</div>
           </div>
           ${how}
+          ${this.nightmareRow(save)}
           <div class="row left">${btn}<button class="btn small" data-a="nav" data-v="menu">Voltar</button></div>
         </div>
       </div></div>`);
@@ -329,12 +349,25 @@ export class UI {
       ['Dano', `${Math.round(s.damage * 100)}%`], ['Vel. de ataque', `${Math.round(s.attackSpeed * 100)}%`], ['Área', `${Math.round(s.area * 100)}%`],
       ['Projéteis extras', Math.floor(s.amount).toString()], ['Crítico', `${Math.round(s.critChance * 100)}% · ×${s.critDamage.toFixed(2)}`],
       ['Velocidade', s.moveSpeed.toFixed(1)], ['Sorte', `${Math.round(s.luck * 100)}%`], ['Coleta', s.magnet.toFixed(1)], ['XP', `${Math.round(s.xpGain * 100)}%`],
-      ['Vilões derrotados', w.villainsKilled.toString()],
+      ['Vilões derrotados', w.villainsKilled.toString()], ['DPS recente', formatNum(w.dpsEma)],
     ];
     const c = p.char;
-    this.show('pause', `<div class="panel narrow"><h2>Pausado</h2>
-      <div class="pause-kit">${iconSvg(c.relic.id, c.color, { size: 40, round: true, frame: '#c9a227' })}<div><b>${esc(c.relic.name)}</b><br><small>${esc(c.relic.desc)}</small></div></div>
-      <table class="stats-table">${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>
+    const weapons = p.weapons.map((x) => {
+      const st = x.st;
+      return `<div class="tip-card">${iconSvg(x.def.id, x.def.color, { size: 40, frame: x.def.evolved ? '#ffcf4a' : undefined })}
+        <div><b>${esc(x.def.name)}</b> <small>${x.def.evolved ? '★ evoluída' : `nível ${x.level}/5`}</small>
+        <p>Dano ${formatNum(st.damage)} · recarga ${st.cooldown.toFixed(2)}s · qtd ${st.amount} · área ${Math.round(st.area * 100)}%</p>
+        ${x.def.evolution && !x.def.evolved ? `<p class="evo">Evolui com ${esc(PASSIVE_BY_ID[x.def.evolution.requires]?.name ?? '')} + baú</p>` : ''}</div></div>`;
+    }).join('');
+    const items = ITEMS.filter((d) => w.itemCounts[ITEM_INDEX[d.id]] > 0).map((d) =>
+      `<div class="tip-card small" style="--rc:${RARITY_COLORS[d.rarity]}">${iconSvg(d.id, d.color, { size: 30, round: true, frame: RARITY_COLORS[d.rarity] })}
+        <div><b>${esc(d.name)} ×${w.itemCounts[ITEM_INDEX[d.id]]}</b><p>${esc(d.desc)}</p></div></div>`).join('');
+    this.show('pause', `<div class="panel wide pause-panel"><h2>Pausado <small class="act-small">${esc(w.stageDef.name)}</small></h2>
+      <div class="pause-cols">
+        <div><div class="pause-kit">${iconSvg(c.relic.id, c.color, { size: 40, round: true, frame: '#c9a227' })}<div><b>${esc(c.relic.name)}</b><br><small>${esc(c.relic.desc)}</small></div></div>
+        <table class="stats-table">${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table></div>
+        <div><h3>Armas</h3>${weapons}${items ? `<h3>Itens</h3><div class="tip-items">${items}</div>` : ''}</div>
+      </div>
       <div class="row"><button class="btn primary" data-a="resume">Continuar</button><button class="btn" data-a="nav" data-v="pause-options">Opções</button><button class="btn" data-a="quit">Desistir</button></div>
       <p class="hint">Clique em Continuar para recapturar o mouse.</p></div>`, true);
   }
@@ -345,47 +378,79 @@ export class UI {
     this.focus = Math.min(this.focus, w.options.length - 1);
     const cards = w.options.map((o, i) => {
       const t = describeOption(o, w.levelOf(o));
-      const isUp = o.type === 'weaponUp' || o.type === 'passiveUp' || o.type === 'statBuff';
-      const rc = isUp ? RARITY_COLORS[o.rarity] : o.type.startsWith('new') ? '#69f0ae' : '#cfd8dc';
-      const rname = isUp ? RARITY_NAMES[o.rarity] : o.type.startsWith('new') ? 'Novo' : '';
+      const isUp = o.type === 'weaponUp' || o.type === 'passiveUp' || o.type === 'statBuff' || o.type === 'item';
+      const cursed = (o.type === 'newPassive' || o.type === 'passiveUp') && PASSIVE_BY_ID[o.id]?.cursed;
+      const rc = cursed ? '#ff1744' : isUp ? RARITY_COLORS[o.rarity] : o.type.startsWith('new') ? '#e8dcc0' : '#9e9e9e';
+      const rname = cursed ? 'Maldito' : isUp ? RARITY_NAMES[o.rarity] : o.type.startsWith('new') ? 'Novo' : '';
+      const preview = w.previewLines(o);
+      const lines = preview.length ? preview : t.lines;
       const banish = !shrine && p.banishes > 0 && o.type !== 'gold' && o.type !== 'heal'
         ? `<span class="banish" data-a="banish" data-v="${i}">⊘ Banir</span>` : '';
-      return `<button class="choice ${i === this.focus ? 'focus' : ''}" style="--rc:${rc}" ${o.rarity === 3 && isUp ? 'data-legendary' : ''} data-a="choose" data-v="${i}">
+      return `<button class="choice ${i === this.focus ? 'focus' : ''} ${cursed ? 'cursed' : ''} r${isUp ? o.rarity : 0}" style="--rc:${rc}; --i:${i}" ${o.rarity >= 3 && isUp ? 'data-legendary' : ''} data-a="choose" data-v="${i}">
         <span class="key">${i + 1}</span><span class="rarity">${rname}</span>
-        <span class="ico">${optionIcon(o, 64, rc)}</span><span class="name">${esc(t.title)}</span><span class="tag">${esc(t.tag)}</span>
-        <ul>${t.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>${banish}</button>`;
+        <span class="ico">${optionIcon(o, 72, rc)}</span><span class="name">${esc(t.title)}</span><span class="tag">${esc(t.tag)}</span>
+        <ul class="${preview.length ? 'nums' : ''}">${lines.map((l) => `<li>${esc(l).replace('→', '<i>→</i>')}</li>`).join('')}</ul>
+        ${preview.length && o.type !== 'statBuff' && t.lines.length && o.type !== 'weaponUp' ? '' : ''}${banish}</button>`;
     }).join('');
     const actions = shrine ? '' : `<div class="row">
       <button class="btn small" data-a="reroll" ${p.rerolls <= 0 ? 'disabled' : ''}>↻ Reroll (${p.rerolls}) <kbd>R</kbd></button>
-      <button class="btn small" data-a="skip" ${p.skips <= 0 ? 'disabled' : ''}>⇥ Pular +10🪙 (${p.skips}) <kbd>X</kbd></button>
+      <button class="btn small" data-a="skip" ${p.skips <= 0 ? 'disabled' : ''}>⇥ Pular +10 ouro (${p.skips}) <kbd>X</kbd></button>
       <span class="hint" style="margin:0;align-self:center">Banimentos: ${p.banishes}</span></div>`;
-    const title = shrine ? 'Bênção Profana' : `Nível ${p.level - w.pendingLevels + 1}!`;
-    this.show('levelup', `<div class="panel"><div class="levelup-title">${title}</div>
+    const title = shrine ? 'Bênção Profana' : `Nível ${p.level - w.pendingLevels + 1}`;
+    this.show('levelup', `<div class="panel levelup-panel"><div class="levelup-title">${title}</div>
       ${!shrine && w.pendingLevels > 1 ? `<p class="hint" style="margin:0">+${w.pendingLevels - 1} escolhas na fila</p>` : ''}
       <div class="choices">${cards}</div>${actions}</div>`, true);
   }
 
-  victory(): void {
-    this.show('victory', `<div class="panel narrow"><h1 class="logo" style="font-size:56px">AMANHECEU</h1>
-      <p class="tagline">O Devorador caiu e a lua voltou ao céu. Mas a horda… a horda não dorme.</p>
-      <div class="row"><button class="btn primary" data-a="endless">Continuar na noite eterna</button><button class="btn" data-a="endvictory">Encerrar run</button></div></div>`);
+  merchant(w: World): void {
+    this.focus = Math.min(this.focus, w.options.length - 1);
+    const cards = w.options.map((o, i) => {
+      const d = ITEM_BY_ID[o.id];
+      const rc = RARITY_COLORS[d.rarity];
+      const can = !o.sold && w.player.gold >= (o.price ?? 0);
+      return `<button class="choice merch ${o.sold ? 'sold' : ''} ${i === this.focus ? 'focus' : ''}" style="--rc:${rc}; --i:${i}" ${o.sold ? 'disabled' : ''} data-a="choose" data-v="${i}">
+        <span class="key">${i + 1}</span><span class="rarity">${RARITY_NAMES[d.rarity]}</span>
+        <span class="ico">${iconSvg(d.id, d.color, { size: 72, round: true, frame: rc })}</span><span class="name">${esc(d.name)}</span>
+        <ul><li>${esc(d.desc)}</li></ul>
+        <span class="price ${can ? '' : 'no'}">${o.sold ? 'VENDIDO' : `<i class="coin"></i>${o.price}`}</span></button>`;
+    }).join('');
+    this.show('merchant', `<div class="panel levelup-panel"><div class="levelup-title merchant-title">O Mercador Encapuzado</div>
+      <p class="hint" style="margin:0">“Ouro não serve para os mortos. Para você, ainda serve.” · Seu ouro: <b style="color:var(--t-gold)">${Math.floor(w.player.gold)}</b></p>
+      <div class="choices">${cards}</div>
+      <div class="row"><button class="btn small" data-a="reroll" ${w.player.gold < MERCHANT.rerollCost ? 'disabled' : ''}>↻ Novas ofertas (${MERCHANT.rerollCost} ouro) <kbd>R</kbd></button>
+      <button class="btn small" data-a="skip">Sair <kbd>X</kbd></button></div></div>`, true);
+  }
+
+  victory(w: World): void {
+    const next = w.hasNextStage;
+    this.show('victory', `<div class="panel narrow"><h1 class="logo" style="font-size:52px">${next ? 'A LUA RETORNA' : 'O FOGO SE APAGA'}</h1>
+      <p class="tagline">${next
+        ? 'O Devorador caiu. Mas o chão do cemitério racha… algo arde lá embaixo. Você mantém tudo o que conquistou.'
+        : 'A Mãe das Cinzas caiu. Você atravessou a noite inteira. A horda, porém, nunca dorme.'}</p>
+      <div class="row">
+        ${next ? `<button class="btn primary" data-a="nextstage">Descer ao Ato II — O Abismo de Cinzas</button>` : ''}
+        <button class="btn ${next ? '' : 'primary'}" data-a="endless">Noite eterna (infinito)</button>
+        <button class="btn" data-a="endvictory">Encerrar run</button></div></div>`);
   }
 
   results(d: ResultData): void {
     const s = d.summary;
     const dmg = Object.entries(s.damageByWeapon).filter(([id]) => id !== 'ambiente').sort((a, b) => b[1] - a[1]);
     const max = dmg[0]?.[1] ?? 1;
+    const label = (id: string) => (id === 'itens' ? 'Itens' : id === 'habilidade' ? 'Habilidade' : id);
     const rows = dmg.map(([id, v]) => {
       const def = WEAPON_BY_ID[id];
-      return `<tr><td><span class="res-w">${def ? iconSvg(id, def.color, { size: 26 }) + ' ' + esc(def.name) : esc(id)}</span><div class="bar"><div style="width:${(v / max) * 100}%"></div></div></td>
+      return `<tr><td><span class="res-w">${def ? iconSvg(id, def.color, { size: 26 }) + ' ' + esc(def.name) : esc(label(id))}</span><div class="bar"><div style="width:${(v / max) * 100}%"></div></div></td>
         <td>${formatNum(v)} · ${s.killsByWeapon[id] ?? 0}☠</td></tr>`;
     }).join('');
     const ach = d.newAchievements.map((id) => ACHIEVEMENTS.find((a) => a.id === id)!).map((a) => `<div class="toast good" style="animation:none">🏆 ${esc(a.name)} +✦${a.essence}</div>`).join('');
     const chars = d.unlockedChars.map((id) => `<div class="toast boss" style="animation:none">Novo herói: ${esc(CHARACTERS.find((c) => c.id === id)!.name)}</div>`).join('');
-    const cause = !s.won && d.killedBy ? `<p class="hint" style="margin:-6px 0 8px">Morto por: ${esc(d.killedBy)}</p>` : '';
-    this.show('results', `<div class="panel"><h2>${s.won ? 'Você viu o amanhecer!' : 'Você tombou na escuridão…'}</h2>${cause}
+    const cause = d.killedBy ? `<p class="hint" style="margin:-6px 0 8px">Morto por: <b>${esc(d.killedBy)}</b> no Ato ${s.stage}</p>` : '';
+    const title = s.acts >= 2 ? 'Você atravessou a noite inteira!' : s.won ? 'Você viu a lua voltar!' : 'Você tombou na escuridão…';
+    this.show('results', `<div class="panel"><h2>${title}</h2>${cause}
       <div class="result-big"><div>${fmtTime(s.seconds)}<small>tempo</small></div><div>${s.kills}<small>abates</small></div>
-      <div>${s.level}<small>nível</small></div><div>${s.villains}<small>vilões</small></div><div style="color:#b388ff">+${d.essence}<small>essência</small></div></div>
+      <div>${s.level}<small>nível</small></div><div>${s.acts}<small>atos vencidos</small></div><div>${s.villains}<small>vilões</small></div><div>${s.items}<small>itens</small></div>
+      <div class="essence-big">${iconSvg('essence', 0xb388ff, { size: 30, bare: true })}+${d.essence}<small>essência (permanente)</small></div></div>
       <div style="display:flex;flex-direction:column;align-items:center;gap:6px">${ach}${chars}</div>
       <table class="stats-table">${rows}</table>
       <div class="row"><button class="btn primary" data-a="play" data-v="${s.character}">Jogar de novo</button><button class="btn" data-a="nav" data-v="menu">Menu</button></div></div>`);
@@ -403,47 +468,172 @@ export class UI {
     else el.style.height = v;
   }
 
-  hud(w: World, manualAim: boolean): void {
+  private setVar(id: string, name: string, v: string): void {
+    const k = id + name;
+    if (this.last[k] === v) return;
+    this.last[k] = v;
+    $(id).style.setProperty(name, v);
+  }
+
+  /** Liga uma classe por `ms` milissegundos (reinicia a animação). */
+  private pulse(el: HTMLElement, cls: string, ms: number): void {
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+    const key = cls + (el.id || '');
+    clearTimeout(this.pulseTimers[key]);
+    this.pulseTimers[key] = window.setTimeout(() => el.classList.remove(cls), ms);
+  }
+
+  private pulseTimers: Record<string, number> = {};
+  private ghost = 1;
+  private ghostHold = 0;
+  private lastHp = -1;
+  private healAcc = 0;
+  private healT = 0;
+  private goldShown = 0;
+  private lastLevel = 0;
+  private bossGhost = 1;
+  private itemSig = '';
+  private wasReady = true;
+  private readySlots: boolean[] = [];
+  /** Cura agregada (para o número verde subir na cabeça do jogador). */
+  onHeal: ((amount: number) => void) | null = null;
+
+  /** Dano recebido: tremida e flash da barra. */
+  playerHit(): void {
+    this.pulse($('hpFrame'), 'hit', 300);
+    this.ghostHold = THEME.time.ghostDelay;
+    const f = $('flash');
+    f.className = '';
+    void f.offsetWidth;
+    f.className = 'hurt';
+  }
+
+  /** Efeito de level up (texto, anel, flash). */
+  levelUpFx(): void {
+    const el = $('levelupFx');
+    el.classList.remove('hidden');
+    el.innerHTML = '<div class="lu-ring"></div><div class="lu-text">LEVEL UP!</div>';
+    const f = $('flash');
+    f.className = '';
+    void f.offsetWidth;
+    f.className = 'go';
+    clearTimeout(this.pulseTimers.lu);
+    this.pulseTimers.lu = window.setTimeout(() => el.classList.add('hidden'), THEME.time.levelUpIntroMs + 100);
+  }
+
+  /** Cartaz de item obtido. */
+  itemBanner(id: string): void {
+    const d = ITEM_BY_ID[id];
+    if (!d) return;
+    const el = document.createElement('div');
+    el.className = 'ib';
+    el.style.setProperty('--rc', RARITY_COLORS[d.rarity]);
+    el.innerHTML = `${iconSvg(d.id, d.color, { size: 46, round: true, frame: RARITY_COLORS[d.rarity] })}<div><span class="rar">${RARITY_NAMES[d.rarity]} · item</span><b>${esc(d.name)}</b><p>${esc(d.desc)}</p></div>`;
+    const box = $('itemBanner');
+    box.appendChild(el);
+    while (box.children.length > 3) box.firstElementChild!.remove();
+    setTimeout(() => el.remove(), THEME.time.itemBannerMs);
+  }
+
+  hud(w: World, manualAim: boolean, dt = 1 / 60): void {
     const p = w.player;
     const maxHp = p.stats.get('maxHp');
-    this.set('xpFill', 'width', `${Math.min(100, (p.xp / p.xpNext) * 100).toFixed(1)}%`);
-    this.set('lvl', 'text', `Nv ${p.level}`);
+    const hpFrac = Math.max(0, p.hp / maxHp);
+
+    // XP + nível
+    const xpFrac = Math.min(1, p.xp / p.xpNext);
+    this.set('xpFill', 'width', `${(xpFrac * 100).toFixed(1)}%`);
+    if (p.level !== this.lastLevel) {
+      if (this.lastLevel) this.pulse($('lvl'), 'pop', 500);
+      this.lastLevel = p.level;
+      this.set('lvl', 'text', `${p.level}`);
+    }
+    document.querySelector('.xpbar')?.classList.toggle('full', xpFrac > 0.92);
+
     this.set('timer', 'text', fmtTime(w.time));
-    this.set('hpFill', 'width', `${Math.max(0, (p.hp / maxHp) * 100).toFixed(1)}%`);
-    this.set('hpText', 'text', `${Math.ceil(Math.max(0, p.hp))}/${Math.round(maxHp)}`);
-    this.set('kills', 'text', `☠ ${p.kills}`);
-    this.set('gold', 'text', `🪙 ${Math.floor(p.gold)}`);
-    this.set('dashFill', 'width', `${Math.max(0, Math.min(100, (1 - p.dashCd / p.char.dashCooldown) * 100)).toFixed(0)}%`);
-    $('crosshair').classList.toggle('hidden', !manualAim);
-    document.body.classList.toggle('low-hp', p.hp / maxHp < 0.3);
+    this.set('act', 'text', w.stage > 1 ? w.stageDef.name : '');
+
+    // Vida: barra principal + barra "atrasada" + cura + escudo
+    this.set('hpFill', 'width', `${(hpFrac * 100).toFixed(1)}%`);
+    if (this.lastHp >= 0 && p.hp > this.lastHp + 0.01) {
+      this.healAcc += p.hp - this.lastHp;
+      this.healT = 0.35;
+    }
+    this.lastHp = p.hp;
+    if (this.healT > 0) {
+      this.healT -= dt;
+      if (this.healT <= 0 && this.healAcc >= 1) {
+        this.pulse($('hpFrame'), 'heal', 450);
+        this.onHeal?.(this.healAcc);
+        this.healAcc = 0;
+      }
+    }
+    if (hpFrac >= this.ghost) {
+      this.ghost = hpFrac;
+    } else if (this.ghostHold > 0) this.ghostHold -= dt;
+    else this.ghost = Math.max(hpFrac, this.ghost - THEME.time.ghostSpeed * dt);
+    this.set('hpGhost', 'width', `${(this.ghost * 100).toFixed(1)}%`);
+    const shield = w.wallT > 0 ? 1 : p.iframes > 0.4 ? Math.min(1, p.iframes / 2) : 0;
+    this.set('hpShield', 'width', `${(shield * 100).toFixed(0)}%`);
+    $('hpFrame').classList.toggle('shielded', shield > 0);
+    this.set('hpText', 'text', `${Math.ceil(Math.max(0, p.hp))} / ${Math.round(maxHp)}`);
+    document.body.classList.toggle('low-hp', hpFrac < 0.3);
     document.body.classList.toggle('blood-moon', w.bloodMoon > 0);
 
-    // Habilidade
+    // Contadores (ouro rola até o valor real com um "pop")
+    this.set('kills', 'text', `${p.kills}`);
+    const g = Math.floor(p.gold);
+    if (g > this.goldShown + 0.5) {
+      this.goldShown += Math.max(1, (g - this.goldShown) * Math.min(1, THEME.time.goldRoll * dt));
+      if (this.goldShown > g) this.goldShown = g;
+      if (!$('goldBox').classList.contains('pop')) this.pulse($('goldBox'), 'pop', 160);
+    } else this.goldShown = g;
+    this.set('gold', 'text', `${Math.floor(this.goldShown)}`);
+
+    // Medidores
+    this.set('dashFill', 'width', `${Math.max(0, Math.min(100, (1 - p.dashCd / p.char.dashCooldown) * 100)).toFixed(0)}%`);
+    this.set('momFill', 'width', `${Math.min(100, (w.momentumBonus / 0.55) * 100).toFixed(0)}%`);
+    $('crosshair').classList.toggle('hidden', !manualAim);
+
+    // Habilidade: recarga radial + flash ao ficar pronta
     if (this.abilitySig !== p.char.id) {
       this.abilitySig = p.char.id;
-      $('abilityIcon').innerHTML = iconSvg(p.char.ability.id, p.char.color, { size: 58, frame: '#ff1744' });
+      $('abilityIcon').innerHTML = iconSvg(p.char.ability.id, p.char.color, { size: 62, frame: '#ff1744' });
       $('ability').title = `${p.char.ability.name}: ${p.char.ability.desc}`;
+      if (!$('hpHeart').innerHTML) $('hpHeart').innerHTML = iconSvg('maxHp', 0xff1744, { size: 44, round: true, frame: '#c9a227' });
     }
-    const cdFrac = Math.max(0, w.abilityCd) / p.char.ability.cooldown;
-    this.set('abilityCd', 'height', `${(cdFrac * 100).toFixed(0)}%`);
-    this.set('abilityTxt', 'text', w.abilityCd > 0 ? Math.ceil(w.abilityCd).toString() : '');
-    $('ability').classList.toggle('ready', w.abilityCd <= 0);
+    const ready = w.abilityCd <= 0;
+    this.setVar('abilityCd', '--cd', (Math.max(0, w.abilityCd) / Math.max(0.01, w.abilityCdMax)).toFixed(3));
+    this.set('abilityTxt', 'text', ready ? '' : Math.ceil(w.abilityCd).toString());
+    $('ability').classList.toggle('ready', ready);
+    if (ready && !this.wasReady) this.pulse($('ability'), 'flash', 500);
+    this.wasReady = ready;
 
-    // Clima
+    // Clima e avisos
     let status = '';
-    if (w.bloodMoon > 0) status = `🌕 LUA DE SANGUE ${Math.ceil(w.bloodMoon)}s`;
-    else if (w.fogT > 0) status = `🌫 NÉVOA ${Math.ceil(w.fogT)}s`;
+    if (w.bloodMoon > 0) status = `${w.stage > 1 ? 'ECLIPSE DE SANGUE' : 'LUA DE SANGUE'} ${Math.ceil(w.bloodMoon)}s`;
+    else if (w.fogT > 0) status = `NÉVOA ${Math.ceil(w.fogT)}s`;
+    else if (w.stillT >= 3) status = 'A TERRA PUXA QUEM FICA PARADO';
     $('status').classList.toggle('hidden', !status);
     if (status) this.set('status', 'text', status);
+    $('warn').classList.toggle('hidden', !(w.bossWarning > 0));
 
+    // Chefe: barra com dano atrasado e fase
     const boss = w.bosses.find((b) => w.enemies.s.alive[b.idx] && Math.hypot(w.enemies.x[b.idx] - p.x, w.enemies.z[b.idx] - p.z) < 70);
     $('bossbar').classList.toggle('hidden', !boss);
     if (boss) {
       const e = w.enemies;
+      const frac = Math.max(0, e.hp[boss.idx] / e.maxHp[boss.idx]);
       this.set('bossName', 'text', ENEMIES[e.type[boss.idx]].name);
-      this.set('bossFill', 'width', `${Math.max(0, (e.hp[boss.idx] / e.maxHp[boss.idx]) * 100).toFixed(1)}%`);
-    }
+      this.set('bossPhase', 'text', ['', 'FASE II', 'FASE III'][boss.phase] ?? '');
+      this.set('bossFill', 'width', `${(frac * 100).toFixed(1)}%`);
+      this.bossGhost = frac > this.bossGhost ? frac : Math.max(frac, this.bossGhost - 0.25 * dt);
+      this.set('bossGhost', 'width', `${(this.bossGhost * 100).toFixed(1)}%`);
+    } else this.bossGhost = 1;
 
+    // Prompt de interação
     let prompt = '';
     if (w.nearChest >= 0) {
       const c = w.terrain.chests[w.nearChest];
@@ -451,13 +641,14 @@ export class UI {
       if (c.kind === 'blood') prompt = `[E] ${name} — pague ${w.bloodCost()} de vida`;
       else {
         const cost = w.costOf(c);
-        prompt = cost === 0 ? `[E] Abrir ${name} (grátis)` : `[E] Abrir ${name} — ${cost} 🪙${p.gold < cost ? ' (sem ouro)' : ''}`;
+        prompt = cost === 0 ? `[E] Abrir ${name} (grátis)` : `[E] Abrir ${name} — ${cost} de ouro${p.gold < cost ? ' (sem ouro)' : ''}`;
       }
     } else if (w.nearSite >= 0) {
       const s = w.terrain.sites[w.nearSite];
       prompt = s.kind === 'campfire'
-        ? `🔥 Fogueira: recuperando vida… (${Math.round(s.charge / 0.6 * 100)}%)`
-        : `[E] Altar de Sangue — sacrifique ${Math.round(p.stats.get('maxHp') * 0.25)} de vida por uma bênção`;
+        ? `Fogueira: recuperando vida… (${Math.round(s.charge / 0.6 * 100)}%)`
+        : s.kind === 'merchant' ? '[E] Mercador Encapuzado — trocar ouro por itens'
+          : `[E] Altar de Sangue — sacrifique ${Math.round(p.stats.get('maxHp') * 0.25)} de vida por uma bênção`;
     } else if (w.activeShrine >= 0) {
       const s = w.terrain.shrines[w.activeShrine];
       const name = { power: 'Santuário do Poder', greed: 'Santuário da Ganância', curse: 'Santuário Maldito' }[s.kind];
@@ -466,13 +657,37 @@ export class UI {
     $('prompt').classList.toggle('hidden', !prompt);
     if (prompt) this.set('prompt', 'text', prompt);
 
+    // Armas (recarga radial + níveis), tomos e itens
     const sig = p.weapons.map((x) => x.def.id + x.level).join() + '|' + p.passives.map((x) => x.id + x.level).join();
     if (sig !== this.loadoutSig) {
+      const prevCount = this.loadoutSig ? this.loadoutSig.split('|')[0].split(',').length : 0;
       this.loadoutSig = sig;
-      $('loadout').innerHTML =
-        p.weapons.map((x) => `<div class="slot ${x.def.evolved ? 'evolved' : ''}" title="${esc(x.def.name)}">${iconSvg(x.def.id, x.def.color, { size: 40, frame: x.def.evolved ? '#ffcf4a' : undefined })}<b>${x.def.evolved ? '★' : x.level}</b></div>`).join('') +
-        '<div class="sep"></div>' +
-        p.passives.map((x) => `<div class="slot passive" title="${esc(PASSIVE_BY_ID[x.id].name)}">${iconSvg(x.id, PASSIVE_COLOR, { size: 32, round: true })}<b>${x.level}</b></div>`).join('');
+      $('loadout').innerHTML = p.weapons.map((x, i) => {
+        const pips = x.def.evolved ? '<span class="star">★</span>' : `<span class="pips">${Array.from({ length: 5 }, (_, k) => `<i class="${k < x.level ? 'on' : ''}"></i>`).join('')}</span>`;
+        return `<div class="slot ${x.def.evolved ? 'evolved' : ''} ${i >= prevCount ? 'new' : ''}" id="wslot${i}" title="${esc(x.def.name)}">${iconSvg(x.def.id, x.def.color, { size: 42, frame: x.def.evolved ? '#ffcf4a' : undefined })}<div class="cd"></div>${pips}</div>`;
+      }).join('');
+      $('passives').innerHTML = p.passives.map((x) => {
+        const d = PASSIVE_BY_ID[x.id];
+        return `<div class="slot passive ${d.cursed ? 'cursed' : ''}" title="${esc(d.name)}">${iconSvg(x.id, d.cursed ? 0xff1744 : PASSIVE_COLOR, { size: 32, round: true, frame: d.cursed ? '#ff1744' : undefined })}<b>${x.level}</b></div>`;
+      }).join('');
+      this.readySlots = [];
+    }
+    if (this.frame % 2 === 0) {
+      p.weapons.forEach((x, i) => {
+        const cd = x.st.cooldown > 0 && x.def.kind !== 'orbit' && x.def.kind !== 'aura' ? Math.max(0, Math.min(1, (x.def.kind === 'laser' && x.active > 0 ? 0 : x.timer) / x.st.cooldown)) : 0;
+        const el = document.getElementById('wslot' + i);
+        if (!el) return;
+        el.style.setProperty('--cd', cd.toFixed(3));
+        const r = cd <= 0.02;
+        if (r && this.readySlots[i] === false && x.st.cooldown >= 1.2) this.pulse(el, 'ready-flash', 350);
+        this.readySlots[i] = r;
+      });
+    }
+    const isig = w.itemVersion.toString();
+    if (isig !== this.itemSig) {
+      this.itemSig = isig;
+      $('items').innerHTML = ITEMS.filter((d) => w.itemCounts[ITEM_INDEX[d.id]] > 0).map((d) =>
+        `<div class="slot item" title="${esc(d.name)}: ${esc(d.desc)}">${iconSvg(d.id, d.color, { size: 28, round: true, frame: RARITY_COLORS[d.rarity] })}${w.itemCounts[ITEM_INDEX[d.id]] > 1 ? `<b>${w.itemCounts[ITEM_INDEX[d.id]]}</b>` : ''}</div>`).join('');
     }
 
     if (++this.frame % 3 === 0) this.minimap(w);

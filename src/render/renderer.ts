@@ -1,15 +1,41 @@
 import * as THREE from 'three';
 import { ENEMIES, isBossLike } from '../content/enemies';
 import { ENEMY_CAP, PROJ_CAP, PICKUP_CAP, AREA_CAP, AR_BLAST, AR_MINE, AR_POOL, AR_STRIKE, AR_TELEGRAPH, PU_GOLD, PU_HEART, PU_MAGNET, PU_XP } from '../game/stores';
-import { MAP_HALF, OB_GRAVE, PLAY_HALF, type Terrain } from '../game/terrain';
+import { LIQUID_Y, MAP_HALF, OB_GRAVE, PLAY_HALF, type Terrain } from '../game/terrain';
 import { CONE_HALF, auraRadius, laserLength, orbitRadius } from '../game/weapons';
 import type { World } from '../game/world';
 import { Cones, Lightning, Particles } from './effects';
 import { InstanceBatch, hexToRgb } from './instancing';
 import { altarModel, campfireModel, lairModel, shrineModel } from './models';
+import { stageDef } from '../content/stages';
 import { ENEMY_ART, OBSTACLE_ART, DECOR_ART } from './art';
 import { bakedMaterial, makeHero, type Assets, type HeroRig } from './assets';
 import { makeTerrainMaterial } from './terrainMaterial';
+
+/**
+ * Lava: as rachaduras (partes escuras da textura de rocha) viram magma incandescente e as
+ * partes claras viram crosta. A cor do material (pulso) modula o brilho.
+ */
+function lavaMaterial(a: Assets): THREE.MeshBasicMaterial {
+  const t = a.tex.rock.clone();
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(36, 36);
+  t.needsUpdate = true;
+  const m = new THREE.MeshBasicMaterial({ map: t, fog: true });
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <map_fragment>',
+      `vec4 lt = texture2D(map, vMapUv);
+      float l = dot(lt.rgb, vec3(0.3, 0.59, 0.11));
+      vec3 crust = vec3(0.16, 0.04, 0.025);
+      vec3 glow = vec3(1.9, 0.55, 0.08);
+      // só as fendas mais escuras brilham; o resto é crosta
+      float k = smoothstep(0.035, 0.11, l);
+      diffuseColor.rgb *= mix(glow, crust, k);`,
+    );
+  };
+  return m;
+}
 
 interface ChestVis { group: THREE.Group; lid: THREE.Object3D | null; glow: THREE.Mesh; opened: boolean; lidT: number }
 
@@ -26,7 +52,6 @@ export type Quality = 'low' | 'medium' | 'high';
 
 // Noite: céu quase preto, névoa arroxeada. A lua de sangue puxa tudo para o vermelho.
 const SKY = new THREE.Color(0x0b0a14);
-const SKY_BLOOD = new THREE.Color(0x2a0508);
 const FOG_NEAR = 30;
 const FOG_FAR = 135;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -51,6 +76,18 @@ export class GameRenderer {
   private readonly sky: THREE.Group;
   private readonly moon: THREE.Mesh;
   private quality: Quality = 'medium';
+  /** Paleta do ato atual (céu, névoa, luz). */
+  private pal = stageDef(1).palette;
+  private liquid: THREE.Mesh | null = null;
+  private emberT = 0;
+  private readonly tc1 = new THREE.Color();
+  private readonly tc2 = new THREE.Color();
+  /** Ondas de choque (level up, habilidades). */
+  private waves: { x: number; y: number; z: number; t: number; c: number }[] = [];
+  private readonly waveBatch: InstanceBatch;
+  /** Rastros de projéteis e de coletáveis atraídos. */
+  private readonly streaks: InstanceBatch;
+  private coinBatches: InstanceBatch[] = [];
   private blood = 0;
   private fogK = 0;
 
@@ -79,7 +116,7 @@ export class GameRenderer {
   private readonly blob: THREE.Mesh;
   private chests: ChestVis[] = [];
   private shrines: { group: THREE.Group; crystal: THREE.Mesh; fill: THREE.Mesh; used: boolean }[] = [];
-  private sites: { group: THREE.Group; anim: THREE.Mesh; kind: 'campfire' | 'altar'; used: boolean }[] = [];
+  private sites: { group: THREE.Group; anim: THREE.Mesh; kind: 'campfire' | 'altar' | 'merchant'; used: boolean }[] = [];
   private lairs: { group: THREE.Group; beam: THREE.Mesh; ring: THREE.Mesh; state: number }[] = [];
   private readonly camTarget = new THREE.Vector3();
   private readonly tmpV = new THREE.Vector3();
@@ -168,6 +205,10 @@ export class GameRenderer {
     this.wall.visible = false;
     this.blob = new THREE.Mesh(new THREE.CircleGeometry(0.75, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false }));
     this.scene.add(this.aura, this.wall, this.blob);
+    this.waveBatch = new InstanceBatch(new THREE.RingGeometry(0.86, 1, 48).rotateX(-Math.PI / 2), alphaBlend(0.9), 16);
+    this.waveBatch.mesh.renderOrder = -9;
+    this.streaks = new InstanceBatch(new THREE.BoxGeometry(1, 1, 1).translate(0, 0, -0.5), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }), 2048);
+    this.scene.add(this.waveBatch.mesh, this.streaks.mesh);
     this.resize();
   }
 
@@ -202,6 +243,13 @@ export class GameRenderer {
   /** Recebe os modelos carregados e monta o visual dos inimigos (animações assadas). */
   setAssets(a: Assets): void {
     this.assets = a;
+    // moeda 3D (KayKit) instanciada; o cilindro antigo fica como reserva
+    const coin = a.bake('dg/coin.glb', { height: 0.55, center: true });
+    this.coinBatches = coin.groups.map((g) => {
+      const b = new InstanceBatch(g.frames[0], new THREE.MeshLambertMaterial({ vertexColors: true, map: g.map ?? null, emissive: 0x3a2500 }), PICKUP_CAP);
+      this.scene.add(b.mesh);
+      return b;
+    });
     for (const v of this.enemyVis) for (const g of v.batches) for (const b of g) this.scene.remove(b.mesh);
     this.enemyVis = ENEMIES.map((d) => {
       const art = ENEMY_ART[d.id] ?? ENEMY_ART.ghoul;
@@ -225,6 +273,9 @@ export class GameRenderer {
 
   attach(world: World): void {
     this.world = world;
+    this.pal = world.stageDef.palette;
+    this.liquid = null;
+    this.waves = [];
     this.scene.remove(this.staticGroup);
     this.staticGroup.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -255,12 +306,10 @@ export class GameRenderer {
     const splat = new Float32Array(pos.count * 3);
     const c = new THREE.Color();
     // Tons por bioma (multiplicam a textura): leves, a textura faz o detalhe.
-    const BIOME: Record<string, THREE.Color> = {
-      cemetery: new THREE.Color(0.78, 0.82, 0.72),
-      forest: new THREE.Color(0.8, 0.72, 0.6),
-      swamp: new THREE.Color(0.62, 0.78, 0.62),
-      ruins: new THREE.Color(0.82, 0.78, 0.8),
-    };
+    const abyss = t.stage >= 2;
+    const BIOME: Record<string, THREE.Color> = abyss
+      ? { cemetery: new THREE.Color(0.75, 0.55, 0.5), forest: new THREE.Color(0.6, 0.42, 0.36), swamp: new THREE.Color(0.55, 0.3, 0.22), ruins: new THREE.Color(0.62, 0.5, 0.5) }
+      : { cemetery: new THREE.Color(0.78, 0.82, 0.72), forest: new THREE.Color(0.8, 0.72, 0.6), swamp: new THREE.Color(0.62, 0.78, 0.62), ruins: new THREE.Color(0.82, 0.78, 0.8) };
     const edge = new THREE.Color(0.35, 0.22, 0.24);
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
@@ -280,7 +329,7 @@ export class GameRenderer {
       const rock = Math.min(1, Math.max(0, (slope - 0.45) * 2.2) + Math.max(0, (h - 18) / 10));
       const mud = Math.min(1, t.swampness(x, z) * 1.3 + Math.max(0, (-2 - h) / 3));
       const blotch = Math.sin(x * 0.05 + 3) * Math.sin(z * 0.06 - 1);
-      const ash = Math.min(1, (biome === 'ruins' ? 0.7 : 0) + Math.max(0, (blotch - 0.6) * 2.5));
+      const ash = abyss ? 0.85 : Math.min(1, (biome === 'ruins' ? 0.7 : 0) + Math.max(0, (blotch - 0.6) * 2.5));
       splat[i * 3] = rock;
       splat[i * 3 + 1] = mud;
       splat[i * 3 + 2] = ash;
@@ -288,17 +337,20 @@ export class GameRenderer {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.setAttribute('splat', new THREE.BufferAttribute(splat, 3));
     geo.computeVertexNormals();
-    const ground = new THREE.Mesh(geo, makeTerrainMaterial(a));
+    const ground = new THREE.Mesh(geo, makeTerrainMaterial(a, abyss));
     ground.receiveShadow = true;
     ground.renderOrder = -20;
     this.staticGroup.add(ground);
 
-    // Água parada do pântano (reflete um pouco a lua).
+    // Ato I: água parada do pântano (reflete a lua). Ato II: rios de lava que brilham no escuro.
     const water = new THREE.Mesh(
       new THREE.PlaneGeometry(MAP_HALF * 2, MAP_HALF * 2).rotateX(-Math.PI / 2),
-      new THREE.MeshPhongMaterial({ color: 0x0c1c14, specular: 0x6a7a90, shininess: 60, transparent: true, opacity: 0.82, depthWrite: false }),
+      abyss
+        ? lavaMaterial(a)
+        : new THREE.MeshPhongMaterial({ color: 0x0c1c14, specular: 0x6a7a90, shininess: 60, transparent: true, opacity: 0.82, depthWrite: false }),
     );
-    water.position.y = -3.4;
+    water.position.y = LIQUID_Y;
+    this.liquid = water;
     this.staticGroup.add(water);
 
     this.buildObstacles(t);
@@ -316,6 +368,31 @@ export class GameRenderer {
         m.group.position.set(st.x, t.height(st.x, st.z), st.z);
         this.staticGroup.add(m.group);
         this.sites.push({ group: m.group, anim: m.flame, kind: 'campfire', used: false });
+      } else if (st.kind === 'merchant') {
+        const g = new THREE.Group();
+        const figure = this.propInstance('kk/Rogue_Hooded.glb', 2.3, 'height');
+        figure.traverse((n) => {
+          const mm = (n as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined;
+          if (mm?.color) mm.color.multiply(new THREE.Color(0.38, 0.26, 0.42));
+        });
+        g.add(figure);
+        const barrel = this.propInstance('dg/barrel_large.glb', 1.2, 'height');
+        barrel.position.set(1.4, 0, 0.4);
+        const banner = this.propInstance('dg/banner_patternA_red.glb', 3.2, 'height');
+        banner.position.set(-1.3, 0, -0.6);
+        const lamp = this.propInstance('hw/lantern_standing.gltf', 1.1, 'height');
+        lamp.position.set(0.9, 0, 1.3);
+        g.add(barrel, banner, lamp);
+        const beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.4, 1.4, 16, 12, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0xffc94a, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+        );
+        beam.position.y = 8;
+        g.add(beam);
+        g.position.set(st.x, t.height(st.x, st.z), st.z);
+        g.rotation.y = Math.atan2(-st.x, -st.z);
+        this.staticGroup.add(g);
+        this.sites.push({ group: g, anim: beam, kind: 'merchant', used: false });
       } else {
         const m = altarModel();
         m.group.position.set(st.x, t.height(st.x, st.z), st.z);
@@ -424,7 +501,8 @@ export class GameRenderer {
 
     // cogumelos luminosos (pântano e floresta)
     const mushGeo = new THREE.ConeGeometry(0.22, 0.25, 6).translate(0, 0.15, 0);
-    const mush = new THREE.InstancedMesh(mushGeo, new THREE.MeshBasicMaterial({ color: 0x64ffda }), 1200);
+    const abyss = t.stage >= 2;
+    const mush = new THREE.InstancedMesh(mushGeo, new THREE.MeshBasicMaterial({ color: abyss ? 0xff6d00 : 0x64ffda }), 1200);
     let nm = 0;
     for (let i = 0; i < 4000 && nm < 1200; i++) {
       const [x, z] = randPos();
@@ -449,7 +527,7 @@ export class GameRenderer {
     };
 
     // abóboras acesas no cemitério
-    scatterModels(DECOR_ART.pumpkins, 160, (x, z) => t.biomeAt(x, z) === 'cemetery', [0.9, 1.4], (x, z, s) => {
+    if (!abyss) scatterModels(DECOR_ART.pumpkins, 160, (x, z) => t.biomeAt(x, z) === 'cemetery', [0.9, 1.4], (x, z, s) => {
       if (Math.random() < 0.7) glows.push({ x, y: t.height(x, z) + 0.4 * s, z, s: 0.22 * s, c: 0xff8a1a });
     });
     // ossos e crânios por toda parte
@@ -457,7 +535,8 @@ export class GameRenderer {
     // ruínas espalhadas (barris, escudos quebrados, estandartes, bancos, caixões)
     scatterModels(DECOR_ART.ruins, 140, (x, z) => t.biomeAt(x, z) !== 'swamp', [0.9, 1.3]);
     // lanternas de pé (com brilho)
-    scatterModels(DECOR_ART.lanterns, 90, () => true, [1.0, 1.3], (x, z, s) => glows.push({ x, y: t.height(x, z) + 0.75 * s, z, s: 0.32, c: 0xffc46b }));
+    if (abyss) scatterModels(['dg/torch_lit.glb'], 140, () => true, [1.6, 2.2], (x, z, s) => glows.push({ x, y: t.height(x, z) + 1.0 * s, z, s: 0.5, c: 0xff7a1a }));
+    else scatterModels(DECOR_ART.lanterns, 90, () => true, [1.0, 1.3], (x, z, s) => glows.push({ x, y: t.height(x, z) + 0.75 * s, z, s: 0.32, c: 0xffc46b }));
 
     // velas e cercas em volta das lápides e criptas
     const candles: THREE.Matrix4[][] = DECOR_ART.candles.map(() => []);
@@ -570,15 +649,31 @@ export class GameRenderer {
     const k = 1 - Math.exp(-1.5 * Math.max(dt, 0.016));
     this.blood += ((w && w.bloodMoon > 0 ? 1 : 0) - this.blood) * k;
     this.fogK += ((w && w.fogT > 0 ? 1 : 0) - this.fogK) * k;
+    const P = this.pal;
     const bg = this.scene.background as THREE.Color;
-    bg.copy(SKY).lerp(SKY_BLOOD, this.blood);
+    bg.setHex(P.sky).lerp(this.tc1.setHex(P.skyEvent), this.blood);
     this.fog.color.copy(bg);
     this.renderer.setClearColor(bg);
-    this.fog.near = lerp(FOG_NEAR, 8, this.fogK);
-    this.fog.far = lerp(FOG_FAR, 48, this.fogK);
-    (this.moon.material as THREE.MeshBasicMaterial).color.setRGB(lerp(0.95, 0.85, this.blood), lerp(0.92, 0.08, this.blood), lerp(0.84, 0.06, this.blood));
-    this.hemi.color.setRGB(lerp(0.44, 0.46, this.blood), lerp(0.5, 0.16, this.blood), lerp(0.69, 0.18, this.blood));
-    this.moonLight.color.setRGB(lerp(0.66, 0.8, this.blood), lerp(0.74, 0.22, this.blood), lerp(1, 0.2, this.blood));
+    this.fog.near = lerp(P.fogNear, 8, this.fogK);
+    this.fog.far = lerp(P.fogFar, 48, this.fogK);
+    const red = this.tc2.setRGB(0.85, 0.08, 0.06);
+    (this.moon.material as THREE.MeshBasicMaterial).color.setHex(P.moonDisc).lerp(red, this.blood);
+    this.hemi.color.setHex(P.hemiSky).lerp(this.tc1.setRGB(0.46, 0.16, 0.18), this.blood);
+    this.hemi.groundColor.setHex(P.hemiGround);
+    this.moonLight.color.setHex(P.moon).lerp(this.tc1.setRGB(0.8, 0.22, 0.2), this.blood);
+    // lava pulsa
+    if (this.liquid && (this.liquid.material as THREE.MeshBasicMaterial).isMeshBasicMaterial) {
+      const pulse = 0.8 + Math.sin(this.time * 1.7) * 0.12 + Math.sin(this.time * 4.3) * 0.05;
+      (this.liquid.material as THREE.MeshBasicMaterial).color.setRGB(pulse, pulse, pulse);
+      const map = (this.liquid.material as THREE.MeshBasicMaterial).map;
+      if (map) map.offset.set(Math.sin(this.time * 0.05) * 0.3, this.time * 0.004);
+    }
+  }
+
+  /** Onda de choque expandindo no chão (level up, explosões grandes). */
+  shockwave(x: number, y: number, z: number, color: number): void {
+    if (this.waves.length > 8) this.waves.shift();
+    this.waves.push({ x, y, z, t: 0, c: color });
   }
 
   render(alpha: number, dt: number): void {
@@ -654,6 +749,9 @@ export class GameRenderer {
     this.drawEnemies(w, alpha);
     this.drawProjectiles(w, alpha);
     this.drawPickups(w, alpha);
+    this.streaks.end();
+    this.drawWaves(dt);
+    this.drawAmbient(w, dt, px, py, pz);
     this.drawAreas(w);
     this.drawWeapons(w, px, py, pz);
     this.drawProps(w);
@@ -715,6 +813,7 @@ export class GameRenderer {
 
   private drawProjectiles(w: World, alpha: number): void {
     const pr = w.proj;
+    this.streaks.begin();
     this.orbs.begin();
     this.discs.begin();
     for (let i = 0; i < pr.s.count; i++) {
@@ -724,6 +823,10 @@ export class GameRenderer {
       const z = lerp(pr.pz[i], pr.z[i], alpha);
       const [r, g, b] = hexToRgb(pr.color[i]);
       const s = pr.radius[i];
+      if (pr.owner[i] === 0 && pr.visual[i] !== 1) {
+        const sp = Math.hypot(pr.vx[i], pr.vz[i]);
+        this.streaks.push(x, y, z, Math.atan2(pr.vx[i], pr.vz[i]), s * 0.9, s * 0.9, Math.min(3, sp * 0.06), r * 0.7, g * 0.7, b * 0.7);
+      }
       if (pr.visual[i] === 1) this.discs.push(x, y, z, pr.t[i] * 18, s, 1, s, r, g, b);
       else {
         const pulse = pr.owner[i] === 1 ? 1 + Math.sin(this.time * 20 + i) * 0.15 : 1;
@@ -738,6 +841,7 @@ export class GameRenderer {
     const gp = w.pickups;
     this.gems.begin();
     this.coins.begin();
+    for (const b of this.coinBatches) b.begin();
     for (let i = 0; i < gp.s.count; i++) {
       if (!gp.s.alive[i]) continue;
       const x = lerp(gp.px[i], gp.x[i], alpha);
@@ -745,8 +849,19 @@ export class GameRenderer {
       const z = lerp(gp.pz[i], gp.z[i], alpha);
       const rot = this.time * 2.5 + i;
       const type = gp.type[i];
+      // rastro quando o ímã puxa (gemas e moedas)
+      if (gp.attract[i] && gp.vel[i] > 6) {
+        const dx = gp.x[i] - gp.px[i];
+        const dz = gp.z[i] - gp.pz[i];
+        const len = Math.min(2.4, Math.hypot(dx, dz) * 4 + 0.3);
+        const col = type === PU_GOLD ? 0x6b4a10 : type === PU_XP ? 0x1a5a6a : 0x5a1a2a;
+        this.streaks.push(x, y, z, Math.atan2(dx, dz), 0.12, 0.12, len, ((col >> 16) & 255) / 255, ((col >> 8) & 255) / 255, (col & 255) / 255);
+      }
       if (type === PU_GOLD) {
-        this.coins.push(x, y, z, rot, 1, 1, 1, 1.2, 0.95, 0.3);
+        // moeda gira e quica ao cair (amortecido pela idade)
+        const bounce = Math.abs(Math.sin(gp.age[i] * 9)) * 0.7 * Math.exp(-gp.age[i] * 2.5);
+        if (this.coinBatches.length) for (const b of this.coinBatches) b.push(x, y + bounce, z, this.time * 4 + i, 1, 1, 1, 1.25, 1.1, 0.7);
+        else this.coins.push(x, y + bounce, z, rot, 1, 1, 1, 1.2, 0.95, 0.3);
         continue;
       }
       // almas: azul-esverdeado (pequena), verde (média), carmesim (grande)
@@ -762,6 +877,7 @@ export class GameRenderer {
     }
     this.gems.end();
     this.coins.end();
+    for (const b of this.coinBatches) b.end();
   }
 
   private drawAreas(w: World): void {
@@ -884,7 +1000,9 @@ export class GameRenderer {
         if (m.kind === 'altar') (m.anim.material as THREE.MeshBasicMaterial).color.set(0x311b1b);
       }
       if (s.used) continue;
-      if (m.kind === 'campfire') {
+      if (m.kind === 'merchant') {
+        (m.anim.material as THREE.MeshBasicMaterial).opacity = 0.1 + Math.sin(this.time * 2 + i) * 0.04;
+      } else if (m.kind === 'campfire') {
         const f = 0.6 + s.charge / 0.6 * 0.4;
         m.anim.scale.set(f * (1 + Math.sin(this.time * 17 + i) * 0.08), f * (1 + Math.sin(this.time * 11 + i) * 0.15), f);
       } else {
@@ -905,6 +1023,32 @@ export class GameRenderer {
       if (l.state === 0) (m.beam.material as THREE.MeshBasicMaterial).opacity = 0.1 + Math.sin(this.time * 1.5 + i) * 0.04;
       else if (l.state === 1) (m.beam.material as THREE.MeshBasicMaterial).opacity = 0.22 + Math.sin(this.time * 8) * 0.08;
     }
+  }
+
+  private drawWaves(dt: number): void {
+    this.waveBatch.begin();
+    this.waves = this.waves.filter((wv) => (wv.t += dt) < 0.7);
+    for (const wv of this.waves) {
+      const k = wv.t / 0.7;
+      const R = 1 + (1 - Math.pow(1 - k, 3)) * 16;
+      const [r, g, b] = hexToRgb(wv.c);
+      const fade = 1 - k;
+      this.waveBatch.push(wv.x, wv.y + 0.2, wv.z, 0, R, 1, R, r * fade * 1.6, g * fade * 1.6, b * fade * 1.6);
+    }
+    this.waveBatch.end();
+  }
+
+  /** Ambiente: brasas caindo no Ato II e rastro do dash. */
+  private drawAmbient(w: World, dt: number, px: number, py: number, pz: number): void {
+    const p = w.player;
+    if (w.stage >= 2) {
+      this.emberT -= dt;
+      if (this.emberT <= 0) {
+        this.emberT = 0.06;
+        this.particles.spawn(px + (Math.random() - 0.5) * 40, py + 14, pz + (Math.random() - 0.5) * 40, Math.random() < 0.5 ? 0xff6d00 : 0xffab40, 1, 0.5);
+      }
+    }
+    if (p.dashT > 0) this.particles.spawn(px, py + 1, pz, w.player.char.color, 3, 1.5);
   }
 
   stats(): { calls: number; tris: number; particles: number } {
