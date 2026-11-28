@@ -6,6 +6,8 @@ Roguelite **survivors-like em 3D** que roda no navegador. Você controla um her�
 
 Feito com TypeScript, Vite e Three.js. Não usa assets externos: modelos low-poly procedurais e sons sintetizados com Web Audio.
 
+**▶ Jogue agora: https://eroskarsburg.github.io/hordefall/**
+
 ## Pré-requisitos
 
 Node.js LTS (20 ou mais recente) e um navegador com WebGL2.
@@ -15,10 +17,14 @@ Node.js LTS (20 ou mais recente) e um navegador com WebGL2.
 ```bash
 npm install
 npm run dev        # servidor de desenvolvimento
-npm run build      # typecheck + build estático em dist/ (pronto para GitHub Pages)
+npm run build      # typecheck + build estático em dist/
 npm test           # testes unitários e de simulação (Vitest)
 npm run sim        # simulação de balanceamento: 4 runs de 20 min com bot, saída em balance.log
 ```
+
+## Deploy
+
+Cada push em `main` publica o jogo no GitHub Pages pelo workflow `.github/workflows/pages.yml` (testes → build → deploy de `dist/`).
 
 ## Controles
 
