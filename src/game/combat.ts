@@ -1,4 +1,4 @@
-import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
+﻿import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
 import { enemyScaling } from '../content/waves';
 import {
   AR_BLAST, HIT_SLOTS, PK_STRAIGHT, PU_GOLD, PU_HEART, PU_MAGNET, PU_XP,
@@ -21,10 +21,11 @@ export function spawnEnemy(w: World, defIdx: number, x: number, z: number, elite
   e.kbx[i] = e.kbz[i] = 0;
   e.dvx[i] = e.dvz[i] = e.dashT[i] = 0;
   // Chefes escalam pela metade: a luta não deve virar esponja de dano.
-  const isBoss = def.behavior === 'boss' || def.behavior === 'miniboss';
+  const isBoss = isBossLike(def);
   const hpMul = isBoss ? 1 + (sc.hp - 1) * 0.5 : sc.hp;
   e.maxHp[i] = e.hp[i] = def.hp * hpMul * eliteHp;
-  e.dmg[i] = def.damage * sc.dmg * (elite ? 1.5 : 1);
+  // Chefes/vilões também escalam o dano pela metade: o perigo vem dos padrões, não de números.
+  e.dmg[i] = def.damage * (isBoss ? 1 + (sc.dmg - 1) * 0.5 : sc.dmg) * (elite ? 1.5 : 1);
   e.speed[i] = def.speed * (elite ? 1.08 : 1) * w.rng.range(0.92, 1.08);
   e.radius[i] = def.radius * (elite ? 1.5 : 1);
   e.scale[i] = def.scale * (elite ? 1.6 : 1);
@@ -79,8 +80,8 @@ export function spawnProj(
   return i;
 }
 
-export function spawnEnemyShot(w: World, x: number, y: number, z: number, dx: number, dz: number, speed: number, dmg: number): void {
-  spawnProj(w, 1, PK_STRAIGHT, x, y, z, dx, dz, speed, dmg, 4, 0.45, 0, -1, 0xff4fa0);
+export function spawnEnemyShot(w: World, x: number, y: number, z: number, dx: number, dz: number, speed: number, dmg: number, color = 0xff4fa0): void {
+  spawnProj(w, 1, PK_STRAIGHT, x, y, z, dx, dz, speed, dmg, 4, 0.45, 0, -1, color);
 }
 
 export function spawnPickup(w: World, type: number, x: number, z: number, value: number): number {
@@ -157,9 +158,10 @@ export function hitEnemy(
     dmg *= st.get('critDamage');
   }
   dmg *= w.rng.range(0.92, 1.08);
+  const def = ENEMIES[e.type[i]];
+  if (w.relic === 'holy_rosary' && (e.elite[i] || isBossLike(def))) dmg *= 1.3;
   e.hp[i] -= dmg;
   e.flash[i] = 0.09;
-  const def = ENEMIES[e.type[i]];
 
   if (kb > 0) {
     const res = e.elite[i] ? Math.max(def.kbResist, 0.6) : def.kbResist;
@@ -205,20 +207,30 @@ export function killEnemy(w: World, i: number, slot: number, dropLoot = true): v
   const x = e.x[i];
   const z = e.z[i];
   const elite = e.elite[i] === 1;
+  const burning = e.burnT[i] > 0;
   e.s.release(i);
   w.player.kills++;
   const wid = weaponIdForSlot(w, slot);
   w.killsBy[wid] = (w.killsBy[wid] ?? 0) + 1;
-  w.fx.burst(x, e.y[i] + 0.6, z, def.color, elite || def.behavior === 'boss' ? 40 : 7, elite ? 9 : 6);
+  w.killsByEnemy[def.id] = (w.killsByEnemy[def.id] ?? 0) + 1;
+  // sangue escuro + a cor da criatura
+  w.fx.burst(x, e.y[i] + 0.6, z, 0x5a0008, elite || isBossLike(def) ? 30 : 4, 5);
+  w.fx.burst(x, e.y[i] + 0.6, z, def.color, elite || isBossLike(def) ? 40 : 5, elite ? 9 : 6);
   w.fx.sfx('kill');
 
+  // Relíquia da Mira: quem morre queimando explode.
+  if (burning && w.relic === 'ember_heart' && w.emberBudget > 0) {
+    w.emberBudget--;
+    blastAround(w, x, z, 3.2, 10 * w.player.stats.get('damage'), 3, -1, 0, 0xff6d00);
+  }
+
   if (dropLoot) {
-    const xp = def.xp * (elite ? 12 : 1);
+    const xp = def.xp * (elite ? 12 : 1) * (w.bloodMoon > 0 ? 1.5 : 1);
     if (xp >= 100) {
       for (let k = 0; k < 10; k++) spawnPickup(w, PU_XP, x + w.rng.range(-3, 3), z + w.rng.range(-3, 3), xp / 10);
     } else spawnPickup(w, PU_XP, x, z, xp);
     const gg = w.player.stats.get('goldGain');
-    if (w.rng.next() < 0.15) spawnPickup(w, PU_GOLD, x, z, Math.max(1, Math.round(w.rng.int(1, 4) * gg)));
+    if (w.rng.next() < 0.12) spawnPickup(w, PU_GOLD, x, z, Math.max(1, Math.round(w.rng.int(1, 4) * gg)));
     if (w.rng.next() < 0.012) spawnPickup(w, PU_HEART, x, z, 20);
     if (w.rng.next() < 0.0025) spawnPickup(w, PU_MAGNET, x, z, 0);
     if (elite) {
@@ -233,23 +245,31 @@ export function killEnemy(w: World, i: number, slot: number, dropLoot = true): v
     }
   }
 
-  if (elite) {
-    w.addChest(x, z, true);
-    w.fx.toast('Elite derrotado! Um baú gratuito apareceu.', 'good');
+  if (def.id === 'mimic') {
+    w.addChest(x, z, true, 'gold');
+    w.fx.toast('O Mímico deixou o tesouro de verdade para trás.', 'good');
+  }
+  if (elite && !isBossLike(def)) {
+    w.addChest(x, z, true, 'elite');
+    w.fx.toast(`${def.name} de elite derrotado! Um baú gratuito apareceu.`, 'good');
     w.fx.hitstop(0.06);
   }
 
-  if (def.behavior === 'miniboss') {
-    w.minibossKilled = true;
-    w.addChest(x, z, true);
-    w.fx.toast('O Guardião Rubro caiu!', 'good');
+  if (def.behavior === 'miniboss' || def.behavior === 'villain') {
+    if (def.behavior === 'miniboss') w.minibossKilled = true;
+    if (def.id === 'reaper') w.reaperKilled = true;
+    w.villainsKilled++;
+    for (const l of w.terrain.lairs) if (l.state === 1 && l.villain === def.id) l.state = 2;
+    w.addChest(x, z, true, 'gold');
+    w.fx.toast(`${def.name} caiu! Um relicário apareceu.`, 'good');
+    w.fx.sfx('villainDown');
     w.fx.shake(1.2);
     w.fx.hitstop(0.12);
     w.removeBoss(i);
   } else if (def.behavior === 'boss') {
     w.removeBoss(i);
-    w.addChest(x + 3, z, true);
-    w.addChest(x - 3, z, true);
+    w.addChest(x + 3, z, true, 'gold');
+    w.addChest(x - 3, z, true, 'gold');
     w.fx.shake(2);
     w.fx.hitstop(0.25);
     w.onBossDefeated();
@@ -270,6 +290,11 @@ export function damagePlayer(w: World, amount: number, source = 'contato'): void
   w.lastHitBy = source;
   w.fx.sfx('hurt');
   w.fx.shake(Math.min(1, 0.25 + dmg / 30));
+  // Relíquia do Brann: devolve uma onda de choque.
+  if (w.relic === 'martyr_shield' && w.time >= w.martyrT && p.hp > 0) {
+    w.martyrT = w.time + 1;
+    blastAround(w, p.x, p.z, 5, 12 * p.stats.get('damage') + amount * 1.5, 10, -1, 0, 0xffcc80);
+  }
   if (p.hp <= 0) {
     if (p.revives > 0) {
       p.revives--;

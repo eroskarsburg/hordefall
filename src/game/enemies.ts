@@ -1,4 +1,4 @@
-import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
+import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
 import { damagePlayer, hitEnemy, killEnemy, spawnArea, spawnEnemy, spawnEnemyShot } from './combat';
 import { PLAYER_RADIUS } from './player';
 import { AR_TELEGRAPH } from './stores';
@@ -8,7 +8,6 @@ import type { World } from './world';
 const FLY_HEIGHT = 2.4;
 const sepBuf = new Int32Array(24);
 const tmp = { x: 0, z: 0 };
-const GRUNT = () => ENEMY_INDEX.grunt;
 
 export function updateEnemies(w: World, dt: number): void {
   const e = w.enemies;
@@ -49,7 +48,7 @@ export function updateEnemies(w: World, dt: number): void {
     dz /= dist;
 
     // Inimigo muito para trás: reposiciona à frente do jogador.
-    if (dist > 85 && def.behavior !== 'boss' && def.behavior !== 'miniboss') {
+    if (dist > 85 && !isBossLike(def)) {
       const a = Math.atan2(p.vx, p.vz) + w.rng.range(-0.8, 0.8);
       const d = w.rng.range(36, 44);
       e.x[i] = e.px[i] = clamp(p.x + Math.sin(a) * d);
@@ -76,8 +75,44 @@ export function updateEnemies(w: World, dt: number): void {
           const shots = e.elite[i] ? 5 : 1;
           for (let k = 0; k < shots; k++) {
             const a = Math.atan2(dx, dz) + (k - (shots - 1) / 2) * 0.22;
-            spawnEnemyShot(w, e.x[i], e.y[i] + 1, e.z[i], Math.sin(a), Math.cos(a), 10, e.dmg[i] * 0.7);
+            spawnEnemyShot(w, e.x[i], e.y[i] + 1, e.z[i], Math.sin(a), Math.cos(a), 10, e.dmg[i] * 0.6, def.glow ?? 0xff4fa0);
           }
+        }
+        break;
+      }
+      case 'charger': {
+        if (e.state[i] === 0 && e.stateT[i] <= 0 && dist < 16 && dist > 3) {
+          e.state[i] = 1;
+          e.stateT[i] = e.elite[i] ? 0.45 : 0.65;
+          w.fx.sfx('growl');
+        }
+        if (e.state[i] === 1) {
+          speedMul = 0;
+          e.flash[i] = Math.sin(e.stateT[i] * 40) > 0 ? 0.04 : 0;
+          if (e.stateT[i] <= 0) {
+            const sp = e.speed[i] * 3.4;
+            e.dvx[i] = dx * sp;
+            e.dvz[i] = dz * sp;
+            e.dashT[i] = 0.5;
+            e.state[i] = 0;
+            e.stateT[i] = w.rng.range(3.2, 4.8);
+          }
+        }
+        break;
+      }
+      case 'blinker': {
+        if (e.stateT[i] <= 0 && dist > 7 && dist < 45) {
+          e.stateT[i] = e.elite[i] ? 2.5 : w.rng.range(4, 6);
+          w.fx.burst(e.x[i], e.y[i] + 1, e.z[i], def.glow ?? 0xff2a6d, 10, 5);
+          const a = w.rng.range(0, Math.PI * 2);
+          w.terrain.pushOut(clamp(p.x + Math.sin(a) * 4.5), clamp(p.z + Math.cos(a) * 4.5), e.radius[i], tmp);
+          e.x[i] = e.px[i] = tmp.x;
+          e.z[i] = e.pz[i] = tmp.z;
+          e.y[i] = e.py[i] = t.height(tmp.x, tmp.z);
+          e.atkT[i] = 0.35;
+          w.fx.burst(tmp.x, e.y[i] + 1, tmp.z, def.glow ?? 0xff2a6d, 14, 6);
+          w.fx.sfx('blink');
+          continue;
         }
         break;
       }
@@ -113,9 +148,10 @@ export function updateEnemies(w: World, dt: number): void {
         if (e.stateT[i] <= 0) {
           e.stateT[i] = e.elite[i] ? 3 : 6;
           const count = e.elite[i] ? 6 : 3;
+          const sid = ENEMY_INDEX[def.summons ?? 'ghoul'];
           for (let k = 0; k < count; k++) {
             const a = w.rng.range(0, Math.PI * 2);
-            spawnEnemy(w, GRUNT(), e.x[i] + Math.sin(a) * 2, e.z[i] + Math.cos(a) * 2);
+            spawnEnemy(w, sid, e.x[i] + Math.sin(a) * 2, e.z[i] + Math.cos(a) * 2);
           }
           w.fx.burst(e.x[i], e.y[i] + 1.5, e.z[i], def.color, 10, 5);
         }
@@ -133,7 +169,7 @@ export function updateEnemies(w: World, dt: number): void {
       vz = e.dvz[i];
     } else {
       const ml = Math.hypot(mvx, mvz) || 1;
-      const sp = e.speed[i] * speedMul * (1 - e.slowAmt[i]);
+      const sp = e.speed[i] * speedMul * (1 - e.slowAmt[i]) * (w.bloodMoon > 0 ? 1.2 : 1);
       vx = (mvx / ml) * sp;
       vz = (mvz / ml) * sp;
     }
@@ -196,8 +232,8 @@ function explodeBomber(w: World, i: number): void {
   const x = e.x[i];
   const z = e.z[i];
   const r = e.elite[i] ? 6 : 3.6;
-  if (Math.hypot(p.x - x, p.z - z) < r + PLAYER_RADIUS) damagePlayer(w, e.dmg[i], 'explosão de Pavio');
-  w.fx.burst(x, e.y[i] + 0.5, z, 0xff7043, 24, 10);
+  if (Math.hypot(p.x - x, p.z - z) < r + PLAYER_RADIUS) damagePlayer(w, e.dmg[i], 'explosão de Cadáver Inchado');
+  w.fx.burst(x, e.y[i] + 0.5, z, 0xa4c639, 28, 10);
   w.fx.sfx('explode');
   w.fx.shake(0.4);
   killEnemy(w, i, -1, true);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SpatialHash } from '../src/core/spatial';
-import { enemyScaling, xpForLevel, BOSS_TIME } from '../src/content/waves';
+import { enemyScaling, xpForLevel, BOSS_TIME, EVENTS } from '../src/content/waves';
+import { ENEMIES } from '../src/content/enemies';
 import { CHARACTER_BY_ID, CHARACTERS } from '../src/content/characters';
 import { World, TICK } from '../src/game/world';
 import { EMPTY_INPUT, type InputFrame } from '../src/game/player';
@@ -126,12 +127,16 @@ describe('simulação da run', () => {
     const w = new World({ seed: 11, character: CHARACTER_BY_ID.kael });
     w.godMode = true;
     w.time = BOSS_TIME - 1;
-    w.spawner.eventIdx = 12;
+    w.spawner.eventIdx = EVENTS.findIndex((e) => e.type === 'boss');
     simulate(w, 2);
     expect(w.bosses.some((b) => b.kind === 'boss')).toBe(true);
     const b = w.bosses[0].idx;
     w.enemies.hp[b] = 1;
-    for (let k = 0; k < 600 && !w.won; k++) simulate(w, 0.1);
+    // Parado (o bot de `simulate` pula+dá dash e, no mapa grande, sai voando com o embalo).
+    for (let k = 0; k < 6000 && !w.won; k++) {
+      if (w.state === 'levelup' || w.state === 'shrine') w.choose(0);
+      w.step(EMPTY_INPUT, TICK);
+    }
     expect(w.won).toBe(true);
     expect(w.endless).toBe(true);
   });
@@ -146,6 +151,63 @@ describe('simulação da run', () => {
     w.openChest(w.terrain.chests.length - 1);
     expect(inst.def.id).toBe('arcane_storm');
     expect(w.evolutions).toBe(1);
+  });
+
+  it('mapa tem ~3x a área, baús variados, covis e locais', () => {
+    const w = new World({ seed: 21, character: CHARACTER_BY_ID.kael });
+    const t = w.terrain;
+    expect(t.obstacles.length).toBeGreaterThan(500);
+    expect(t.lairs.length).toBe(3);
+    expect(new Set(t.chests.map((c) => c.kind)).size).toBeGreaterThanOrEqual(4);
+    expect(t.sites.some((s) => s.kind === 'campfire')).toBe(true);
+    expect(t.sites.some((s) => s.kind === 'altar')).toBe(true);
+  });
+
+  it('covil desperta o vilão e derrotá-lo dá um relicário', () => {
+    const w = new World({ seed: 8, character: CHARACTER_BY_ID.kael });
+    w.godMode = true;
+    const l = w.terrain.lairs[0];
+    w.player.x = l.x + 20;
+    w.player.z = l.z;
+    simulate(w, 0.2, 0);
+    expect(l.state).toBe(1);
+    const b = w.bosses.find((x) => x.kind === 'villain')!;
+    expect(b).toBeTruthy();
+    const chests = w.terrain.chests.length;
+    w.enemies.hp[b.idx] = 1;
+    for (let k = 0; k < 100 && l.state !== 2; k++) simulate(w, 0.1, 0);
+    expect(l.state).toBe(2);
+    expect(w.villainsKilled).toBe(1);
+    expect(w.terrain.chests.slice(chests).some((c) => c.kind === 'gold')).toBe(true);
+  });
+
+  it('mímico acorda ao abrir o baú', () => {
+    const w = new World({ seed: 4, character: CHARACTER_BY_ID.kael });
+    w.addChest(30, 30, false, 'mimic');
+    const before = w.enemies.s.aliveCount;
+    w.player.gold = 999;
+    w.openChest(w.terrain.chests.length - 1);
+    expect(w.enemies.s.aliveCount).toBe(before + 1);
+  });
+
+  it('todas as habilidades ativas funcionam', () => {
+    for (const c of CHARACTERS) {
+      const w = new World({ seed: 2, character: c });
+      w.godMode = true;
+      simulate(w, 20, 0.2);
+      w.abilityCd = 0;
+      simulate(w, 0.05, 0.2);
+      const input = { ...EMPTY_INPUT, ability: true };
+      w.step(input, TICK);
+      expect(w.abilityCd, c.id).toBeGreaterThan(5);
+    }
+  });
+
+  it('todo inimigo tem categoria e lore', () => {
+    for (const e of ENEMIES) {
+      expect(e.category).toBeTruthy();
+      expect(e.lore.length).toBeGreaterThan(10);
+    }
   });
 
   it('jogador morre sem god mode', () => {

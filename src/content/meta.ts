@@ -27,6 +27,7 @@ export const BASE_SKIPS = 1;
 
 /** Essência ganha no fim da run. */
 export function essenceFromRun(gold: number, kills: number, seconds: number, won: boolean): number {
-  const raw = gold * 0.5 + kills / 25 + (seconds / 60) * 5;
+  // Ouro pesava demais (runs longas davam >1500 de essência só com ouro acumulado).
+  const raw = Math.min(gold, 1500) * 0.2 + kills / 30 + (seconds / 60) * 6;
   return Math.floor(raw * (won ? 1.5 : 1));
 }

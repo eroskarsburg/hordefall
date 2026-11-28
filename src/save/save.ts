@@ -18,6 +18,8 @@ export interface SaveData {
   options: Options;
   best: { seconds: number; kills: number; level: number };
   totals: { runs: number; kills: number; wins: number };
+  /** Abates acumulados por inimigo (bestiário). */
+  bestiary: Record<string, number>;
 }
 
 export const SAVE_VERSION = 1;
@@ -40,6 +42,7 @@ export function defaultSave(): SaveData {
     options: defaultOptions(),
     best: { seconds: 0, kills: 0, level: 0 },
     totals: { runs: 0, kills: 0, wins: 0 },
+    bestiary: {},
   };
 }
 
@@ -57,6 +60,7 @@ export function migrate(raw: unknown): SaveData {
     options: { ...d.options, ...(r.options ?? {}) },
     best: { ...d.best, ...(r.best ?? {}) },
     totals: { ...d.totals, ...(r.totals ?? {}) },
+    bestiary: { ...(r.bestiary ?? {}) },
   };
 }
 

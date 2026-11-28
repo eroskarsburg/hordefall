@@ -4,6 +4,7 @@ type Wave = OscillatorType;
 
 const THROTTLE: Partial<Record<SfxName, number>> = {
   hit: 0.035, crit: 0.06, kill: 0.04, gem: 0.025, gold: 0.05, shoot: 0.07, explode: 0.07, zap: 0.08, warn: 0.15, hurt: 0.1,
+  growl: 0.25, blink: 0.12, bell: 1.5,
 };
 
 /** Efeitos sonoros sintetizados com Web Audio (sem arquivos). */
@@ -106,6 +107,13 @@ export class Sfx {
       case 'evolve': [261, 392, 523, 659, 784, 1046, 1318].forEach((f, k) => this.tone(f, f, 0.3, 0.1, 'triangle', k * 0.08)); break;
       case 'warn': this.tone(880, 880, 0.07, 0.06, 'square'); this.tone(880, 880, 0.07, 0.06, 'square', 0.12); break;
       case 'click': this.tone(1200, 900, 0.04, 0.06, 'square'); break;
+      case 'growl': this.tone(95 * j, 55, 0.45, 0.16, 'sawtooth'); this.burst(0.4, 0.08, 'lowpass', 400, 120); break;
+      case 'blink': this.tone(1800 * j, 200, 0.18, 0.05, 'sine'); this.burst(0.15, 0.06, 'highpass', 4000, 1500); break;
+      // sino fúnebre: fundamental + parciais inarmônicos com decaimento longo
+      case 'bell': [[196, 0.14], [392, 0.07], [530, 0.05], [740, 0.03]].forEach(([f, v]) => this.tone(f, f * 0.995, 2.2, v, 'sine')); break;
+      case 'ability': this.tone(140, 420, 0.3, 0.14, 'triangle'); this.burst(0.35, 0.12, 'bandpass', 300, 2500); break;
+      case 'altar': this.tone(110, 70, 1.2, 0.15, 'sawtooth'); [220, 233].forEach((f) => this.tone(f, f, 1.2, 0.05, 'sine')); break;
+      case 'villainDown': [392, 311, 261, 196].forEach((f, k) => this.tone(f, f * 0.98, 0.5, 0.11, 'triangle', k * 0.14)); break;
     }
   }
 }

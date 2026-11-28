@@ -1,4 +1,5 @@
 import { StatSheet } from '../core/stats';
+import { silverDagger, useAbility } from './abilities';
 import type { CharacterDef } from '../content/types';
 import { PLAY_HALF } from './terrain';
 import type { WeaponInst } from './weapons';
@@ -13,13 +14,15 @@ export interface InputFrame {
   dash: boolean;
   dashHeld: boolean;
   interact: boolean;
+  /** Habilidade ativa do herói. */
+  ability: boolean;
   /** Direção para onde a câmera olha (mira manual). */
   aimX: number;
   aimZ: number;
 }
 
 export const EMPTY_INPUT: InputFrame = {
-  mx: 0, mz: 0, jump: false, jumpHeld: false, dash: false, dashHeld: false, interact: false, aimX: 0, aimZ: 1,
+  mx: 0, mz: 0, jump: false, jumpHeld: false, dash: false, dashHeld: false, interact: false, ability: false, aimX: 0, aimZ: 1,
 };
 
 export const PLAYER_RADIUS = 0.6;
@@ -215,6 +218,9 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
   }
 
   if (p.speed2d > 0.5) p.facing = Math.atan2(p.vx, p.vz);
+
+  if (p.dashT > 0 && w.relic === 'silver_dagger') silverDagger(w);
+  if (input.ability) useAbility(w);
 
   const regen = p.stats.get('regen');
   if (regen > 0) p.hp = Math.min(p.stats.get('maxHp'), p.hp + regen * dt);

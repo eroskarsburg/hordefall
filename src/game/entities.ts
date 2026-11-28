@@ -131,7 +131,7 @@ export function updateAreas(w: World, dt: number): void {
           const dx = pl.x - a.x[i];
           const dz = pl.z - a.z[i];
           const rr = a.r[i] + PLAYER_RADIUS * 0.5;
-          if (dx * dx + dz * dz < rr * rr) damagePlayer(w, a.dmg[i], a.hurtsEnemies[i] ? 'meteoro' : 'golpe de chefe');
+          if (dx * dx + dz * dz < rr * rr) damagePlayer(w, a.dmg[i], a.hurtsEnemies[i] ? 'brasa infernal' : 'golpe de vilão');
           if (a.hurtsEnemies[i]) blastAround(w, a.x[i], a.z[i], a.r[i], a.dmg[i] * 3, 4, -1, 0, a.color[i]);
           else w.fx.burst(a.x[i], a.y[i] + 0.3, a.z[i], a.color[i], 16, 9);
           w.fx.sfx('explode');

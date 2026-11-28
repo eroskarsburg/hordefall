@@ -49,12 +49,12 @@ it.each(CHARACTERS.map((c) => c.id))('balanceamento %s', (id) => {
     if (w.state === 'victory') { log.push(`VITÓRIA em ${(w.time / 60).toFixed(1)}min`); w.continueEndless(); }
     if (w.state === 'dead') break;
     const { mx, mz } = bot(w);
-    w.step({ ...EMPTY_INPUT, mx, mz, interact: k % 20 === 0, aimX: mx, aimZ: mz, dash: k % 120 === 0 }, TICK);
+    w.step({ ...EMPTY_INPUT, mx, mz, interact: k % 20 === 0, aimX: mx, aimZ: mz, dash: k % 120 === 0, ability: k % 300 === 0 }, TICK);
     const min = Math.floor(w.time / 60);
     if (min !== lastMin) {
       lastMin = min;
       const dps = Object.values(w.damageBy).reduce((a, b) => a + b, 0) / Math.max(1, w.time);
-      log.push(`${min}min nv${w.player.level} hp${Math.round(w.player.hp)}/${Math.round(w.player.stats.get('maxHp'))} kills${w.player.kills} vivos${w.enemies.s.aliveCount} dpsMédio${Math.round(dps)} ouro${Math.round(w.player.gold)} baús${w.chestsOpened}`);
+      log.push(`${min}min nv${w.player.level} hp${Math.round(w.player.hp)}/${Math.round(w.player.stats.get('maxHp'))} kills${w.player.kills} vivos${w.enemies.s.aliveCount} dpsMédio${Math.round(dps)} ouro${Math.round(w.player.gold)} baús${w.chestsOpened} danoSofrido${Math.round(w.damageTaken)} vilões${w.villainsKilled}`);
     }
   }
   log.push(`FIM: ${w.state} t=${(w.time / 60).toFixed(1)}min won=${w.won} morte=${w.lastHitBy} dano=${JSON.stringify(Object.fromEntries(Object.entries(w.damageFrom).map(([k,v])=>[k,Math.round(v)])))} mini=${w.minibossKilled} chefe=${w.bosses.map((b) => Math.round(w.enemies.hp[b.idx]) + '/' + Math.round(w.enemies.maxHp[b.idx])).join()} evo=${w.evolutions} armas=${w.player.weapons.map((x) => x.def.id + x.level).join(',')}`);

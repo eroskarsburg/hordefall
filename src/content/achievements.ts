@@ -8,6 +8,11 @@ export interface RunSummary {
   won: boolean;
   minibossKilled: boolean;
   evolutions: number;
+  /** Vilões derrotados (inclui o Coveiro). */
+  villains: number;
+  reaperKilled: boolean;
+  /** Abates por tipo de inimigo (bestiário). */
+  killsByEnemy: Record<string, number>;
   killsByWeapon: Record<string, number>;
   damageByWeapon: Record<string, number>;
 }
@@ -24,8 +29,12 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'first_run', name: 'Primeiro Passo', desc: 'Termine uma run.', essence: 30, check: () => true },
   { id: 'survive_5', name: 'Resistente', desc: 'Sobreviva 5 minutos.', essence: 40, check: (r) => r.seconds >= 300 },
   { id: 'survive_10', name: 'Inabalável', desc: 'Sobreviva 10 minutos. Desbloqueia Brann.', essence: 60, check: (r) => r.seconds >= 600 },
-  { id: 'miniboss', name: 'Caça-Guardião', desc: 'Derrote o Guardião Rubro.', essence: 80, check: (r) => r.minibossKilled },
-  { id: 'win', name: 'Fim do Eclipse', desc: 'Derrote o Colosso do Eclipse.', essence: 200, check: (r) => r.won },
+  { id: 'miniboss', name: 'Cova Rasa', desc: 'Derrote o Coveiro Rubro.', essence: 80, check: (r) => r.minibossKilled },
+  { id: 'villain', name: 'Caçador de Lendas', desc: 'Derrote um vilão (Carniceiro, Noiva ou Bruxa). Desbloqueia Ezra.', essence: 70, check: (r) => r.villains - (r.minibossKilled ? 1 : 0) > 0 },
+  { id: 'villains_3', name: 'Pesadelo dos Pesadelos', desc: 'Derrote 3 vilões numa run.', essence: 120, check: (r) => r.villains >= 3 },
+  { id: 'win', name: 'A Lua Retorna', desc: 'Derrote o Devorador do Eclipse. Desbloqueia Morgana.', essence: 200, check: (r) => r.won },
+  { id: 'reaper', name: 'Enganei a Morte', desc: 'Derrote o Ceifador no modo infinito.', essence: 300, check: (r) => r.reaperKilled },
+  { id: 'mimic', name: 'Nem Tudo que Reluz', desc: 'Derrote um Mímico.', essence: 40, check: (r) => (r.killsByEnemy['mimic'] ?? 0) > 0 },
   { id: 'kills_1500', name: 'Ceifador', desc: 'Elimine 1500 inimigos numa run. Desbloqueia Lys.', essence: 60, check: (r) => r.kills >= 1500 },
   { id: 'level_30', name: 'Ascendido', desc: 'Alcance o nível 30.', essence: 60, check: (r) => r.level >= 30 },
   { id: 'evolve', name: 'Alquimista', desc: 'Evolua uma arma.', essence: 60, check: (r) => r.evolutions > 0 },

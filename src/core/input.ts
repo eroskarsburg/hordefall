@@ -1,15 +1,15 @@
 export type Action =
-  | 'jump' | 'dash' | 'interact' | 'pause' | 'toggleAim' | 'debug'
+  | 'jump' | 'dash' | 'interact' | 'ability' | 'pause' | 'toggleAim' | 'debug'
   | 'pick1' | 'pick2' | 'pick3' | 'reroll' | 'skip' | 'left' | 'right' | 'confirm';
 
 const KEY_ACTIONS: Record<string, Action> = {
-  Space: 'jump', ShiftLeft: 'dash', ShiftRight: 'dash', KeyE: 'interact', KeyP: 'pause', Escape: 'pause',
+  Space: 'jump', ShiftLeft: 'dash', ShiftRight: 'dash', KeyE: 'interact', KeyF: 'ability', KeyP: 'pause', Escape: 'pause',
   KeyQ: 'toggleAim', F3: 'debug', Digit1: 'pick1', Digit2: 'pick2', Digit3: 'pick3', KeyR: 'reroll', KeyX: 'skip',
   ArrowLeft: 'left', ArrowRight: 'right', Enter: 'confirm',
 };
 
 const PAD_BUTTONS: [number, Action][] = [
-  [0, 'jump'], [1, 'dash'], [5, 'dash'], [2, 'interact'], [9, 'pause'], [3, 'reroll'],
+  [0, 'jump'], [1, 'dash'], [5, 'dash'], [2, 'interact'], [4, 'ability'], [9, 'pause'], [3, 'reroll'],
   [14, 'left'], [15, 'right'],
 ];
 

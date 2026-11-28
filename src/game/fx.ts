@@ -1,6 +1,7 @@
 export type SfxName =
   | 'hit' | 'crit' | 'kill' | 'gem' | 'gold' | 'levelup' | 'hurt' | 'explode' | 'shoot'
-  | 'zap' | 'chest' | 'shrine' | 'boss' | 'dash' | 'jump' | 'heal' | 'evolve' | 'warn' | 'click';
+  | 'zap' | 'chest' | 'shrine' | 'boss' | 'dash' | 'jump' | 'heal' | 'evolve' | 'warn' | 'click'
+  | 'growl' | 'blink' | 'bell' | 'ability' | 'altar' | 'villainDown';
 
 /** Interface entre a simulação e a apresentação (render/áudio/UI). */
 export interface FxSink {

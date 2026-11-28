@@ -3,17 +3,19 @@ import { SpatialHash } from '../core/spatial';
 import { StatSheet, BASE_STATS, scaleModifier, type Modifier } from '../core/stats';
 import type { RunSummary } from '../content/achievements';
 import { PASSIVE_BY_ID } from '../content/passives';
-import type { CharacterDef } from '../content/types';
+import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
+import type { CharacterDef, RelicId } from '../content/types';
 import { xpForLevel } from '../content/waves';
 import { WEAPON_BY_ID } from '../content/weapons';
-import { updateBosses, type BossState } from './bosses';
+import { updateBosses, type BossKind, type BossState } from './bosses';
+import { spawnEnemy } from './combat';
 import { updateEnemies } from './enemies';
 import { updateAreas, updatePickups, updateProjectiles } from './entities';
 import { NOOP_FX, type FxSink } from './fx';
 import { Player, updatePlayer, type InputFrame } from './player';
 import { Spawner } from './spawner';
 import { AreaStore, ENEMY_CAP, EnemyStore, PickupStore, ProjStore } from './stores';
-import { MAP_HALF, Terrain } from './terrain';
+import { MAP_HALF, Terrain, type ChestKind } from './terrain';
 import {
   MAX_PASSIVES, MAX_WEAPONS, RARITY_MULT, RARITY_NAMES, describeOption, rollOptions, rollShrineBuffs,
   type Loadout, type UpgradeOption,
@@ -65,7 +67,23 @@ export class World {
   maxGold = 0;
   damageTaken = 0;
   nearChest = -1;
+  nearSite = -1;
   activeShrine = -1;
+  readonly relic: RelicId;
+  /** Explosões do Coração de Brasa restantes neste tick (evita reação em cadeia infinita). */
+  emberBudget = 25;
+  martyrT = 0;
+  abilityCd = 0;
+  abilityFlash = 0;
+  /** Muralha de Ferro ativa (visual). */
+  wallT = 0;
+  /** Lua de sangue: segundos restantes. */
+  bloodMoon = 0;
+  /** Névoa densa: segundos restantes. */
+  fogT = 0;
+  villainsKilled = 0;
+  reaperKilled = false;
+  readonly killsByEnemy: Record<string, number> = {};
   mergeT = 1.5;
   gemCombo = 0;
   gemComboT = 0;
@@ -94,6 +112,10 @@ export class World {
     this.player.y = this.terrain.height(0, 0);
     this.player.py = this.player.y;
     this.player.weapons.push(makeWeapon(WEAPON_BY_ID[cfg.character.weapon], 0));
+    this.relic = cfg.character.relic.id;
+    if (this.relic === 'cracked_grimoire') this.player.rerolls++;
+    if (this.relic === 'whispering_skull') stats.add({ stat: 'xpGain', pct: 0.15 });
+    this.abilityCd = 5;
   }
 
   // ---------------- Loop ----------------
@@ -105,6 +127,15 @@ export class World {
     this.aimZ = input.aimZ;
     this.gemComboT -= dt;
     if (this.gemComboT <= 0) this.gemCombo = 0;
+    this.emberBudget = 25;
+    this.abilityCd -= dt;
+    this.abilityFlash -= dt;
+    this.wallT -= dt;
+    if (this.bloodMoon > 0) {
+      this.bloodMoon -= dt;
+      if (this.bloodMoon <= 0) this.fx.toast('A lua volta a ser branca… por enquanto.', 'info');
+    }
+    if (this.fogT > 0) this.fogT -= dt;
 
     this.timed('player', () => updatePlayer(this, input, dt));
     this.timed('hash', () => {
@@ -328,12 +359,25 @@ export class World {
 
   // ---------------- Baús e santuários ----------------
 
-  addChest(x: number, z: number, free: boolean): void {
-    this.terrain.chests.push({ x, z, cost: 0, opened: false, free });
+  addChest(x: number, z: number, free: boolean, kind: ChestKind = free ? 'elite' : 'iron'): void {
+    this.terrain.chests.push({ x, z, cost: 0, opened: false, free, kind });
   }
 
-  chestCost(): number {
-    return Math.round((10 + this.chestsOpened * 8) * (1 + this.time / 1800));
+  /** Custo em ouro (0 para baús grátis e de sangue). */
+  chestCost(kind: ChestKind = 'iron'): number {
+    if (kind === 'blood' || kind === 'elite') return 0;
+    const base = (12 + this.chestsOpened * 9) * (1 + this.time / 900);
+    const k = kind === 'wood' ? 0.55 : kind === 'gold' ? 2.4 : 1;
+    return Math.round(base * k);
+  }
+
+  /** Custo em vida do baú de sangue. */
+  bloodCost(): number {
+    return Math.round(this.player.stats.get('maxHp') * 0.2);
+  }
+
+  costOf(c: { free: boolean; kind: ChestKind }): number {
+    return c.free ? 0 : this.chestCost(c.kind);
   }
 
   /** Arma pronta para evoluir (nível máximo + tomo exigido). */
@@ -347,17 +391,41 @@ export class World {
   openChest(idx: number): void {
     const c = this.terrain.chests[idx];
     if (!c || c.opened) return;
-    const cost = c.free ? 0 : this.chestCost();
+    const cost = this.costOf(c);
     const p = this.player;
     if (p.gold < cost) {
       this.fx.toast(`Ouro insuficiente (precisa de ${cost}).`, 'warn');
       return;
     }
-    p.gold -= cost;
+    if (c.kind === 'blood') {
+      const hpCost = this.bloodCost();
+      if (p.hp <= hpCost + 1) {
+        this.fx.toast(`O baú pede ${hpCost} de vida. Você não aguentaria.`, 'warn');
+        return;
+      }
+      p.hp -= hpCost;
+      p.hurtFlash = 0.3;
+      this.fx.sfx('hurt');
+      this.fx.burst(c.x, this.terrain.height(c.x, c.z) + 1, c.z, 0x8b0000, 30, 6);
+    }
     c.opened = true;
+    const y = this.terrain.height(c.x, c.z);
+
+    if (c.kind === 'mimic') {
+      // Não cobra: o "baú" acorda.
+      const i = spawnEnemy(this, ENEMY_INDEX.mimic, c.x, c.z);
+      if (i >= 0) this.enemies.atkT[i] = 0.8;
+      this.fx.toast('É UM MÍMICO!', 'boss');
+      this.fx.sfx('growl');
+      this.fx.shake(0.8);
+      this.fx.burst(c.x, y + 1, c.z, 0x8b0000, 30, 8);
+      return;
+    }
+
+    p.gold -= cost;
     if (!c.free) this.chestsOpened++;
     this.fx.sfx('chest');
-    this.fx.burst(c.x, this.terrain.height(c.x, c.z) + 1, c.z, 0xffd54f, 30, 8);
+    this.fx.burst(c.x, y + 1, c.z, c.kind === 'gold' ? 0xffd54f : c.kind === 'blood' ? 0xff1744 : 0xd7ccc8, 30, 8);
 
     const evo = this.evolutionCandidate();
     if (evo && evo.def.evolution) {
@@ -368,15 +436,38 @@ export class World {
       this.fx.toast(`EVOLUÇÃO! ${from} → ${evo.def.name}`, 'boss');
       this.fx.sfx('evolve');
       this.fx.shake(0.6);
+      if (c.kind !== 'gold') return;
+    }
+    const luck = p.stats.get('luck') + ({ wood: 0.3, iron: 0.8, elite: 0.8, gold: 2.5, blood: 1.6, mimic: 0 } as const)[c.kind];
+    const rolls = c.kind === 'gold' && !evo ? 2 : 1;
+    for (let r = 0; r < rolls; r++) {
+      const opt = rollOptions(this.rng, this.loadout(), this.banished, luck, 1)[0];
+      if (!opt) return;
+      const lvl = this.levelOf(opt);
+      this.applyOption(opt);
+      const t = describeOption(opt, lvl);
+      const rarity = opt.type === 'weaponUp' || opt.type === 'passiveUp' ? ` (${RARITY_NAMES[opt.rarity]})` : '';
+      this.fx.toast(`${CHEST_NAMES[c.kind]}: ${t.title} — ${t.tag}${rarity}`, 'good');
+    }
+  }
+
+  /** Altar de sangue: troca 25% da vida máxima por uma bênção forte. */
+  useAltar(idx: number): void {
+    const s = this.terrain.sites[idx];
+    const p = this.player;
+    if (!s || s.used || s.kind !== 'altar') return;
+    const cost = Math.round(p.stats.get('maxHp') * 0.25);
+    if (p.hp <= cost + 1) {
+      this.fx.toast(`O altar exige ${cost} de vida.`, 'warn');
       return;
     }
-    const opt = rollOptions(this.rng, this.loadout(), this.banished, p.stats.get('luck') + 0.8, 1)[0];
-    if (!opt) return;
-    const lvl = this.levelOf(opt);
-    this.applyOption(opt);
-    const t = describeOption(opt, lvl);
-    const rarity = opt.type === 'weaponUp' || opt.type === 'passiveUp' ? ` (${RARITY_NAMES[opt.rarity]})` : '';
-    this.fx.toast(`Baú: ${t.title} — ${t.tag}${rarity}`, 'good');
+    s.used = true;
+    p.hp -= cost;
+    p.hurtFlash = 0.3;
+    this.fx.sfx('altar');
+    this.fx.burst(s.x, this.terrain.height(s.x, s.z) + 1.5, s.z, 0xb71c1c, 50, 9);
+    this.options = rollShrineBuffs(this.rng, p.stats.get('luck') + 1.2);
+    this.state = 'shrine';
   }
 
   private updateInteractables(input: InputFrame, dt: number): void {
@@ -393,7 +484,44 @@ export class World {
         break;
       }
     }
-    if (input.interact && this.nearChest >= 0) this.openChest(this.nearChest);
+    this.nearSite = -1;
+    const sites = this.terrain.sites;
+    for (let i = 0; i < sites.length; i++) {
+      const s = sites[i];
+      if (s.used) continue;
+      const d = Math.hypot(s.x - p.x, s.z - p.z);
+      if (s.kind === 'campfire') {
+        if (d < 4.5) {
+          this.nearSite = i;
+          const max = p.stats.get('maxHp');
+          if (p.hp < max) {
+            const heal = Math.min(max * 0.12 * dt, max - p.hp, s.charge * max);
+            p.hp += heal;
+            s.charge -= heal / max;
+            if (s.charge <= 0.001) {
+              s.used = true;
+              this.fx.toast('A fogueira se apaga.', 'info');
+            }
+          }
+        }
+      } else if (d < 3.2 && this.nearChest < 0) this.nearSite = i;
+    }
+
+    if (input.interact) {
+      if (this.nearChest >= 0) this.openChest(this.nearChest);
+      else if (this.nearSite >= 0 && sites[this.nearSite].kind === 'altar') this.useAltar(this.nearSite);
+    }
+
+    // Covis: o vilão acorda quando você chega perto.
+    for (const l of this.terrain.lairs) {
+      if (l.state !== 0) continue;
+      if (Math.hypot(l.x - p.x, l.z - p.z) < 24) {
+        l.state = 1;
+        const idx = ENEMY_INDEX[l.villain];
+        this.spawner.spawnVillain(this, idx, l.x, l.z);
+        this.fx.toast(`Você invadiu o covil de ${ENEMIES[idx].name}!`, 'boss');
+      }
+    }
 
     this.activeShrine = -1;
     const shrines = this.terrain.shrines;
@@ -430,7 +558,7 @@ export class World {
       this.player.gold += g;
       this.maxGold = Math.max(this.maxGold, this.player.gold);
       this.fx.toast(`Santuário da Ganância: +${g} de ouro… e eles ouviram.`, 'warn');
-      this.spawner.runEvent(this, { at: this.time, type: 'ring', enemy: 'runner', count: 20, message: '' });
+      this.spawner.runEvent(this, { at: this.time, type: 'ring', enemy: 'skeleton', count: 20, message: '' });
     } else {
       this.curse++;
       this.addStats({ stat: 'xpGain', pct: 0.2 });
@@ -440,7 +568,7 @@ export class World {
 
   // ---------------- Chefes ----------------
 
-  addBoss(idx: number, kind: 'miniboss' | 'boss'): void {
+  addBoss(idx: number, kind: BossKind): void {
     this.bosses.push({ idx, kind, atkT: 2.5, pattern: 0, windup: 0, phase: 0 });
   }
 
@@ -454,7 +582,7 @@ export class World {
     this.won = true;
     this.endless = true;
     this.state = 'victory';
-    this.fx.toast('O COLOSSO CAIU! VITÓRIA!', 'boss');
+    this.fx.toast('O DEVORADOR CAIU! A LUA RETORNA!', 'boss');
   }
 
   continueEndless(): void {
@@ -477,11 +605,18 @@ export class World {
       won: this.won,
       minibossKilled: this.minibossKilled,
       evolutions: this.evolutions,
+      villains: this.villainsKilled,
+      reaperKilled: this.reaperKilled,
+      killsByEnemy: { ...this.killsByEnemy },
       killsByWeapon: { ...this.killsBy },
       damageByWeapon: { ...this.damageBy },
     };
   }
 }
+
+export const CHEST_NAMES: Record<ChestKind, string> = {
+  wood: 'Caixote Podre', iron: 'Baú de Ferro', gold: 'Relicário Dourado', blood: 'Baú de Sangue', mimic: 'Baú de Ferro', elite: 'Baú do Elite',
+};
 
 const nearestDist = new Float32Array(64);
 const single = new Int32Array(1);

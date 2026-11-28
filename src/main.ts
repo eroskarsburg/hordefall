@@ -110,6 +110,7 @@ ui.navCb = (v) => {
   if (v === 'menu') ui.menu(save);
   else if (v === 'chars') ui.chars(save);
   else if (v === 'shop') ui.shop(save);
+  else if (v === 'bestiary') ui.bestiary(save);
   else if (v === 'ach') ui.achievements(save);
   else if (v === 'options') ui.options(save.options);
   else if (v === 'pause-options') ui.options(save.options, 'pause');
@@ -178,7 +179,7 @@ function startRun(charId: string): void {
   hitstop = 0;
   input.clearEdges();
   input.lock();
-  ui.toast(`${character.name} entra na arena. Sobreviva!`, 'info');
+  ui.toast(`${character.name} acende a lanterna. Sobreviva até o amanhecer.`, 'info');
 }
 
 function pause(): void {
@@ -229,6 +230,7 @@ function endRun(): void {
     }
   }
   save.essence += essence + bonus;
+  for (const [id, n] of Object.entries(s.killsByEnemy)) save.bestiary[id] = (save.bestiary[id] ?? 0) + n;
   save.totals.runs++;
   save.totals.kills += s.kills;
   if (s.won) save.totals.wins++;
@@ -273,6 +275,7 @@ function buildInput(): InputFrame {
   frameInput.jump = input.take('jump');
   frameInput.dash = input.take('dash');
   frameInput.interact = input.take('interact');
+  frameInput.ability = input.take('ability');
   frameInput.jumpHeld = input.jumpHeld();
   frameInput.dashHeld = input.dashHeld();
   frameInput.aimX = fx2;

@@ -1,6 +1,6 @@
 import { weightedIndex } from '../core/rng';
 import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
-import { BOSS_TIME, EVENTS, segmentAt } from '../content/waves';
+import { BOSS_TIME, EVENTS, REAPER_TIME, segmentAt } from '../content/waves';
 import type { WaveEvent } from '../content/types';
 import { spawnArea, spawnEnemy } from './combat';
 import { AR_TELEGRAPH, ENEMY_CAP } from './stores';
@@ -18,6 +18,7 @@ export class Spawner {
   meteors = 0;
   private meteorT = 0;
   private endlessT = 30;
+  private reaperSent = false;
   /** Para testes/performance: força N inimigos simultâneos. */
   stressTarget = 0;
 
@@ -29,9 +30,14 @@ export class Spawner {
       this.endlessT -= dt;
       if (this.endlessT <= 0) {
         this.endlessT = 40;
-        const pool = ['brute', 'spitter', 'bomber', 'summoner', 'splitter'];
+        const pool = ['abomination', 'bone_archer', 'bloated', 'cultist', 'crawler', 'werewolf', 'shade', 'hellhound'];
         this.runEvent(w, { at: t, type: 'elite', enemy: w.rng.pick(pool), count: 2, message: 'Elites do vazio!' });
         this.runEvent(w, { at: t, type: 'ring', enemy: w.rng.pick(pool), count: 30, message: '' });
+        if (w.rng.next() < 0.35) this.runEvent(w, { at: t, type: 'bloodmoon', duration: 40, message: 'A lua sangra outra vez…' });
+      }
+      if (!this.reaperSent && t >= REAPER_TIME) {
+        this.reaperSent = true;
+        this.runEvent(w, { at: t, type: 'villain', enemy: 'reaper', message: 'O CEIFADOR VEIO BUSCAR VOCÊ.' });
       }
     }
 
@@ -51,7 +57,7 @@ export class Spawner {
     this.updateMeteors(w, dt);
 
     const seg = segmentAt(t / 60);
-    let rate = seg.rate * this.director * (1 + w.curse * 0.15);
+    let rate = seg.rate * this.director * (1 + w.curse * 0.15) * (w.bloodMoon > 0 ? 1.4 : 1);
     if (w.endless) rate *= 1 + (t - BOSS_TIME) / 120;
     if (w.bosses.length > 0) rate *= 0.55;
     let maxAlive = Math.min(ENEMY_CAP - 80, Math.floor(seg.maxAlive * (1 + w.curse * 0.1)));
@@ -86,11 +92,49 @@ export class Spawner {
   }
 
   runEvent(w: World, ev: WaveEvent): void {
-    if (ev.message) w.fx.toast(ev.message, ev.type === 'boss' || ev.type === 'miniboss' ? 'boss' : 'warn');
+    const loud = ev.type === 'boss' || ev.type === 'miniboss' || ev.type === 'villain' || ev.type === 'bloodmoon';
+    if (ev.message) w.fx.toast(ev.message, loud ? 'boss' : 'warn');
     const count = ev.count ?? 1;
     const idx = ev.enemy ? ENEMY_INDEX[ev.enemy] : -1;
     const p = w.player;
     switch (ev.type) {
+      case 'villain': {
+        const [x, z] = this.ringPos(w, 30, 36);
+        this.spawnVillain(w, idx, x, z);
+        break;
+      }
+      case 'bloodmoon':
+        w.bloodMoon = Math.max(w.bloodMoon, ev.duration ?? 60);
+        w.fx.sfx('bell');
+        break;
+      case 'fog':
+        w.fogT = Math.max(w.fogT, ev.duration ?? 45);
+        break;
+      case 'graves': {
+        const graves = w.terrain.gravesNear(p.x, p.z, 45, count);
+        for (const g of graves) {
+          const a = w.rng.range(0, Math.PI * 2);
+          const x = g.x + Math.sin(a) * (g.r + 1);
+          const z = g.z + Math.cos(a) * (g.r + 1);
+          spawnEnemy(w, idx, x, z);
+          w.fx.burst(x, w.terrain.height(x, z) + 0.3, z, 0x4e342e, 6, 4);
+        }
+        for (let k = graves.length; k < count; k++) {
+          const [x, z] = this.ringPos(w, 18, 30);
+          spawnEnemy(w, idx, x, z);
+        }
+        w.fx.sfx('bell');
+        break;
+      }
+      case 'swarm': {
+        const a0 = w.rng.range(0, Math.PI * 2);
+        for (let k = 0; k < count; k++) {
+          const a = a0 + (k % 2) * Math.PI + w.rng.range(-0.5, 0.5);
+          const [x, z] = this.ringPos(w, 32, 42, a);
+          spawnEnemy(w, idx, x, z);
+        }
+        break;
+      }
       case 'ring':
         for (let k = 0; k < count; k++) {
           const a = (k / count) * Math.PI * 2;
@@ -120,13 +164,19 @@ export class Spawner {
       case 'miniboss':
       case 'boss': {
         const [x, z] = this.ringPos(w, 26, 30);
-        const i = spawnEnemy(w, idx, x, z);
-        if (i >= 0) w.addBoss(i, ENEMIES[idx].behavior === 'boss' ? 'boss' : 'miniboss');
-        w.fx.sfx('boss');
-        w.fx.shake(1);
+        this.spawnVillain(w, idx, x, z);
         break;
       }
     }
+  }
+
+  spawnVillain(w: World, idx: number, x: number, z: number): number {
+    const i = spawnEnemy(w, idx, x, z);
+    const b = ENEMIES[idx].behavior;
+    if (i >= 0) w.addBoss(i, b === 'boss' ? 'boss' : b === 'miniboss' ? 'miniboss' : 'villain');
+    w.fx.sfx('boss');
+    w.fx.shake(1);
+    return i;
   }
 
   private updateMeteors(w: World, dt: number): void {
@@ -141,6 +191,6 @@ export class Spawner {
     const x = p.x + Math.sin(a) * d + p.vx * 0.6;
     const z = p.z + Math.cos(a) * d + p.vz * 0.6;
     const dmg = 14 * (1 + w.time / 600);
-    spawnArea(w, AR_TELEGRAPH, x, z, 3.6, 0.2, 1.4, dmg, -1, 0xff9100, { hurtsEnemies: true });
+    spawnArea(w, AR_TELEGRAPH, x, z, 3.6, 0.2, 1.4, dmg, -1, 0xff3d00, { hurtsEnemies: true });
   }
 }

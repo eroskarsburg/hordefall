@@ -1,4 +1,4 @@
-import type { WeaponDef, WeaponStats } from './types';
+﻿import type { WeaponDef, WeaponStats } from './types';
 
 const S = (s: Partial<WeaponStats>): WeaponStats => ({
   damage: 10, cooldown: 1, amount: 1, area: 1, duration: 1, speed: 20,
@@ -23,7 +23,7 @@ export const WEAPONS: WeaponDef[] = [
   {
     id: 'sun_halo', name: 'Halo Ardente', icon: '☀', kind: 'aura', color: 0xffb347, maxLevel: 5,
     desc: 'Um anel de calor fere continuamente os inimigos próximos.',
-    base: S({ damage: 8, cooldown: 0.5, amount: 0, area: 1.25, knockback: 0.5 }),
+    base: S({ damage: 10, cooldown: 0.5, amount: 0, area: 1.3, knockback: 0.5 }),
     perLevel: { damage: 2.5, area: 0.12, cooldown: -0.03 },
     evolution: { into: 'solar_crown', requires: 'regen' },
   },

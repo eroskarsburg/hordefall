@@ -2,7 +2,9 @@
 
 ![CI](https://github.com/eroskarsburg/hordefall/actions/workflows/ci.yml/badge.svg) ![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)
 
-Roguelite **survivors-like em 3D** que roda no navegador. Você controla um herói numa arena aberta e sobrevive a ondas cada vez maiores. As armas atacam sozinhas; você cuida do movimento, da coleta de XP e das escolhas de upgrade. A run dura cerca de 15 minutos e termina com o **Colosso do Eclipse**. Depois dele vem o modo infinito.
+Roguelite **survivors-like de terror em 3D** que roda no navegador. A lua foi engolida e os mortos acordaram: você atravessa um cemitério noturno com uma lanterna e sobrevive a ondas cada vez maiores. As armas atacam sozinhas; você cuida do movimento, da coleta de almas, da habilidade do herói e das escolhas de upgrade. A run dura cerca de 15 minutos e termina com **O Devorador do Eclipse**. Depois dele vem a noite eterna (modo infinito), onde o Ceifador vem buscar você.
+
+Plano de melhorias e estado do balanceamento: [docs/PLANO-DE-MELHORIAS.md](docs/PLANO-DE-MELHORIAS.md).
 
 Feito com TypeScript, Vite e Three.js. Não usa assets externos: modelos low-poly procedurais e sons sintetizados com Web Audio.
 
@@ -34,7 +36,8 @@ Cada push em `main` publica o jogo no GitHub Pages pelo workflow `.github/workfl
 | Câmera / zoom | mouse (pointer lock) / roda | analógico direito |
 | Pular (pule ao pousar para manter o embalo) | Espaço | A |
 | Dash (segure para deslizar ladeira abaixo) | Shift | B / RB |
-| Abrir baú | E | X |
+| Habilidade do herói | F | LB |
+| Abrir baú / usar altar | E | X |
 | Alternar mira manual/automática | Q | — |
 | Pausar | Esc / P | Start |
 | Level-up: escolher / reroll / pular | 1-3 / R / X | ←→ + A / Y |
@@ -42,13 +45,14 @@ Cada push em `main` publica o jogo no GitHub Pages pelo workflow `.github/workfl
 
 ## Conteúdo
 
-- **4 heróis**: Kael, Mira, Brann e Lys, cada um com arma inicial, passiva e stats próprios. Os três últimos se desbloqueiam com essência ou conquistas.
+- **6 heróis**: Kael, Mira, Brann, Lys, Ezra e Morgana. Cada um tem arma inicial, passiva, **objeto especial** (efeito único) e **habilidade ativa** (tecla F).
 - **10 armas** com 5 níveis cada e **5 evoluções**. A evolução acontece ao abrir um baú com a arma no nível máximo e o tomo exigido: Seta Arcana + Multiplicação, Lâminas + Amplitude, Halo + Renovação, Faísca + Precisão, Feixe + Persistência.
-- **18 tomos passivos**, todos no mesmo sistema de modificadores.
+- **18 tomos passivos**, todos no mesmo sistema de modificadores. Ícones vetoriais próprios para tudo.
 - **Raridades** (Comum, Raro, Épico, Lendário) multiplicam o ganho do upgrade. A sorte desloca as chances.
-- **9 inimigos** (enxame, corredor, tanque, atirador, kamikaze, voador, invocador, divisor e filhote), **elites** que dropam baús, um **miniboss** (10:00) e um **chefe final** (15:00) com ataques telegrafados e 3 fases.
-- **Mapa procedural** por seed: relevo com planaltos, obstáculos, 16 baús, santuários do Poder (bênção permanente), da Ganância (ouro e emboscada) e Malditos (mais inimigos e mais XP).
-- **Eventos**: cercos, debandadas, chuva de meteoros e elites.
+- **25 criaturas em 8 categorias** (Mortos-Vivos, Espectros, Bestas, Aberrações, Ocultistas, Demônios, Vilões e Chefe), com **Bestiário** ilustrado no menu. **Elites** dropam baús.
+- **Vilões** com kits de ataque próprios: O Carniceiro, A Noiva Pálida, A Bruxa do Pântano, O Coveiro Rubro (10:00) e O Ceifador (20:00, modo infinito). O **chefe final** (15:00) tem 3 fases.
+- **Mapa procedural ~3x maior** por seed, com 4 biomas (cemitério, floresta morta, pântano, ruínas), 7 tipos de obstáculo, **3 covis de vilão**, 48 baús de 5 tipos (caixote, ferro, relicário dourado, baú de sangue e **mímico**), fogueiras que curam, altares de sangue e 20 santuários.
+- **Eventos**: lua de sangue, névoa densa, túmulos que se abrem, enxames de morcegos e ratos, cercos, debandadas, brasas infernais e elites.
 - **Diretor de dificuldade**: alivia quando sua vida está baixa e aperta quando você está sobrando.
 - **Meta-progressão**: a essência ganha nas runs compra melhorias permanentes, rerolls, banimentos, pulos e revive. São 11 conquistas. O save fica no `localStorage` com versionamento e migração.
 
