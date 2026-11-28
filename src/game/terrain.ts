@@ -114,6 +114,8 @@ export class Terrain {
   readonly shrines: Shrine[] = [];
   readonly sites: Site[] = [];
   readonly lairs: Lair[] = [];
+  /** Platôs de acesso difícil (topo plano, penhasco, uma rampa). */
+  readonly plateaus: { x: number; z: number; r: number; h: number; ramp: number }[] = [];
   private readonly grid: number[][];
   private readonly gridCell = 10;
   private readonly gridCols: number;
@@ -122,11 +124,16 @@ export class Terrain {
   constructor(rng: Rng) {
     const noise = new ValueNoise(rng);
     this.biomeNoise = new ValueNoise(rng);
-    const mesas: { x: number; z: number; r: number; h: number }[] = [];
-    for (let i = 0; i < 18; i++) {
+    const ridgeNoise = new ValueNoise(rng);
+
+    // Platôs: topo plano, penhasco em volta e UMA rampa de acesso (o resto só no pulo).
+    for (let i = 0; i < 16; i++) {
       const a = rng.range(0, Math.PI * 2);
-      const d = rng.range(50, PLAY_HALF - 30);
-      mesas.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, r: rng.range(10, 22), h: rng.range(3, 6.5) });
+      const d = rng.range(70, PLAY_HALF - 45);
+      this.plateaus.push({
+        x: Math.cos(a) * d, z: Math.sin(a) * d, r: rng.range(13, 26), h: rng.range(6.5, 12),
+        ramp: rng.range(0, Math.PI * 2),
+      });
     }
 
     this.heights = new Float32Array(this.n * this.n);
@@ -134,23 +141,45 @@ export class Terrain {
       for (let ix = 0; ix < this.n; ix++) {
         const x = ix - MAP_HALF;
         const z = iz - MAP_HALF;
+        // relevo base (colinas largas + ondulação + detalhe)
         let h =
-          noise.sample(x / 90, z / 90) * 9 +
-          noise.sample(x / 34 + 50, z / 34 + 50) * 3.5 +
-          noise.sample(x / 12 + 100, z / 12 + 100) * 0.6;
-        for (const m of mesas) {
+          noise.sample(x / 95, z / 95) * 13 +
+          noise.sample(x / 34 + 50, z / 34 + 50) * 4.5 +
+          noise.sample(x / 11 + 100, z / 11 + 100) * 0.8;
+        // cordilheiras: ruído "ridged" (1-|n|)^3 só onde a máscara de montanha permite
+        const mountMask = smoothstep(0.05, 0.4, ridgeNoise.sample(x / 170 + 9, z / 170 - 4));
+        if (mountMask > 0) {
+          const rn = 1 - Math.abs(ridgeNoise.sample(x / 62, z / 62));
+          h += rn * rn * rn * 30 * mountMask;
+        }
+        // ravinas: vales estreitos e fundos
+        const rv = 1 - Math.abs(noise.sample(x / 58 + 200, z / 58 - 70));
+        const ravMask = smoothstep(-0.1, 0.3, ridgeNoise.sample(x / 140 - 30, z / 140 + 60));
+        h -= smoothstep(0.9, 0.985, rv) * 9 * ravMask;
+        // platôs com penhascos
+        for (const m of this.plateaus) {
           const dx = x - m.x;
           const dz = z - m.z;
-          if (Math.abs(dx) > m.r || Math.abs(dz) > m.r) continue;
-          h += m.h * (1 - smoothstep(m.r * 0.6, m.r, Math.hypot(dx, dz)));
+          if (Math.abs(dx) > m.r * 2 || Math.abs(dz) > m.r * 2) continue;
+          const d = Math.hypot(dx, dz);
+          let da = Math.abs(Math.atan2(dz, dx) - m.ramp) % (Math.PI * 2);
+          if (da > Math.PI) da = Math.PI * 2 - da;
+          // na rampa o declive se estende até 2x o raio; fora dela cai em poucos metros
+          const rampW = smoothstep(0.42, 0.18, da);
+          const outer = m.r * (1 + rampW * 1.1);
+          const inner = m.r * 0.86;
+          const top = m.h + noise.sample(x / 9 + 300, z / 9) * 0.35;
+          const k = 1 - smoothstep(inner, outer, d);
+          if (k > 0) h = Math.max(h, h * (1 - k) + (h * 0.3 + top) * k);
         }
         // pântano afunda o terreno
         const sw = this.swampness(x, z);
-        if (sw > 0) h = h * (1 - sw * 0.7) - sw * 3;
+        if (sw > 0) h = h * (1 - sw * 0.75) - sw * 3.2;
+        // clareira do início, plana
         const dc = Math.hypot(x, z);
-        h *= smoothstep(10, 40, dc);
-        // borda sobe: sensação de vale cercado
-        h += smoothstep(PLAY_HALF - 25, MAP_HALF, Math.max(Math.abs(x), Math.abs(z))) * 14;
+        h *= smoothstep(12, 55, dc);
+        // borda: cordilheira alta que fecha o vale
+        h += smoothstep(PLAY_HALF - 45, MAP_HALF, Math.max(Math.abs(x), Math.abs(z))) * 38;
         this.heights[iz * this.n + ix] = h;
       }
     }
@@ -161,6 +190,8 @@ export class Terrain {
     const taken: { x: number; z: number; r: number }[] = [];
     const free = (x: number, z: number, r: number) => {
       if (Math.hypot(x, z) < 14 + r) return false;
+      // nada em encosta íngreme (nem no meio do penhasco)
+      if (this.slopeAt(x, z) > 0.75) return false;
       for (const t of taken) if (Math.abs(t.x - x) < t.r + r + 1.5 && Math.hypot(t.x - x, t.z - z) < t.r + r + 1.5) return false;
       return true;
     };
@@ -176,6 +207,17 @@ export class Terrain {
       }
       return null;
     };
+
+    // Recompensas no topo dos platôs: quem sobe (pela rampa ou no pulo) é recompensado.
+    this.plateaus.forEach((m, k) => {
+      if (k % 2 === 0) {
+        this.chests.push({ x: m.x, z: m.z, cost: 0, opened: false, free: false, kind: k % 4 === 0 ? 'gold' : 'blood' });
+        taken.push({ x: m.x, z: m.z, r: 3 });
+      } else if (k % 4 === 1) {
+        this.shrines.push({ x: m.x, z: m.z, r: 3.5, kind: 'power', charge: 0, used: false });
+        taken.push({ x: m.x, z: m.z, r: 5 });
+      }
+    });
 
     // Covis de vilões: longe do centro e entre si.
     const lairAngle = rng.range(0, Math.PI * 2);
@@ -279,6 +321,11 @@ export class Terrain {
     const c = h[i + this.n];
     const d = h[i + this.n + 1];
     return a + (b - a) * tx + (c - a) * tz + (a - b - c + d) * tx * tz;
+  }
+
+  /** Inclinação (subida por unidade horizontal). >1,2 é penhasco. */
+  slopeAt(x: number, z: number): number {
+    return Math.hypot(this.gradX(x, z), this.gradZ(x, z));
   }
 
   gradX(x: number, z: number): number {

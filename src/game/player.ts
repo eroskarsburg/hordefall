@@ -30,6 +30,9 @@ const GRAVITY = 32;
 const JUMP_V = 11.5;
 const GROUND_RESPONSE = 12;
 const AIR_ACCEL = 18;
+/** Inclinação (subida/unidade) a partir da qual a encosta vira parede (~49°). */
+export const CLIFF_GRADE = 1.15;
+const UPHILL_SLOW_FROM = 0.45;
 
 export interface OwnedPassive {
   id: string;
@@ -176,9 +179,39 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
     p.vz *= cap / s2;
   }
 
-  // Horizontal + colisão com obstáculos.
-  const nx = p.x + p.vx * dt;
-  const nz = p.z + p.vz * dt;
+  // Encostas: subida forte desacelera; penhasco (CLIFF_GRADE) bloqueia a caminhada.
+  // No ar, não dá para "entrar" na parede: só passa se estiver acima do chão de destino.
+  let mvx = p.vx * dt;
+  let mvz = p.vz * dt;
+  const stepLen = Math.hypot(mvx, mvz);
+  if (stepLen > 1e-5) {
+    const h0 = t.height(p.x, p.z);
+    const h1 = t.height(p.x + mvx, p.z + mvz);
+    const grade = (h1 - h0) / stepLen;
+    const blocked = p.onGround ? grade > CLIFF_GRADE : h1 > p.y + 0.25;
+    if (blocked) {
+      // remove a componente morro acima e mantém o deslize lateral ao longo da parede
+      let gx = t.gradX(p.x, p.z);
+      let gz = t.gradZ(p.x, p.z);
+      const gl = Math.hypot(gx, gz) || 1;
+      gx /= gl;
+      gz /= gl;
+      const vn = p.vx * gx + p.vz * gz;
+      if (vn > 0) {
+        p.vx -= vn * gx;
+        p.vz -= vn * gz;
+      }
+      mvx = p.vx * dt;
+      mvz = p.vz * dt;
+      if ((t.height(p.x + mvx, p.z + mvz) - h0) / (Math.hypot(mvx, mvz) || 1) > CLIFF_GRADE) mvx = mvz = 0;
+    } else if (p.onGround && grade > UPHILL_SLOW_FROM) {
+      const k = Math.max(0.5, 1 - (grade - UPHILL_SLOW_FROM) * 0.6);
+      mvx *= k;
+      mvz *= k;
+    }
+  }
+  const nx = p.x + mvx;
+  const nz = p.z + mvz;
   if (t.pushOut(nx, nz, PLAYER_RADIUS, tmp)) {
     const cx = tmp.x - nx;
     const cz = tmp.z - nz;

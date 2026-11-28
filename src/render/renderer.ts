@@ -1,15 +1,26 @@
 import * as THREE from 'three';
 import { ENEMIES, isBossLike } from '../content/enemies';
 import { ENEMY_CAP, PROJ_CAP, PICKUP_CAP, AREA_CAP, AR_BLAST, AR_MINE, AR_POOL, AR_STRIKE, AR_TELEGRAPH, PU_GOLD, PU_HEART, PU_MAGNET, PU_XP } from '../game/stores';
-import { MAP_HALF, OBSTACLE_KINDS, OB_GRAVE, PLAY_HALF, type Terrain } from '../game/terrain';
+import { MAP_HALF, OB_GRAVE, PLAY_HALF, type Terrain } from '../game/terrain';
 import { CONE_HALF, auraRadius, laserLength, orbitRadius } from '../game/weapons';
 import type { World } from '../game/world';
 import { Cones, Lightning, Particles } from './effects';
 import { InstanceBatch, hexToRgb } from './instancing';
-import {
-  OBSTACLE_SCALE, altarModel, campfireModel, chestModel, enemyModel, lairModel, obstacleGeometries, playerModel, shrineModel,
-  type ChestModel,
-} from './models';
+import { altarModel, campfireModel, lairModel, shrineModel } from './models';
+import { ENEMY_ART, OBSTACLE_ART, DECOR_ART } from './art';
+import { bakedMaterial, makeHero, type Assets, type HeroRig } from './assets';
+import { makeTerrainMaterial } from './terrainMaterial';
+
+interface ChestVis { group: THREE.Group; lid: THREE.Object3D | null; glow: THREE.Mesh; opened: boolean; lidT: number }
+
+const CHEST_LOOK: Record<string, { model: string; tint: number; beam: number }> = {
+  wood: { model: 'dg/chest.glb', tint: 0x8a7060, beam: 0xbcaaa4 },
+  iron: { model: 'dg/chest.glb', tint: 0x9aa0b0, beam: 0xcfd8dc },
+  mimic: { model: 'dg/chest.glb', tint: 0x9aa0b0, beam: 0xffcdd2 },
+  gold: { model: 'dg/chest_gold.glb', tint: 0xffe08a, beam: 0xffd54f },
+  blood: { model: 'dg/chest.glb', tint: 0xd05050, beam: 0xff1744 },
+  elite: { model: 'dg/chest_gold.glb', tint: 0xffffff, beam: 0xffecb3 },
+};
 
 export type Quality = 'low' | 'medium' | 'high';
 
@@ -45,8 +56,10 @@ export class GameRenderer {
 
   private world: World | null = null;
   private staticGroup = new THREE.Group();
-  private readonly enemyBatches: InstanceBatch[];
-  private readonly enemyGlow: (InstanceBatch | null)[];
+  /** Visual de cada tipo de inimigo: batches[grupo][quadro da animação]. */
+  private enemyVis: { frames: number; cycle: number; rate: number; batches: InstanceBatch[][]; glow: boolean[] }[] = [];
+  assets: Assets | null = null;
+  private hero: HeroRig | null = null;
   private readonly eliteRings: InstanceBatch;
   private readonly orbs: InstanceBatch;
   private readonly discs: InstanceBatch;
@@ -60,11 +73,11 @@ export class GameRenderer {
   readonly particles = new Particles();
   readonly lightning = new Lightning();
   readonly cones = new Cones(CONE_HALF);
-  private player: THREE.Group | null = null;
+  private player: THREE.Object3D | null = null;
   private readonly aura: THREE.Mesh;
   private readonly wall: THREE.Mesh;
   private readonly blob: THREE.Mesh;
-  private chests: (ChestModel & { opened: boolean })[] = [];
+  private chests: ChestVis[] = [];
   private shrines: { group: THREE.Group; crystal: THREE.Mesh; fill: THREE.Mesh; used: boolean }[] = [];
   private sites: { group: THREE.Group; anim: THREE.Mesh; kind: 'campfire' | 'altar'; used: boolean }[] = [];
   private lairs: { group: THREE.Group; beam: THREE.Mesh; ring: THREE.Mesh; state: number }[] = [];
@@ -80,9 +93,9 @@ export class GameRenderer {
     this.fog = new THREE.Fog(SKY.getHex(), FOG_NEAR, FOG_FAR);
     this.scene.fog = this.fog;
 
-    this.hemi = new THREE.HemisphereLight(0x6f7fb0, 0x1a0f12, 1.25);
+    this.hemi = new THREE.HemisphereLight(0x6f7fb0, 0x1a0f12, 0.95);
     this.scene.add(this.hemi);
-    this.moonLight = new THREE.DirectionalLight(0xa8bcff, 1.5);
+    this.moonLight = new THREE.DirectionalLight(0xa8bcff, 1.25);
     this.moonLight.shadow.mapSize.set(2048, 2048);
     const sc = this.moonLight.shadow.camera;
     sc.left = sc.bottom = -45;
@@ -92,7 +105,7 @@ export class GameRenderer {
     this.moonLight.shadow.bias = -0.0008;
     this.scene.add(this.moonLight, this.moonLight.target);
     // Lanterna do herói: a luz quente que segura a escuridão.
-    this.lantern = new THREE.PointLight(0xffb36b, 40, 26, 1.6);
+    this.lantern = new THREE.PointLight(0xffb36b, 22, 24, 1.7);
     this.scene.add(this.lantern);
     this.scene.add(this.staticGroup);
 
@@ -121,23 +134,6 @@ export class GameRenderer {
     this.sky.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xd0d8ff, size: 1.6, sizeAttenuation: false, fog: false })));
     this.scene.add(this.sky);
 
-    const lambert = () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    const unlit = () => new THREE.MeshBasicMaterial({ vertexColors: true });
-    this.enemyBatches = [];
-    this.enemyGlow = [];
-    for (const d of ENEMIES) {
-      const cap = isBossLike(d) ? 8 : ENEMY_CAP;
-      const m = enemyModel(d.shape, d.color, d.glow ?? 0xff1744);
-      const b = new InstanceBatch(m.body, lambert(), cap);
-      b.mesh.castShadow = true;
-      this.scene.add(b.mesh);
-      this.enemyBatches.push(b);
-      if (m.glow) {
-        const g = new InstanceBatch(m.glow, unlit(), cap);
-        this.scene.add(g.mesh);
-        this.enemyGlow.push(g);
-      } else this.enemyGlow.push(null);
-    }
 
     const alphaBlend = (opacity: number, opts: THREE.MeshBasicMaterialParameters = {}) =>
       new THREE.MeshBasicMaterial({
@@ -203,6 +199,28 @@ export class GameRenderer {
     this.shakeT = Math.min(1.5, this.shakeT + amount * 0.35);
   }
 
+  /** Recebe os modelos carregados e monta o visual dos inimigos (animações assadas). */
+  setAssets(a: Assets): void {
+    this.assets = a;
+    for (const v of this.enemyVis) for (const g of v.batches) for (const b of g) this.scene.remove(b.mesh);
+    this.enemyVis = ENEMIES.map((d) => {
+      const art = ENEMY_ART[d.id] ?? ENEMY_ART.ghoul;
+      const baked = a.bake(art.model, { ...art, frames: art.clip ? 8 : 1 });
+      // Bosses têm poucos; inimigos comuns se dividem entre os quadros da animação.
+      const cap = isBossLike(d) ? 8 : Math.min(ENEMY_CAP, 420);
+      const batches = baked.groups.map((g) => {
+        const mat = bakedMaterial(g);
+        return g.frames.map((geo) => {
+          const b = new InstanceBatch(geo, mat, cap);
+          b.mesh.castShadow = !g.glow;
+          this.scene.add(b.mesh);
+          return b;
+        });
+      });
+      return { frames: baked.groups[0].frames.length, cycle: baked.cycle, rate: art.animRate ?? 1, batches, glow: baked.groups.map((g) => g.glow) };
+    });
+  }
+
   // ---------------- Montagem da cena por run ----------------
 
   attach(world: World): void {
@@ -210,7 +228,7 @@ export class GameRenderer {
     this.scene.remove(this.staticGroup);
     this.staticGroup.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (m.geometry) m.geometry.dispose();
+      if (m.geometry && !m.userData.shared) m.geometry.dispose();
     });
     this.staticGroup = new THREE.Group();
     this.scene.add(this.staticGroup);
@@ -220,7 +238,8 @@ export class GameRenderer {
     this.lairs = [];
     this.buildTerrain(world.terrain);
     if (this.player) this.scene.remove(this.player);
-    this.player = playerModel(world.player.char.id, world.player.char.color);
+    this.hero = makeHero(this.assets!, world.player.char.id);
+    this.player = this.hero.root;
     this.scene.add(this.player);
     this.yaw = 0;
     this.camTarget.set(world.player.x, world.player.y + 1.5, world.player.z);
@@ -228,108 +247,61 @@ export class GameRenderer {
   }
 
   private buildTerrain(t: Terrain): void {
-    const seg = 345;
+    const a = this.assets!;
+    const seg = 460;
     const geo = new THREE.PlaneGeometry(MAP_HALF * 2, MAP_HALF * 2, seg, seg).rotateX(-Math.PI / 2);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
+    const splat = new Float32Array(pos.count * 3);
     const c = new THREE.Color();
-    const BIOME: Record<string, [THREE.Color, THREE.Color]> = {
-      cemetery: [new THREE.Color(0x2f3a26), new THREE.Color(0x3d4430)],
-      forest: [new THREE.Color(0x2a2a1e), new THREE.Color(0x3a3324)],
-      swamp: [new THREE.Color(0x1f3326), new THREE.Color(0x2c4a2e)],
-      ruins: [new THREE.Color(0x3a3638), new THREE.Color(0x4a4447)],
+    // Tons por bioma (multiplicam a textura): leves, a textura faz o detalhe.
+    const BIOME: Record<string, THREE.Color> = {
+      cemetery: new THREE.Color(0.78, 0.82, 0.72),
+      forest: new THREE.Color(0.8, 0.72, 0.6),
+      swamp: new THREE.Color(0.62, 0.78, 0.62),
+      ruins: new THREE.Color(0.82, 0.78, 0.8),
     };
-    const mud = new THREE.Color(0x1d2a20);
-    const rock = new THREE.Color(0x4a474d);
-    const edge = new THREE.Color(0x1a0c10);
-    const bloodSoil = new THREE.Color(0x3a1214);
+    const edge = new THREE.Color(0.35, 0.22, 0.24);
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
       const h = t.height(x, z);
       pos.setY(i, h);
-      const slope = Math.hypot(t.gradX(x, z), t.gradZ(x, z));
-      const n = Math.sin(x * 0.37 + z * 0.11) * Math.cos(z * 0.29 - x * 0.07) * 0.5 + 0.5;
-      const [a, b] = BIOME[t.biomeAt(x, z)];
-      c.copy(a).lerp(b, n * 0.8);
-      const sw = t.swampness(x, z);
-      if (sw > 0) c.lerp(mud, sw * 0.7);
-      if (h < -3) c.lerp(mud, Math.min(1, (-3 - h) / 4));
-      if (slope > 0.45) c.lerp(rock, Math.min(1, (slope - 0.45) * 2.5));
-      // manchas de terra avermelhada
-      const blotch = Math.sin(x * 0.05 + 3) * Math.sin(z * 0.06 - 1);
-      if (blotch > 0.85) c.lerp(bloodSoil, (blotch - 0.85) * 4);
+      const slope = t.slopeAt(x, z);
+      const biome = t.biomeAt(x, z);
+      c.copy(BIOME[biome]);
       const border = Math.max(Math.abs(x), Math.abs(z));
-      if (border > PLAY_HALF - 10) c.lerp(edge, Math.min(1, (border - PLAY_HALF + 10) / 16));
-      const speck = 0.9 + ((i * 2654435761) % 1000) / 1000 * 0.2;
+      if (border > PLAY_HALF - 10) c.lerp(edge, Math.min(1, (border - PLAY_HALF + 10) / 30));
+      const speck = 0.88 + ((i * 2654435761) % 1000) / 1000 * 0.24;
       colors[i * 3] = c.r * speck;
       colors[i * 3 + 1] = c.g * speck;
       colors[i * 3 + 2] = c.b * speck;
+      // splat: rocha (encostas e cumes), lama (pântano/baixadas), cinza (ruínas e manchas)
+      const rock = Math.min(1, Math.max(0, (slope - 0.45) * 2.2) + Math.max(0, (h - 18) / 10));
+      const mud = Math.min(1, t.swampness(x, z) * 1.3 + Math.max(0, (-2 - h) / 3));
+      const blotch = Math.sin(x * 0.05 + 3) * Math.sin(z * 0.06 - 1);
+      const ash = Math.min(1, (biome === 'ruins' ? 0.7 : 0) + Math.max(0, (blotch - 0.6) * 2.5));
+      splat[i * 3] = rock;
+      splat[i * 3 + 1] = mud;
+      splat[i * 3 + 2] = ash;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute('splat', new THREE.BufferAttribute(splat, 3));
     geo.computeVertexNormals();
-    const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    const ground = new THREE.Mesh(geo, makeTerrainMaterial(a));
     ground.receiveShadow = true;
     ground.renderOrder = -20;
     this.staticGroup.add(ground);
 
-    // Água parada do pântano.
+    // Água parada do pântano (reflete um pouco a lua).
     const water = new THREE.Mesh(
       new THREE.PlaneGeometry(MAP_HALF * 2, MAP_HALF * 2).rotateX(-Math.PI / 2),
-      new THREE.MeshLambertMaterial({ color: 0x0f2418, transparent: true, opacity: 0.72, depthWrite: false }),
+      new THREE.MeshPhongMaterial({ color: 0x0c1c14, specular: 0x6a7a90, shininess: 60, transparent: true, opacity: 0.82, depthWrite: false }),
     );
-    water.position.y = -3.6;
+    water.position.y = -3.4;
     this.staticGroup.add(water);
 
-    // Barreira: névoa vermelha.
-    const wallMat = new THREE.MeshBasicMaterial({ color: 0x8b0000, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
-    for (let k = 0; k < 4; k++) {
-      const wall = new THREE.Mesh(new THREE.PlaneGeometry(PLAY_HALF * 2, 40), wallMat);
-      const a = (k * Math.PI) / 2;
-      wall.position.set(Math.sin(a) * (PLAY_HALF + 0.6), 14, Math.cos(a) * (PLAY_HALF + 0.6));
-      wall.rotation.y = a;
-      this.staticGroup.add(wall);
-    }
-
-    // Obstáculos instanciados.
-    const lam = () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    const kinds = obstacleGeometries();
-    const counts = new Array(OBSTACLE_KINDS).fill(0);
-    for (const o of t.obstacles) counts[o.kind]++;
-    const meshes = kinds.map((g, k) => {
-      const m = new THREE.InstancedMesh(g, lam(), Math.max(1, counts[k]));
-      m.castShadow = true;
-      m.receiveShadow = true;
-      m.count = 0;
-      this.staticGroup.add(m);
-      return m;
-    });
-    const mat = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    const up = new THREE.Vector3(0, 1, 0);
-    const v = new THREE.Vector3();
-    const s = new THREE.Vector3();
-    for (const o of t.obstacles) {
-      const m = meshes[o.kind];
-      const y = t.height(o.x, o.z);
-      const k = OBSTACLE_SCALE[o.kind] * o.r;
-      if (o.kind === 0) {
-        e.set(o.rot * 0.3, o.rot, o.rot * 0.2);
-        q.setFromEuler(e);
-        mat.compose(v.set(o.x, y + o.h * 0.35, o.z), q, s.set(o.r, o.h, o.r));
-      } else {
-        // lápides levemente tortas
-        if (o.kind === OB_GRAVE) {
-          e.set(Math.sin(o.rot * 3) * 0.12, o.rot, Math.cos(o.rot * 5) * 0.1);
-          q.setFromEuler(e);
-        } else q.setFromAxisAngle(up, o.rot);
-        mat.compose(v.set(o.x, y - 0.1, o.z), q, s.set(k, o.h, k));
-      }
-      m.setMatrixAt(m.count++, mat);
-    }
-    for (const m of meshes) m.instanceMatrix.needsUpdate = true;
-
+    this.buildObstacles(t);
     this.buildDecor(t);
 
     for (const sh of t.shrines) {
@@ -356,95 +328,176 @@ export class GameRenderer {
       const m = lairModel(LAIR_COLORS[l.villain] ?? 0xff1744);
       m.group.position.set(l.x, t.height(l.x, l.z), l.z);
       m.group.rotation.y = Math.atan2(-l.x, -l.z);
+      // portão de pedra e postes com crânios
+      const arch = this.propInstance('hw/arch.gltf', 4.2, 'height');
+      arch.position.set(0, 0, 9);
+      m.group.add(arch);
+      for (let k = 0; k < 6; k++) {
+        const p = this.propInstance('hw/post_skull.gltf', 3.4, 'height');
+        const ang = (k / 6) * TAU + 0.3;
+        p.position.set(Math.sin(ang) * 11, 0, Math.cos(ang) * 11);
+        p.rotation.y = ang + Math.PI;
+        m.group.add(p);
+      }
       this.staticGroup.add(m.group);
       this.lairs.push({ ...m, state: 0 });
     }
     this.syncChests();
   }
 
-  /** Grama seca, cogumelos luminosos, velas nas covas, ossos e abóboras. */
+  /** Cópia simples (não instanciada) de um modelo assado, para peças únicas. */
+  private propInstance(path: string, size: number, fit: 'height' | 'radius'): THREE.Group {
+    const baked = this.assets!.bake(path, {});
+    const s = fit === 'height' ? size / Math.max(1e-3, baked.height) : size / Math.max(1e-3, baked.radius);
+    const g = new THREE.Group();
+    for (const grp of baked.groups) {
+      const mesh = new THREE.Mesh(grp.frames[0], bakedMaterial(grp));
+      mesh.userData.shared = true;
+      mesh.castShadow = true;
+      g.add(mesh);
+    }
+    g.scale.setScalar(s);
+    return g;
+  }
+
+  /** Instancia um conjunto de posições para um modelo (um InstancedMesh por grupo de material). */
+  private instanceModel(path: string, mats: THREE.Matrix4[], tint?: number): void {
+    if (!mats.length) return;
+    const baked = this.assets!.bake(path, tint ? { tint } : {});
+    for (const grp of baked.groups) {
+      const m = new THREE.InstancedMesh(grp.frames[0], bakedMaterial(grp), mats.length);
+      m.userData.shared = true;
+      m.castShadow = !grp.glow;
+      m.receiveShadow = true;
+      mats.forEach((mt, i) => m.setMatrixAt(i, mt));
+      m.instanceMatrix.needsUpdate = true;
+      m.computeBoundingSphere();
+      this.staticGroup.add(m);
+    }
+  }
+
+  private buildObstacles(t: Terrain): void {
+    const a = this.assets!;
+    const byVariant = new Map<string, { art: (typeof OBSTACLE_ART)[number][number]; mats: THREE.Matrix4[] }>();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    for (const o of t.obstacles) {
+      const variants = OBSTACLE_ART[o.kind];
+      const art = variants[Math.floor(Math.abs(Math.sin(o.rot * 12.9898) * 43758.5453)) % variants.length];
+      const baked = a.bake(art.model, art.tint ? { tint: art.tint } : {});
+      const s = art.fit === 'height' ? o.h / Math.max(1e-3, baked.height) : (o.r * (art.k ?? 1)) / Math.max(1e-3, baked.radius);
+      // lápides e árvores levemente tortas
+      const tilt = o.kind === OB_GRAVE || o.kind === 1 ? 0.1 : 0;
+      e.set(Math.sin(o.rot * 3) * tilt, o.rot, Math.cos(o.rot * 5) * tilt);
+      q.setFromEuler(e);
+      const mt = new THREE.Matrix4().compose(new THREE.Vector3(o.x, t.height(o.x, o.z) - 0.08, o.z), q, new THREE.Vector3(s, s, s));
+      const key = art.model + (art.tint ?? '');
+      let entry = byVariant.get(key);
+      if (!entry) byVariant.set(key, (entry = { art, mats: [] }));
+      entry.mats.push(mt);
+    }
+    for (const { art, mats } of byVariant.values()) this.instanceModel(art.model, mats, art.tint);
+  }
+
+  /** Decoração: grama seca, cogumelos, abóboras acesas, velas, ossos, lanternas, cercas e ruínas. */
   private buildDecor(t: Terrain): void {
-    const mat = new THREE.Matrix4();
+    const rnd = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
-    const v = new THREE.Vector3();
-    const s = new THREE.Vector3();
-    const rnd = (a: number, b: number) => a + Math.random() * (b - a);
-    const scatter = (mesh: THREE.InstancedMesh, n: number, place: (i: number) => [number, number, number] | null) => {
-      let c = 0;
-      for (let i = 0; i < n; i++) {
-        const p = place(i);
-        if (!p) continue;
-        const [x, z, sc] = p;
-        q.setFromAxisAngle(up, Math.random() * TAU);
-        mat.compose(v.set(x, t.height(x, z), z), q, s.set(sc, sc, sc));
-        mesh.setMatrixAt(c++, mat);
-      }
-      mesh.count = c;
-      this.staticGroup.add(mesh);
-    };
+    const at = (x: number, z: number, s: number, rot = Math.random() * TAU) =>
+      new THREE.Matrix4().compose(new THREE.Vector3(x, t.height(x, z), z), q.setFromAxisAngle(up, rot).clone(), new THREE.Vector3(s, s, s));
     const randPos = () => [rnd(-PLAY_HALF, PLAY_HALF), rnd(-PLAY_HALF, PLAY_HALF)] as const;
+    const flat = (x: number, z: number) => t.slopeAt(x, z) < 0.5;
+    const glows: { x: number; y: number; z: number; s: number; c: number }[] = [];
 
-    const tuftGeo = new THREE.ConeGeometry(0.1, 0.7, 3).translate(0, 0.35, 0);
-    scatter(new THREE.InstancedMesh(tuftGeo, new THREE.MeshLambertMaterial({ color: 0x4a4a2a }), 7000), 7000, () => {
+    // grama seca (instanciada, primitiva — muito numerosa)
+    const tuftGeo = new THREE.ConeGeometry(0.06, 0.45, 3).translate(0, 0.22, 0);
+    const tufts = new THREE.InstancedMesh(tuftGeo, new THREE.MeshLambertMaterial({ color: 0x3a3a22 }), 9000);
+    let nt = 0;
+    for (let i = 0; i < 12000 && nt < 9000; i++) {
       const [x, z] = randPos();
-      return [x, z, rnd(0.6, 1.5)];
-    });
+      if (!flat(x, z) || t.swampness(x, z) > 0.6) continue;
+      tufts.setMatrixAt(nt++, at(x, z, rnd(0.6, 1.6)));
+    }
+    tufts.count = nt;
+    this.staticGroup.add(tufts);
 
     // cogumelos luminosos (pântano e floresta)
     const mushGeo = new THREE.ConeGeometry(0.22, 0.25, 6).translate(0, 0.15, 0);
-    scatter(new THREE.InstancedMesh(mushGeo, new THREE.MeshBasicMaterial({ color: 0x64ffda }), 900), 2500, () => {
+    const mush = new THREE.InstancedMesh(mushGeo, new THREE.MeshBasicMaterial({ color: 0x64ffda }), 1200);
+    let nm = 0;
+    for (let i = 0; i < 4000 && nm < 1200; i++) {
       const [x, z] = randPos();
       const b = t.biomeAt(x, z);
-      if (b !== 'swamp' && b !== 'forest') return null;
-      return [x, z, rnd(0.7, 1.6)];
-    });
-
-    // velas junto às lápides
-    const graves = t.obstacles.filter((o) => o.kind === OB_GRAVE);
-    const candleGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.25, 5).translate(0, 0.12, 0);
-    const flameGeo = new THREE.ConeGeometry(0.04, 0.1, 4).translate(0, 0.3, 0);
-    const candlePos: [number, number][] = [];
-    for (const g of graves) if (Math.random() < 0.45) candlePos.push([g.x + Math.sin(g.rot) * 0.9, g.z + Math.cos(g.rot) * 0.9]);
-    const cpos = (i: number): [number, number, number] | null => (i < candlePos.length ? [candlePos[i][0], candlePos[i][1], 1] : null);
-    scatter(new THREE.InstancedMesh(candleGeo, new THREE.MeshLambertMaterial({ color: 0xe0d6b0 }), Math.max(1, candlePos.length)), candlePos.length, cpos);
-    scatter(new THREE.InstancedMesh(flameGeo, new THREE.MeshBasicMaterial({ color: 0xffb74d }), Math.max(1, candlePos.length)), candlePos.length, cpos);
-
-    // ossos espalhados
-    const boneGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.6, 4).rotateZ(Math.PI / 2).translate(0, 0.05, 0);
-    scatter(new THREE.InstancedMesh(boneGeo, new THREE.MeshLambertMaterial({ color: 0xcfc6b0 }), 1200), 1200, () => {
-      const [x, z] = randPos();
-      return [x, z, rnd(0.7, 1.4)];
-    });
-    const skullGeo = new THREE.IcosahedronGeometry(0.2, 0).translate(0, 0.15, 0);
-    scatter(new THREE.InstancedMesh(skullGeo, new THREE.MeshLambertMaterial({ color: 0xd9cfb4, flatShading: true }), 400), 400, () => {
-      const [x, z] = randPos();
-      return [x, z, rnd(0.8, 1.3)];
-    });
-
-    // abóboras com rosto aceso (cemitério)
-    const pumpGeo = new THREE.SphereGeometry(0.4, 8, 6).scale(1, 0.75, 1).translate(0, 0.3, 0);
-    const pumpFaceGeo = new THREE.BoxGeometry(0.3, 0.12, 0.05).translate(0, 0.3, 0.38);
-    const pumps: [number, number][] = [];
-    for (let i = 0; i < 900 && pumps.length < 140; i++) {
-      const [x, z] = randPos();
-      if (t.biomeAt(x, z) === 'cemetery') pumps.push([x, z]);
+      if (b !== 'swamp' && b !== 'forest') continue;
+      mush.setMatrixAt(nm++, at(x, z, rnd(0.7, 1.6)));
     }
-    const ppos = (i: number): [number, number, number] | null => (i < pumps.length ? [pumps[i][0], pumps[i][1], rnd(0.8, 1.3)] : null);
-    const pumpMesh = new THREE.InstancedMesh(pumpGeo, new THREE.MeshLambertMaterial({ color: 0xbf5a12, flatShading: true }), Math.max(1, pumps.length));
-    const faceMesh = new THREE.InstancedMesh(pumpFaceGeo, new THREE.MeshBasicMaterial({ color: 0xffc400 }), Math.max(1, pumps.length));
-    // mesma matriz para abóbora e rosto
-    const mats: THREE.Matrix4[] = pumps.map((_, i) => {
-      const p = ppos(i)!;
-      q.setFromAxisAngle(up, Math.random() * TAU);
-      return new THREE.Matrix4().compose(new THREE.Vector3(p[0], t.height(p[0], p[1]), p[1]), q.clone(), new THREE.Vector3(p[2], p[2], p[2]));
+    mush.count = nm;
+    this.staticGroup.add(mush);
+
+    const scatterModels = (paths: readonly string[], n: number, accept: (x: number, z: number) => boolean, scale: [number, number], glow?: (x: number, z: number, s: number) => void) => {
+      const buckets = paths.map(() => [] as THREE.Matrix4[]);
+      for (let i = 0, placed = 0; i < n * 6 && placed < n; i++) {
+        const [x, z] = randPos();
+        if (!flat(x, z) || !accept(x, z)) continue;
+        const s = rnd(scale[0], scale[1]);
+        buckets[placed % paths.length].push(at(x, z, s));
+        glow?.(x, z, s);
+        placed++;
+      }
+      paths.forEach((p, k) => this.instanceModel(p, buckets[k]));
+    };
+
+    // abóboras acesas no cemitério
+    scatterModels(DECOR_ART.pumpkins, 160, (x, z) => t.biomeAt(x, z) === 'cemetery', [0.9, 1.4], (x, z, s) => {
+      if (Math.random() < 0.7) glows.push({ x, y: t.height(x, z) + 0.4 * s, z, s: 0.22 * s, c: 0xff8a1a });
     });
-    mats.forEach((m, i) => {
-      pumpMesh.setMatrixAt(i, m);
-      faceMesh.setMatrixAt(i, m);
-    });
-    pumpMesh.count = faceMesh.count = mats.length;
-    this.staticGroup.add(pumpMesh, faceMesh);
+    // ossos e crânios por toda parte
+    scatterModels(DECOR_ART.bones, 700, () => true, [0.9, 1.5]);
+    // ruínas espalhadas (barris, escudos quebrados, estandartes, bancos, caixões)
+    scatterModels(DECOR_ART.ruins, 140, (x, z) => t.biomeAt(x, z) !== 'swamp', [0.9, 1.3]);
+    // lanternas de pé (com brilho)
+    scatterModels(DECOR_ART.lanterns, 90, () => true, [1.0, 1.3], (x, z, s) => glows.push({ x, y: t.height(x, z) + 0.75 * s, z, s: 0.32, c: 0xffc46b }));
+
+    // velas e cercas em volta das lápides e criptas
+    const candles: THREE.Matrix4[][] = DECOR_ART.candles.map(() => []);
+    const fences: THREE.Matrix4[][] = DECOR_ART.fences.map(() => []);
+    let ci = 0;
+    for (const o of t.obstacles) {
+      if (o.kind === OB_GRAVE && Math.random() < 0.35) {
+        const x = o.x + Math.sin(o.rot) * 1.0;
+        const z = o.z + Math.cos(o.rot) * 1.0;
+        candles[ci++ % candles.length].push(at(x, z, 1));
+        glows.push({ x, y: t.height(x, z) + 0.45, z, s: 0.16, c: 0xffb74d });
+      } else if (o.kind === 4) {
+        // cerca de ferro ao redor das criptas
+        const R = o.r + 3;
+        for (let k = 0; k < 10; k++) {
+          const ang = (k / 10) * TAU + o.rot;
+          if (k === 0) continue; // portão aberto
+          const x = o.x + Math.sin(ang) * R;
+          const z = o.z + Math.cos(ang) * R;
+          fences[k % 2 === 0 ? 0 : (k % 3 === 0 ? 1 : 0)].push(at(x, z, 0.9, ang + Math.PI / 2));
+        }
+      }
+    }
+    DECOR_ART.candles.forEach((p, k) => this.instanceModel(p, candles[k]));
+    DECOR_ART.fences.forEach((p, k) => this.instanceModel(p, fences[k]));
+
+    // brilhos aditivos (chamas de vela, abóboras, lanternas)
+    if (glows.length) {
+      const gm = new THREE.InstancedMesh(
+        new THREE.SphereGeometry(1, 8, 6),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false }),
+        glows.length,
+      );
+      const col = new THREE.Color();
+      glows.forEach((g, i) => {
+        gm.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(g.x, g.y, g.z), new THREE.Quaternion(), new THREE.Vector3(g.s, g.s, g.s)));
+        gm.setColorAt(i, col.setHex(g.c));
+      });
+      this.staticGroup.add(gm);
+    }
   }
 
   private syncChests(): void {
@@ -452,13 +505,40 @@ export class GameRenderer {
     const t = w.terrain;
     while (this.chests.length < t.chests.length) {
       const c = t.chests[this.chests.length];
-      const m = chestModel(c.kind);
-      m.group.position.set(c.x, t.height(c.x, c.z), c.z);
-      m.group.rotation.y = Math.random() * TAU;
-      this.staticGroup.add(m.group);
-      this.chests.push({ ...m, opened: false });
+      const look = CHEST_LOOK[c.kind];
+      const src = this.assets!.get(look.model).scene;
+      const model = src.clone(true);
+      let lid: THREE.Object3D | null = null;
+      const tint = new THREE.Color(look.tint);
+      model.traverse((n) => {
+        if (/lid/i.test(n.name)) lid = n;
+        const mesh = n as THREE.Mesh;
+        if (mesh.isMesh) {
+          const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+          m.color.multiply(tint);
+          mesh.material = m;
+          mesh.castShadow = true;
+        }
+      });
+      const box = new THREE.Box3().setFromObject(model);
+      const s = 1.45 / Math.max(1e-3, box.max.x - box.min.x);
+      model.scale.setScalar(s);
+      model.position.y = -box.min.y * s;
+      const group = new THREE.Group();
+      group.add(model);
+      const glow = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.1, 1.1, c.kind === 'gold' ? 14 : 7, 12, 1, true),
+        new THREE.MeshBasicMaterial({ color: look.beam, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+      );
+      glow.position.y = c.kind === 'gold' ? 7 : 3.5;
+      group.add(glow);
+      group.position.set(c.x, t.height(c.x, c.z), c.z);
+      group.rotation.y = Math.random() * TAU;
+      this.staticGroup.add(group);
+      this.chests.push({ group, lid, glow, opened: false, lidT: 0 });
     }
   }
+
 
   // ---------------- Câmera ----------------
 
@@ -541,14 +621,28 @@ export class GameRenderer {
     this.moonLight.target.position.set(px, py, pz);
     const flick = 1 + Math.sin(this.time * 13) * 0.04 + Math.sin(this.time * 7.3) * 0.05;
     this.lantern.position.set(px, py + 2.2, pz);
-    this.lantern.intensity = 40 * flick * (w.abilityFlash > 0 ? 1 + w.abilityFlash * 3 : 1);
+    this.lantern.intensity = 22 * flick * (w.abilityFlash > 0 ? 1 + w.abilityFlash * 3 : 1);
 
     // Jogador.
     const pl = this.player!;
     pl.position.set(px, py, pz);
     pl.rotation.y = p.facing;
-    const squash = p.sliding ? 0.6 : 1;
+    const squash = p.sliding ? 0.75 : 1;
     pl.scale.set(1, squash, 1);
+    if (this.hero) {
+      const spd = p.speed2d;
+      const base = p.stats.get('moveSpeed');
+      const anim =
+        w.state === 'dead' ? 'Death_A'
+          : w.state === 'victory' ? 'Cheer'
+            : p.dashT > 0 ? 'Dodge_Forward'
+              : !p.onGround ? 'Jump_Idle'
+                : w.abilityFlash > 0.3 ? 'Spellcast_Shoot'
+                  : spd > base * 0.55 ? 'Running_A'
+                    : spd > 0.6 ? 'Walking_A' : 'Idle';
+      this.hero.play(anim);
+      this.hero.mixer.update(dt * (anim === 'Running_A' ? Math.max(0.8, spd / (base * 0.9)) : 1));
+    }
     pl.visible = !(p.iframes > 0 && p.hurtFlash > 0 && Math.floor(this.time * 30) % 2 === 0);
     this.blob.position.set(px, w.terrain.height(px, pz) + 0.06, pz);
     this.wall.visible = w.wallT > 0;
@@ -572,8 +666,7 @@ export class GameRenderer {
 
   private drawEnemies(w: World, alpha: number): void {
     const e = w.enemies;
-    for (const b of this.enemyBatches) b.begin();
-    for (const b of this.enemyGlow) b?.begin();
+    for (const v of this.enemyVis) for (const g of v.batches) for (const b of g) b.begin();
     this.eliteRings.begin();
     for (let i = 0; i < e.s.count; i++) {
       if (!e.s.alive[i]) continue;
@@ -582,7 +675,6 @@ export class GameRenderer {
       const y = lerp(e.py[i], e.y[i], alpha);
       const z = lerp(e.pz[i], e.z[i], alpha);
       const s = e.scale[i];
-      const bob = 1 + Math.sin(this.time * 9 + e.phase[i]) * 0.07;
       let r = 1;
       let g = 1;
       let bl = 1;
@@ -599,17 +691,25 @@ export class GameRenderer {
           r *= 0.7; g *= 0.95; bl *= 1.6;
         }
       }
-      this.enemyBatches[t].push(x, y, z, e.facing[i], s, s * bob, s, r, g, bl);
-      // olhos pulsam
-      const pulse = 0.8 + Math.sin(this.time * 6 + e.phase[i]) * 0.2;
-      this.enemyGlow[t]?.push(x, y, z, e.facing[i], s, s * bob, s, pulse, pulse, pulse);
+      const vis = this.enemyVis[t];
+      if (vis) {
+        // quadro da animação: fase própria + tempo; inimigos lentos (lentidão) animam mais devagar
+        const k = (1 - e.slowAmt[i] * 0.7) * vis.rate;
+        const f = Math.floor(((this.time * k) / vis.cycle + e.phase[i] / TAU) * vis.frames) % vis.frames;
+        const breathe = vis.frames === 1 ? 1 + Math.sin(this.time * 6 + e.phase[i]) * 0.04 : 1;
+        for (let gi = 0; gi < vis.batches.length; gi++) {
+          if (vis.glow[gi]) {
+            const pulse = 1.2 + Math.sin(this.time * 6 + e.phase[i]) * 0.3;
+            vis.batches[gi][f].push(x, y, z, e.facing[i], s, s * breathe, s, pulse, pulse, pulse);
+          } else vis.batches[gi][f].push(x, y, z, e.facing[i], s, s * breathe, s, r, g, bl);
+        }
+      }
       if (e.elite[i]) {
         const rr = e.radius[i] * 1.6;
         this.eliteRings.push(x, w.terrain.height(x, z) + 0.1, z, this.time, rr, 1, rr, 1, 0.2, 0.15);
       }
     }
-    for (const b of this.enemyBatches) b.end();
-    for (const b of this.enemyGlow) b?.end();
+    for (const v of this.enemyVis) for (const g of v.batches) for (const b of g) b.end();
     this.eliteRings.end();
   }
 
@@ -746,10 +846,15 @@ export class GameRenderer {
       const m = this.chests[i];
       if (c.opened && !m.opened) {
         m.opened = true;
-        m.lid.rotation.x = -1.9;
         m.glow.visible = false;
         // o mímico vira inimigo: some o "baú"
         if (c.kind === 'mimic') m.group.visible = false;
+      }
+      // tampa abre com uma leve sobrecarga (overshoot) e assenta
+      if (m.opened && m.lid && m.lidT < 1) {
+        m.lidT = Math.min(1, m.lidT + 0.05);
+        const k = m.lidT;
+        m.lid.rotation.x = -1.75 * (1 - Math.pow(1 - k, 3)) - Math.sin(k * Math.PI) * 0.25;
       }
       if (!c.opened) (m.glow.material as THREE.MeshBasicMaterial).opacity = 0.12 + Math.sin(this.time * 3 + i) * 0.06;
     }

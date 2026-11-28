@@ -1,0 +1,345 @@
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+
+/**
+ * Carregamento e "assamento" dos modelos 3D (KayKit e Quaternius, CC0/CC-BY).
+ *
+ * Inimigos aparecem às centenas, então não usam esqueleto em tempo real: cada animação de andar é
+ * amostrada em N quadros e cada quadro vira uma geometria estática. O renderer desenha cada quadro
+ * com InstancedMesh, escolhendo o quadro de cada inimigo pela fase da animação. Resultado: hordas
+ * animadas com poucas chamadas de desenho.
+ */
+
+const BASE = `${import.meta.env.BASE_URL}assets/`;
+
+/** Todos os arquivos usados pelo jogo (pré-carregados na abertura). */
+export const MODEL_FILES = [
+  // monstros (Quaternius)
+  'q/zombie_a.glb', 'q/yeti_a.glb', 'q/blob.glb', 'q/ghost.glb', 'q/ghost_skull.glb', 'q/rat.glb', 'q/bat.glb',
+  'q/wolf_a.glb', 'q/alien.glb', 'q/spiky_blob.glb', 'q/enemy_small.glb', 'q/spider.glb', 'q/mimic.glb',
+  'q/demon_a.glb', 'q/orc.glb', 'q/witch.glb', 'q/dragon_evolved.glb', 'q/rock.glb', 'q/twisted_tree.glb',
+  // personagens (KayKit)
+  'kk/Skeleton_Minion.glb', 'kk/Skeleton_Rogue.glb', 'kk/Skeleton_Warrior.glb', 'kk/Skeleton_Mage.glb',
+  'kk/Mage.glb', 'kk/Knight.glb', 'kk/Rogue.glb', 'kk/Rogue_Hooded.glb', 'kk/Barbarian.glb',
+  // masmorra (KayKit)
+  'dg/chest.glb', 'dg/chest_gold.glb', 'dg/torch_lit.glb', 'dg/candle_triple.glb', 'dg/pillar_decorated.glb',
+  'dg/barrel_large.glb', 'dg/rubble_large.glb', 'dg/banner_patternA_red.glb', 'dg/sword_shield_broken.glb',
+  // cemitério (KayKit Halloween)
+  ...['arch', 'bone_A', 'bone_B', 'candle_triple', 'coffin', 'coffin_decorated', 'crypt', 'fence', 'fence_broken', 'fence_pillar',
+    'grave_A', 'grave_A_destroyed', 'grave_B', 'gravemarker_A', 'gravemarker_B', 'gravestone', 'lantern_standing', 'pillar',
+    'plaque_candles', 'post_lantern', 'post_skull', 'pumpkin_orange_jackolantern', 'pumpkin_yellow_jackolantern', 'pumpkin_orange',
+    'ribcage', 'shrine', 'shrine_candles', 'skull', 'skull_candle', 'tree_dead_large', 'tree_dead_large_decorated',
+    'tree_dead_medium', 'tree_dead_small', 'bench_decorated', 'floor_dirt_grave'].map((n) => `hw/${n}.gltf`),
+] as const;
+
+export const TEXTURE_FILES = {
+  ground: 'textures/forrest_ground_01_diff.jpg',
+  rock: 'textures/rock_face_diff.jpg',
+  mud: 'textures/brown_mud_leaves_01_diff.jpg',
+  ash: 'textures/burned_ground_01_diff.jpg',
+} as const;
+
+export class Assets {
+  readonly gltf = new Map<string, GLTF>();
+  readonly tex: Record<keyof typeof TEXTURE_FILES, THREE.Texture> = {} as never;
+  private readonly bakeCache = new Map<string, BakedModel>();
+
+  get(path: string): GLTF {
+    const g = this.gltf.get(path);
+    if (!g) throw new Error(`asset não carregado: ${path}`);
+    return g;
+  }
+
+  /** Modelo assado (com cache pela combinação de opções). */
+  bake(path: string, opts: BakeOptions = {}): BakedModel {
+    const key = path + JSON.stringify(opts, (_k, v) => (v instanceof RegExp ? v.source : v));
+    let m = this.bakeCache.get(key);
+    if (!m) {
+      m = bakeModel(this.get(path), opts);
+      this.bakeCache.set(key, m);
+    }
+    return m;
+  }
+}
+
+/** Carrega tudo com progresso 0..1. */
+export async function loadAssets(onProgress: (p: number) => void): Promise<Assets> {
+  const a = new Assets();
+  const loader = new GLTFLoader();
+  const texLoader = new THREE.TextureLoader();
+  const total = MODEL_FILES.length + Object.keys(TEXTURE_FILES).length;
+  let done = 0;
+  const tick = () => onProgress(++done / total);
+  await Promise.all([
+    ...MODEL_FILES.map(async (f) => {
+      a.gltf.set(f, await loader.loadAsync(BASE + 'models/' + f));
+      tick();
+    }),
+    ...(Object.entries(TEXTURE_FILES) as [keyof typeof TEXTURE_FILES, string][]).map(async ([k, f]) => {
+      const t = await texLoader.loadAsync(BASE + f);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 4;
+      a.tex[k] = t;
+      tick();
+    }),
+  ]);
+  return a;
+}
+
+// ---------------- Assamento ----------------
+
+export interface BakeOptions {
+  /** Animação amostrada (regex no nome sem prefixo). Sem isso: pose de repouso. */
+  clip?: RegExp;
+  frames?: number;
+  /** Altura final (unidades do jogo). Alternativa: `scale`. */
+  height?: number;
+  scale?: number;
+  /** Centraliza no eixo Y (voadores) em vez de apoiar os pés no chão. */
+  center?: boolean;
+  /** Multiplica a cor (vertex color) de tudo. */
+  tint?: number;
+  /** Oculta nós cujo nome casa com a regex. */
+  hide?: RegExp;
+  /** Rotação extra em Y (rad) para corrigir a frente do modelo. */
+  yaw?: number;
+}
+
+export interface BakedGroup {
+  map: THREE.Texture | null;
+  /** Partes emissivas (olhos dos esqueletos): desenhadas sem iluminação. */
+  glow: boolean;
+  frames: THREE.BufferGeometry[];
+}
+
+export interface BakedModel {
+  groups: BakedGroup[];
+  height: number;
+  /** Raio horizontal (para encaixar obstáculos). */
+  radius: number;
+  /** Duração do ciclo da animação (s). */
+  cycle: number;
+}
+
+const tmpV = new THREE.Vector3();
+const tmpC = new THREE.Color();
+
+function visibleInTree(o: THREE.Object3D): boolean {
+  for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false;
+  return true;
+}
+
+function bakeModel(g: GLTF, o: BakeOptions): BakedModel {
+  const root = SkeletonUtils.clone(g.scene);
+  if (o.hide) root.traverse((n) => { if (o.hide!.test(n.name)) n.visible = false; });
+  let mixer: THREE.AnimationMixer | null = null;
+  let clip: THREE.AnimationClip | null = null;
+  if (o.clip) {
+    clip = g.animations.find((c) => o.clip!.test(c.name.split('|').pop()!)) ?? null;
+    if (clip) {
+      mixer = new THREE.AnimationMixer(root);
+      mixer.clipAction(clip).play();
+    }
+  }
+  const frames = clip ? Math.max(1, o.frames ?? 8) : 1;
+  const tint = new THREE.Color(o.tint ?? 0xffffff);
+
+  // Coleta as malhas visíveis e agrupa por textura/brilho.
+  interface Piece { mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; key: string }
+  const pieces: Piece[] = [];
+  root.updateMatrixWorld(true);
+  root.traverse((n) => {
+    const mesh = n as THREE.Mesh;
+    if (!mesh.isMesh || !visibleInTree(mesh)) return;
+    const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+    const glow = /glow/i.test(mat.name) || (mat.emissive && mat.emissive.getHex() !== 0 && !mat.map);
+    pieces.push({ mesh, mat, key: `${mat.map?.uuid ?? 'none'}|${glow ? 1 : 0}` });
+  });
+  const keys = [...new Set(pieces.map((p) => p.key))];
+
+  const rawFrames: { key: string; pos: Float32Array; col: Float32Array; uv: Float32Array | null; idx: number[] }[][] = [];
+  for (let f = 0; f < frames; f++) {
+    if (mixer && clip) {
+      mixer.setTime((clip.duration * f) / frames);
+      root.updateMatrixWorld(true);
+    }
+    const out = keys.map((key) => {
+      const ps = pieces.filter((p) => p.key === key);
+      let nv = 0;
+      for (const p of ps) nv += p.mesh.geometry.attributes.position.count;
+      const pos = new Float32Array(nv * 3);
+      const col = new Float32Array(nv * 3);
+      const hasMap = ps[0].mat.map != null;
+      const uv = hasMap ? new Float32Array(nv * 2) : null;
+      const idx: number[] = [];
+      let off = 0;
+      for (const p of ps) {
+        const geo = p.mesh.geometry;
+        const pa = geo.attributes.position;
+        const ua = geo.attributes.uv;
+        const ca = p.mat.vertexColors ? geo.attributes.color : undefined;
+        const skinned = (p.mesh as THREE.SkinnedMesh).isSkinnedMesh ? (p.mesh as THREE.SkinnedMesh) : null;
+        tmpC.copy(p.mat.color).multiply(tint);
+        for (let i = 0; i < pa.count; i++) {
+          tmpV.fromBufferAttribute(pa, i);
+          if (skinned) skinned.applyBoneTransform(i, tmpV);
+          tmpV.applyMatrix4(p.mesh.matrixWorld);
+          const o3 = (off + i) * 3;
+          pos[o3] = tmpV.x;
+          pos[o3 + 1] = tmpV.y;
+          pos[o3 + 2] = tmpV.z;
+          let r = tmpC.r, gg = tmpC.g, b = tmpC.b;
+          if (ca) {
+            r *= ca.getX(i);
+            gg *= ca.getY(i);
+            b *= ca.getZ(i);
+          }
+          col[o3] = r;
+          col[o3 + 1] = gg;
+          col[o3 + 2] = b;
+          if (uv) {
+            uv[(off + i) * 2] = ua ? ua.getX(i) : 0;
+            uv[(off + i) * 2 + 1] = ua ? ua.getY(i) : 0;
+          }
+        }
+        if (geo.index) for (let i = 0; i < geo.index.count; i++) idx.push(geo.index.getX(i) + off);
+        else for (let i = 0; i < pa.count; i++) idx.push(i + off);
+        off += pa.count;
+      }
+      return { key, pos, col, uv, idx };
+    });
+    rawFrames.push(out);
+  }
+
+  // Normaliza pela caixa do quadro 0: centro em XZ, pés em y=0 (ou centro), altura/escala pedida.
+  const box = new THREE.Box3();
+  for (const part of rawFrames[0]) for (let i = 0; i < part.pos.length; i += 3) box.expandByPoint(tmpV.set(part.pos[i], part.pos[i + 1], part.pos[i + 2]));
+  const size = box.getSize(new THREE.Vector3());
+  const cx = (box.min.x + box.max.x) / 2;
+  const cz = (box.min.z + box.max.z) / 2;
+  const s = o.height ? o.height / Math.max(1e-4, size.y) : o.scale ?? 1;
+  const y0 = o.center ? (box.min.y + box.max.y) / 2 : box.min.y;
+  const yaw = o.yaw ?? 0;
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+
+  const groups: BakedGroup[] = keys.map((key, gi) => {
+    const p0 = pieces.find((p) => p.key === key)!;
+    return {
+      map: p0.mat.map ?? null,
+      glow: key.endsWith('|1'),
+      frames: rawFrames.map((fr) => {
+        const part = fr[gi];
+        for (let i = 0; i < part.pos.length; i += 3) {
+          const x = (part.pos[i] - cx) * s;
+          const z = (part.pos[i + 2] - cz) * s;
+          part.pos[i] = x * cy + z * sy;
+          part.pos[i + 1] = (part.pos[i + 1] - y0) * s;
+          part.pos[i + 2] = -x * sy + z * cy;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(part.pos, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(part.col, 3));
+        if (part.uv) geo.setAttribute('uv', new THREE.BufferAttribute(part.uv, 2));
+        geo.setIndex(part.idx);
+        geo.computeVertexNormals();
+        geo.computeBoundingSphere();
+        return geo;
+      }),
+    };
+  });
+
+  return {
+    groups,
+    height: size.y * s,
+    radius: (Math.max(size.x, size.z) / 2) * s,
+    cycle: clip ? clip.duration : 1,
+  };
+}
+
+/** Material padrão para um grupo assado. */
+export function bakedMaterial(g: BakedGroup): THREE.Material {
+  if (g.glow) return new THREE.MeshBasicMaterial({ vertexColors: true });
+  return new THREE.MeshLambertMaterial({ vertexColors: true, map: g.map ?? null });
+}
+
+// ---------------- Heróis animados ----------------
+
+export interface HeroRig {
+  root: THREE.Group;
+  mixer: THREE.AnimationMixer;
+  play(name: HeroAnim, fade?: number): void;
+  current: HeroAnim;
+}
+
+export type HeroAnim = 'Idle' | 'Walking_A' | 'Running_A' | 'Jump_Idle' | 'Dodge_Forward' | 'Hit_A' | 'Death_A' | 'Spellcast_Shoot' | 'Cheer';
+
+export interface HeroLook {
+  model: string;
+  /** Nós visíveis entre as peças opcionais (armas/escudos/livros). */
+  show: string[];
+  /** Peças opcionais do modelo (o que não estiver em `show` some). */
+  optional: string[];
+  tint?: number;
+  height: number;
+}
+
+export const HERO_LOOKS: Record<string, HeroLook> = {
+  kael: { model: 'kk/Mage.glb', show: ['2H_Staff'], optional: ['Spellbook', 'Spellbook_open', '1H_Wand', '2H_Staff'], height: 2.3 },
+  mira: { model: 'kk/Mage.glb', show: ['1H_Wand', 'Spellbook_open'], optional: ['Spellbook', 'Spellbook_open', '1H_Wand', '2H_Staff'], tint: 0xffa090, height: 2.3 },
+  brann: { model: 'kk/Barbarian.glb', show: ['1H_Axe', 'Barbarian_Round_Shield'], optional: ['1H_Axe_Offhand', 'Barbarian_Round_Shield', '1H_Axe', '2H_Axe', 'Mug'], height: 2.4 },
+  lys: { model: 'kk/Rogue.glb', show: ['Knife', 'Knife_Offhand'], optional: ['Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Knife', 'Throwable'], height: 2.2 },
+  ezra: { model: 'kk/Knight.glb', show: ['2H_Sword'], optional: ['1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', '1H_Sword', '2H_Sword'], tint: 0xfff0d0, height: 2.35 },
+  morgana: { model: 'kk/Rogue_Hooded.glb', show: ['Knife'], optional: ['Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Knife', 'Throwable'], tint: 0xb89adf, height: 2.25 },
+};
+
+/** Herói animado (um só na cena: usa esqueleto de verdade). */
+export function makeHero(a: Assets, charId: string): HeroRig {
+  const look = HERO_LOOKS[charId] ?? HERO_LOOKS.kael;
+  const g = a.get(look.model);
+  const model = SkeletonUtils.clone(g.scene) as THREE.Object3D;
+  model.traverse((n) => {
+    if (look.optional.includes(n.name)) n.visible = look.show.includes(n.name);
+    const mesh = n as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.castShadow = true;
+      if (look.tint) {
+        const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+        m.color.multiply(new THREE.Color(look.tint));
+        mesh.material = m;
+      }
+    }
+  });
+  const box = new THREE.Box3().setFromObject(model);
+  const s = look.height / Math.max(1e-4, box.max.y - box.min.y);
+  model.scale.setScalar(s);
+  model.position.y = -box.min.y * s;
+  const root = new THREE.Group();
+  root.add(model);
+  const mixer = new THREE.AnimationMixer(model);
+  const actions = new Map<string, THREE.AnimationAction>();
+  for (const c of g.animations) actions.set(c.name.split('|').pop()!, mixer.clipAction(c));
+  const rig: HeroRig = {
+    root,
+    mixer,
+    current: 'Idle',
+    play(name, fade = 0.18) {
+      if (name === rig.current && actions.get(name)?.isRunning()) return;
+      const next = actions.get(name);
+      if (!next) return;
+      const prev = actions.get(rig.current);
+      next.reset();
+      if (name === 'Death_A' || name === 'Cheer') {
+        next.setLoop(THREE.LoopOnce, 1);
+        next.clampWhenFinished = true;
+      }
+      next.play();
+      if (prev && prev !== next) prev.crossFadeTo(next, fade, false);
+      rig.current = name;
+    },
+  };
+  actions.get('Idle')?.play();
+  return rig;
+}

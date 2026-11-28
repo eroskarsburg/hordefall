@@ -183,6 +183,24 @@ kbd { background: #1d1218; border: 1px solid #4a2a34; border-bottom-width: 3px; 
   background: #0d070b; border: 1px solid var(--line); color: var(--text); font: 800 15px var(--title); transition: transform 0.1s, border-color 0.15s;
 }
 .hero-tab svg { display: block; width: 100%; height: auto; }
+.hero-tab img.hero-img, .hero-art img.hero-img {
+  display: block; width: 100%; height: auto;
+  background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--hc) 45%, transparent), #120a12 62%, #040205);
+}
+.hero-tab img.hero-img.locked, .hero-art img.hero-img.locked { filter: grayscale(1) brightness(0.35); }
+.portrait3d {
+  position: relative; width: 96px; height: 106px; flex: none; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.8); overflow: hidden;
+  background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--cc) 40%, transparent), #140a12 60%, #050307);
+}
+.portrait3d img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.8)); }
+.portrait3d img.hidden-beast { filter: brightness(0) drop-shadow(0 0 4px color-mix(in srgb, var(--cc) 70%, transparent)); }
+.portrait3d span { position: absolute; inset: 0; display: grid; place-items: center; font: 900 30px var(--title); color: #6a5a6e; }
+
+/* Carregamento */
+#loading { position: fixed; left: 50%; bottom: 7%; transform: translateX(-50%); width: min(420px, 80vw); text-align: center; pointer-events: none; z-index: 5; }
+#loading .lbl { font: 700 14px var(--title); letter-spacing: 3px; color: var(--muted); margin-bottom: 6px; }
+#loading .trk { height: 4px; background: rgba(255, 255, 255, 0.08); border-radius: 2px; overflow: hidden; }
+#loading .fill { height: 100%; width: 0; background: linear-gradient(90deg, #5c000e, #e0102f); box-shadow: 0 0 10px #b3001b; transition: width 0.2s; }
 .hero-tab span { display: block; margin-top: 4px; }
 .hero-tab:hover { transform: translateY(-2px); border-color: var(--hc); }
 .hero-tab.sel { border-color: var(--hc); box-shadow: 0 0 16px -2px var(--hc); }
@@ -258,6 +276,8 @@ kbd { background: #1d1218; border: 1px solid #4a2a34; border-bottom-width: 3px; 
 .stats-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-weight: 700; }
 .stats-table td { padding: 5px 8px; border-bottom: 1px solid var(--line); }
 .stats-table td:last-child { text-align: right; color: var(--accent); }
+.stats-table.credits td { font-size: 15px; font-weight: 600; }
+.stats-table.credits td:first-child { color: var(--text); font-weight: 800; }
 .res-w { display: inline-flex; align-items: center; gap: 6px; }
 .bar { height: 6px; background: rgba(255, 255, 255, 0.08); border-radius: 1px; overflow: hidden; margin-top: 3px; }
 .bar > div { height: 100%; background: linear-gradient(90deg, #5c000e, #e0102f); }

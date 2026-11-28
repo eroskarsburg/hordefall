@@ -73,6 +73,8 @@ function optionIcon(o: UpgradeOption, size: number, frame?: string): string {
 const pips = (n: number, max = 5) => Array.from({ length: max }, (_, k) => `<i class="${k < n ? 'on' : ''}"></i>`).join('');
 
 export class UI {
+  /** Retratos 3D (preenchido quando os modelos terminam de carregar). */
+  portraits: { enemy(d: import('../content/types').EnemyDef): string; hero(id: string, color: number, bust?: boolean): string } | null = null;
   private readonly screens = $('screens');
   private readonly hudEl = $('hud');
   private readonly toasts = $('toasts');
@@ -131,6 +133,16 @@ export class UI {
 
   navCb: ((v: string) => void) | null = null;
 
+  private heroImg(c: (typeof CHARACTERS)[number], locked: boolean, bust: boolean): string {
+    if (!this.portraits) return heroPortrait(c, locked);
+    return `<img class="hero-img ${locked ? 'locked' : ''}" src="${this.portraits.hero(c.id, c.color, bust)}" alt="">`;
+  }
+
+  private enemyImg(e: (typeof ENEMIES)[number], hidden: boolean): string {
+    if (!this.portraits) return enemyPortrait(e, hidden);
+    return `<div class="portrait3d"><img class="${hidden ? 'hidden-beast' : ''}" src="${this.portraits.enemy(e)}" alt="">${hidden ? '<span>?</span>' : ''}</div>`;
+  }
+
   private show(name: string, html: string, light = false): void {
     this.screen = name;
     this.screens.innerHTML = html;
@@ -166,6 +178,7 @@ export class UI {
           <button class="btn" data-a="nav" data-v="shop">Santuário (melhorias)</button>
           <button class="btn" data-a="nav" data-v="ach">Conquistas</button>
           <button class="btn" data-a="nav" data-v="options">Opções</button>
+          <button class="btn small" data-a="nav" data-v="credits">Créditos</button>
         </div>
         <p class="hint">
           <kbd>WASD</kbd> mover · <kbd>Mouse</kbd> câmera · <kbd>Espaço</kbd> pular · <kbd>Shift</kbd> dash · <kbd>F</kbd> habilidade<br>
@@ -180,7 +193,7 @@ export class UI {
     const tabs = CHARACTERS.map((c) => {
       const unlocked = save.unlocked.includes(c.id);
       return `<button class="hero-tab ${c.id === this.selChar ? 'sel' : ''} ${unlocked ? '' : 'locked'}" data-a="selchar" data-v="${c.id}" style="--hc:${toHex(c.color)}">
-        ${heroPortrait(c, !unlocked)}<span>${esc(c.name)}</span>${unlocked ? '' : '<b class="lock">🔒</b>'}</button>`;
+        ${this.heroImg(c, !unlocked, true)}<span>${esc(c.name)}</span>${unlocked ? '' : '<b class="lock">🔒</b>'}</button>`;
     }).join('');
 
     const c = CHARACTERS.find((x) => x.id === this.selChar)!;
@@ -202,7 +215,7 @@ export class UI {
       <div class="essence">✦ ${save.essence}</div>
       <div class="hero-tabs">${tabs}</div>
       <div class="hero-sheet ${unlocked ? '' : 'locked'}" style="--hc:${col}">
-        <div class="hero-art">${heroPortrait(c, !unlocked)}</div>
+        <div class="hero-art">${this.heroImg(c, !unlocked, false)}</div>
         <div class="hero-info">
           <div class="hero-name">${esc(c.name)} <small>${esc(c.title)}</small></div>
           <p class="lore">“${esc(c.lore)}”</p>
@@ -231,7 +244,7 @@ export class UI {
       const s = seen(e.id);
       const cat = CATEGORY_INFO[e.category];
       return `<div class="beast ${s ? '' : 'unknown'}" style="--cc:${cat.color}">
-        ${enemyPortrait(e, !s)}
+        ${this.enemyImg(e, !s)}
         <div class="beast-body">
           <div class="beast-cat">${cat.name}</div>
           <div class="beast-name">${s ? esc(e.name) : '???'}</div>
@@ -244,6 +257,20 @@ export class UI {
       <div class="ctabs">${tabs}</div>
       ${this.bestiaryCat !== 'all' ? `<p class="hint cat-desc">${CATEGORY_INFO[this.bestiaryCat].desc}</p>` : ''}
       <div class="beasts">${cards}</div>
+      <div class="tabs-back"><button class="btn small" data-a="nav" data-v="menu">Voltar</button></div></div>`);
+  }
+
+  credits(): void {
+    const row = (what: string, who: string, lic: string) => `<tr><td>${what}</td><td>${who}</td><td>${lic}</td></tr>`;
+    this.show('credits', `<div class="panel narrow"><h2>Créditos</h2>
+      <p class="hint" style="margin-top:0">Jogo por Eros Karsburg. Assets de artistas que liberam seu trabalho para todos:</p>
+      <table class="stats-table credits">
+        ${row('Heróis, esqueletos, masmorra e cemitério', 'Kay Lousberg (KayKit)', 'CC0')}
+        ${row('Monstros e criaturas', 'Quaternius', 'CC0 · Bruxa: CC BY 3.0')}
+        ${row('Texturas de terreno', 'Poly Haven', 'CC0')}
+        ${row('Ícones', 'Lorc, Delapouite, sbed e Heavenly Dog (game-icons.net)', 'CC BY 3.0')}
+        ${row('Fontes', 'Nosifer, Cinzel, Crimson Pro (Google Fonts)', 'OFL')}
+      </table>
       <div class="tabs-back"><button class="btn small" data-a="nav" data-v="menu">Voltar</button></div></div>`);
   }
 

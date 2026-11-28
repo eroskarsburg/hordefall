@@ -11,6 +11,8 @@ import { EMPTY_INPUT, type InputFrame } from './game/player';
 import { TICK, World } from './game/world';
 import { Overlay } from './render/overlay';
 import { GameRenderer } from './render/renderer';
+import { loadAssets } from './render/assets';
+import { PortraitStudio } from './render/portraitStudio';
 import { loadSave, writeSave, type Options } from './save/save';
 import { UI, type ResultData } from './ui/ui';
 
@@ -111,6 +113,7 @@ ui.navCb = (v) => {
   else if (v === 'chars') ui.chars(save);
   else if (v === 'shop') ui.shop(save);
   else if (v === 'bestiary') ui.bestiary(save);
+  else if (v === 'credits') ui.credits();
   else if (v === 'ach') ui.achievements(save);
   else if (v === 'options') ui.options(save.options);
   else if (v === 'pause-options') ui.options(save.options, 'pause');
@@ -143,7 +146,37 @@ function metaMods(): Modifier[] {
   return mods;
 }
 
+// ---------------- Carregamento dos modelos ----------------
+
+let assetsReady = false;
+let pendingPlay: string | null = null;
+loadAssets((p) => {
+  const pct = `${Math.round(p * 100)}%`;
+  (document.getElementById('loadFill') as HTMLElement).style.width = pct;
+  (document.getElementById('loadPct') as HTMLElement).textContent = pct;
+})
+  .then((a) => {
+    renderer.setAssets(a);
+    const studio = new PortraitStudio(a);
+    ui.portraits = { enemy: (d) => studio.enemy(d), hero: (id, c, bust) => studio.hero(id, c, bust) };
+    assetsReady = true;
+    document.getElementById('loading')?.remove();
+    if (pendingPlay) startRun(pendingPlay);
+    else if (ui.screen) ui.navCb?.(ui.screen === 'menu' ? 'menu' : ui.screen);
+  })
+  .catch((err) => {
+    console.error(err);
+    const l = document.querySelector('#loading .lbl');
+    if (l) l.textContent = 'Falha ao carregar os modelos. Recarregue a página.';
+  });
+
 function startRun(charId: string): void {
+  if (!assetsReady) {
+    pendingPlay = charId;
+    ui.toast('Ainda carregando os modelos…', 'info');
+    return;
+  }
+  pendingPlay = null;
   sfx.unlock();
   const character = CHARACTER_BY_ID[charId] ?? CHARACTERS[0];
   const seed = params.has('seed') ? Number(params.get('seed')) : (Math.random() * 2 ** 32) >>> 0;

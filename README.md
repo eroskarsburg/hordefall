@@ -6,7 +6,7 @@ Roguelite **survivors-like de terror em 3D** que roda no navegador. A lua foi en
 
 Plano de melhorias e estado do balanceamento: [docs/PLANO-DE-MELHORIAS.md](docs/PLANO-DE-MELHORIAS.md).
 
-Feito com TypeScript, Vite e Three.js. Não usa assets externos: modelos low-poly procedurais e sons sintetizados com Web Audio.
+Feito com TypeScript, Vite e Three.js. Modelos 3D, texturas e ícones de artistas que liberam o trabalho em licenças livres (veja os créditos abaixo); sons sintetizados com Web Audio.
 
 **▶ Jogue agora: https://eroskarsburg.github.io/hordefall/**
 
@@ -111,6 +111,15 @@ No modo dev, `window.__hf` expõe `{ world, renderer, save }` para inspeção no
 ## Performance medida
 
 Com `?stress=600`, seis armas no nível 5, ~600 inimigos, 1.500 coletáveis e 500 partículas, o jogo rodou a **144 FPS** (limite do monitor). A simulação inteira gastou **~0,3 ms por tick** e foram ~60 draw calls.
+
+## Créditos dos assets
+
+- **Kay Lousberg (KayKit)**: heróis, esqueletos, masmorra e cemitério (CC0).
+- **Quaternius**: monstros e criaturas (CC0; a bruxa é CC BY 3.0).
+- **Poly Haven**: texturas de terreno (CC0).
+- **game-icons.net**: ícones de Lorc, Delapouite, sbed e Heavenly Dog (CC BY 3.0).
+
+Detalhes em [public/assets/CREDITS.md](public/assets/CREDITS.md). Os modelos são otimizados com `node tools/optimize-assets.mjs` e os ícones gerados com `node tools/build-icons.mjs`.
 
 ## Contribuindo
 

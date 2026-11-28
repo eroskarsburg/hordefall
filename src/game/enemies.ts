@@ -199,6 +199,14 @@ export function updateEnemies(w: World, dt: number): void {
 
     let nx = e.x[i] + vx * dt;
     let nz = e.z[i] + vz * dt;
+    // Inimigos escalam penhascos, mas devagar: subir num platô dá fôlego, não imunidade.
+    if (def.behavior !== 'flyer') {
+      const sl = Math.hypot(nx - e.x[i], nz - e.z[i]);
+      if (sl > 1e-5 && (t.height(nx, nz) - t.height(e.x[i], e.z[i])) / sl > 1.0) {
+        nx = e.x[i] + (nx - e.x[i]) * 0.35;
+        nz = e.z[i] + (nz - e.z[i]) * 0.35;
+      }
+    }
     if (def.behavior !== 'flyer' && t.pushOut(nx, nz, r, tmp)) {
       nx = tmp.x;
       nz = tmp.z;

@@ -3,6 +3,8 @@
  * Cada ícone = medalhão escuro com gradiente na cor do item + símbolo em osso com brilho.
  */
 
+import { ICON_PATHS } from './iconPaths';
+
 const BONE = '#f3e9d2';
 const INK = '#120a10';
 
@@ -250,9 +252,14 @@ export function iconSvg(id: string, color: number | string, opts: { size?: numbe
   const size = opts.size ?? 48;
   const k = ++uid;
   const frame = opts.frame ?? shadeHex(c, 0.9);
-  const glyph = (GLYPHS[id] ?? FALLBACK)(c);
+  // Desenho de game-icons.net quando existe; senão, o glifo vetorial próprio.
+  const art = ICON_PATHS[id];
+  const glyph = art
+    ? `<path transform="scale(0.125)" d="${art}" fill="url(#b${k})" stroke="rgba(0,0,0,0.55)" stroke-width="6" paint-order="stroke"/>`
+    : (GLYPHS[id] ?? FALLBACK)(c);
+  const boneGrad = `<linearGradient id="b${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffaf0"/><stop offset="0.55" stop-color="${BONE}"/><stop offset="1" stop-color="${shadeHex(c, 1.1)}"/></linearGradient>`;
   if (opts.bare) {
-    return `<svg class="ic" viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">${glyph}</svg>`;
+    return `<svg class="ic" viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true"><defs>${boneGrad}</defs>${glyph}</svg>`;
   }
   const shape = opts.round
     ? (fill: string, extra = '') => `<circle cx="32" cy="32" r="30" ${fill} ${extra}/>`
@@ -262,6 +269,7 @@ export function iconSvg(id: string, color: number | string, opts: { size?: numbe
       <radialGradient id="g${k}" cx="50%" cy="38%" r="70%">
         <stop offset="0" stop-color="${shadeHex(c, 0.55)}"/><stop offset="0.6" stop-color="${shadeHex(c, 0.2)}"/><stop offset="1" stop-color="#07040a"/>
       </radialGradient>
+      ${boneGrad}
       <filter id="f${k}" x="-30%" y="-30%" width="160%" height="160%">
         <feGaussianBlur in="SourceAlpha" stdDeviation="1.6" result="b"/>
         <feFlood flood-color="${c}" flood-opacity="0.9"/><feComposite in2="b" operator="in" result="glow"/>
@@ -271,6 +279,6 @@ export function iconSvg(id: string, color: number | string, opts: { size?: numbe
     ${shape(`fill="url(#g${k})"`)}
     ${shape('fill="none"', `stroke="${frame}" stroke-width="3"`)}
     ${shape('fill="none"', 'stroke="rgba(0,0,0,0.6)" stroke-width="1" transform="translate(32 32) scale(0.86) translate(-32 -32)"')}
-    <g transform="translate(32 32) scale(0.78) translate(-32 -32)" filter="url(#f${k})">${glyph}</g>
+    <g transform="translate(32 32) scale(${art ? 0.72 : 0.78}) translate(-32 -32)" filter="url(#f${k})">${glyph}</g>
   </svg>`;
 }

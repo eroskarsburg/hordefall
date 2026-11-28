@@ -55,6 +55,8 @@ export class InstanceBatch {
 
   end(): void {
     this.mesh.count = this.count;
+    // lotes vazios não entram na fila de desenho (há um lote por quadro de animação)
+    this.mesh.visible = this.count > 0;
     if (this.count > 0) {
       this.mesh.instanceMatrix.clearUpdateRanges();
       this.mesh.instanceMatrix.addUpdateRange(0, this.count * 16);
