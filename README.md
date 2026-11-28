@@ -1,8 +1,14 @@
 # Hordefall
 
+![CI](https://github.com/eroskarsburg/hordefall/actions/workflows/ci.yml/badge.svg) ![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)
+
 Roguelite **survivors-like em 3D** que roda no navegador. Você controla um herói numa arena aberta e sobrevive a ondas cada vez maiores. As armas atacam sozinhas; você cuida do movimento, da coleta de XP e das escolhas de upgrade. A run dura cerca de 15 minutos e termina com o **Colosso do Eclipse**. Depois dele vem o modo infinito.
 
 Feito com TypeScript, Vite e Three.js. Não usa assets externos: modelos low-poly procedurais e sons sintetizados com Web Audio.
+
+## Pré-requisitos
+
+Node.js LTS (20 ou mais recente) e um navegador com WebGL2.
 
 ## Como rodar
 
@@ -96,6 +102,10 @@ No modo dev, `window.__hf` expõe `{ world, renderer, save }` para inspeção no
 
 Com `?stress=600`, seis armas no nível 5, ~600 inimigos, 1.500 coletáveis e 500 partículas, o jogo rodou a **144 FPS** (limite do monitor). A simulação inteira gastou **~0,3 ms por tick** e foram ~60 draw calls.
 
+## Contribuindo
+
+Veja o [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Licença
 
-MIT
+[MIT](LICENSE)
