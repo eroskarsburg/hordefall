@@ -1,7 +1,7 @@
 import { VFX } from '../content/vfx';
-import { blastAround, hitEnemy, hitReady, spawnArea } from './combat';
+import { blastAround, hitEnemy, hitReady, spawnArea, spawnProj } from './combat';
 import { abilityCdMult } from './items';
-import { AR_BLAST, AR_POOL, PU_XP } from './stores';
+import { AR_BLAST, AR_POOL, PK_STRAIGHT, PU_XP } from './stores';
 import { PLAY_HALF } from './terrain';
 import type { World } from './world';
 
@@ -93,6 +93,20 @@ export function useAbility(w: World): boolean {
       }
       p.hp = Math.min(max, p.hp + Math.min(healed, max * 0.25));
       w.fx.spell('soul_harvest', p.x, p.y, p.z, R, 0x9575cd);
+      break;
+    }
+    case 'thorn_waltz': {
+      // duas coroas de 16 espinhos, a segunda defasada meio passo
+      for (let ring = 0; ring < 2; ring++) {
+        for (let k = 0; k < 16; k++) {
+          const a = ((k + ring * 0.5) / 16) * Math.PI * 2 + p.facing;
+          const pi = spawnProj(w, 0, PK_STRAIGHT, p.x, p.y + 1.1, p.z, Math.sin(a), Math.cos(a), 20 - ring * 6, 22 * D, 1.1, 0.5, 3, ABILITY_SLOT, 0xff4fa3, 0, 0.1, 3);
+          if (pi >= 0) w.proj.art[pi] = VFX.THORN;
+        }
+      }
+      p.iframes = Math.max(p.iframes, 0.6);
+      w.fx.spell('thorn_waltz', p.x, p.y, p.z, 8, 0xff4fa3);
+      w.fx.shake(0.4);
       break;
     }
   }

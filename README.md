@@ -46,7 +46,7 @@ Cada push em `main` publica o jogo no GitHub Pages pelo workflow `.github/workfl
 
 ## Conteúdo
 
-- **6 heróis**: Kael, Mira, Brann, Lys, Ezra e Morgana. Cada um tem arma inicial, passiva, **objeto especial** (efeito único) e **habilidade ativa** (tecla F).
+- **7 heróis**: Kael, Mira, Brann, Lys, Ezra, Morgana e **Duda** (Princesa do Luto, de preto e rosa, liberada desde o início: Boneca Amaldiçoada que atira espinhos e Valsa de Espinhos). Cada um tem arma inicial, passiva, **objeto especial** (efeito único) e **habilidade ativa** (tecla F).
 - **10 armas** com 5 níveis cada e **5 evoluções**. A evolução acontece ao abrir um baú com a arma no nível máximo e o tomo exigido: Seta Arcana + Multiplicação, Lâminas + Amplitude, Halo + Renovação, Faísca + Precisão, Feixe + Persistência.
 - **18 tomos passivos**, todos no mesmo sistema de modificadores. Ícones vetoriais próprios para tudo.
 - **Raridades** (Comum, Raro, Épico, Lendário) multiplicam o ganho do upgrade. A sorte desloca as chances.

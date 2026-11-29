@@ -30,6 +30,9 @@ export interface SaveData {
 export interface RunLogEntry { at: number; char: string; seconds: number; level: number; stage: number; acts: number; kills: number; cause: string; nightmare: number; dmg: Record<string, number> }
 
 export const SAVE_VERSION = 1;
+
+/** Heróis liberados desde o início (sem custo nem conquista). */
+export const FREE_HEROES = ['kael', 'duda'];
 const KEY = 'hordefall.save';
 
 export function defaultOptions(): Options {
@@ -44,7 +47,7 @@ export function defaultSave(): SaveData {
     version: SAVE_VERSION,
     essence: 0,
     shop: {},
-    unlocked: ['kael'],
+    unlocked: [...FREE_HEROES],
     achievements: [],
     options: defaultOptions(),
     best: { seconds: 0, kills: 0, level: 0 },
@@ -65,7 +68,7 @@ export function migrate(raw: unknown): SaveData {
     version: SAVE_VERSION,
     essence: typeof r.essence === 'number' ? r.essence : 0,
     shop: { ...(r.shop ?? {}) },
-    unlocked: Array.from(new Set(['kael', ...(r.unlocked ?? [])])),
+    unlocked: Array.from(new Set([...FREE_HEROES, ...(r.unlocked ?? [])])),
     achievements: [...(r.achievements ?? [])],
     options: { ...d.options, ...(r.options ?? {}) },
     best: { ...d.best, ...(r.best ?? {}) },

@@ -116,6 +116,8 @@ export class World {
   momentumBonus = 0;
   trailT = 0;
   lanternT = 2;
+  /** Recarga da Boneca Amaldiçoada (relíquia da Duda). */
+  dollT = 2;
   clockT = 10;
   heartKills = 0;
   heartBonus = 0;

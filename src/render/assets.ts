@@ -283,6 +283,8 @@ export interface HeroLook {
   /** Peças opcionais do modelo (o que não estiver em `show` some). */
   optional: string[];
   tint?: number;
+  /** Repinta a textura: 'goth' = roupa preta e rosa (pele e metal preservados). */
+  recolor?: 'goth';
   height: number;
 }
 
@@ -292,8 +294,60 @@ export const HERO_LOOKS: Record<string, HeroLook> = {
   brann: { model: 'kk/Barbarian.glb', show: ['1H_Axe', 'Barbarian_Round_Shield'], optional: ['1H_Axe_Offhand', 'Barbarian_Round_Shield', '1H_Axe', '2H_Axe', 'Mug'], height: 2.4 },
   lys: { model: 'kk/Rogue.glb', show: ['Knife', 'Knife_Offhand'], optional: ['Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Knife', 'Throwable'], height: 2.2 },
   ezra: { model: 'kk/Knight.glb', show: ['2H_Sword'], optional: ['1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', '1H_Sword', '2H_Sword'], tint: 0xfff0d0, height: 2.35 },
+  duda: { model: 'kk/Rogue.glb', show: ['Knife', 'Throwable'], optional: ['Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Knife', 'Throwable'], recolor: 'goth', height: 2.15 },
   morgana: { model: 'kk/Rogue_Hooded.glb', show: ['Knife'], optional: ['Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Knife', 'Throwable'], tint: 0xb89adf, height: 2.25 },
 };
+
+const gothCache = new Map<string, THREE.Texture>();
+
+/**
+ * Repinta a textura de um herói em preto e rosa. As texturas KayKit são paletas 8×4 de faixas em
+ * degradê; a faixa da pele é a do canto superior esquerdo e fica intacta, assim como metal/branco.
+ * Tons escuros viram preto-ameixa e os médios/claros viram rosa-choque, preservando o sombreado.
+ */
+function gothTexture(src: THREE.Texture): THREE.Texture {
+  const hit = gothCache.get(src.uuid);
+  if (hit) return hit;
+  const img = src.image as CanvasImageSource & { width: number; height: number };
+  const cv = document.createElement('canvas');
+  cv.width = img.width;
+  cv.height = img.height;
+  const ctx = cv.getContext('2d')!;
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, cv.width, cv.height);
+  const d = data.data;
+  const W = cv.width, skinW = cv.width / 8, skinH = cv.height / 4;
+  for (let i = 0; i < d.length; i += 4) {
+    const px = (i >> 2) % W;
+    const py = Math.floor((i >> 2) / W);
+    if (px < skinW && py < skinH) continue; // pele
+    const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    const l = (mx + mn) / 2;
+    const s = mx === mn ? 0 : (mx - mn) / (1 - Math.abs(2 * l - 1));
+    if (s < 0.12 && l > 0.62) continue; // metal e branco
+    if (l < 0.45) {
+      // preto-ameixa
+      const v = 14 + l * 70;
+      d[i] = v; d[i + 1] = v * 0.62; d[i + 2] = v * 0.8;
+    } else {
+      // rosa-choque, mantendo o sombreado
+      const k = Math.min(1.2, 0.78 + (l - 0.45) * 1.1);
+      d[i] = Math.min(255, 255 * k); d[i + 1] = Math.min(255, 70 * k); d[i + 2] = Math.min(255, 160 * k);
+    }
+  }
+  ctx.putImageData(data, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.flipY = src.flipY;
+  t.colorSpace = src.colorSpace;
+  t.wrapS = src.wrapS;
+  t.wrapT = src.wrapT;
+  t.magFilter = src.magFilter;
+  t.minFilter = src.minFilter;
+  t.needsUpdate = true;
+  gothCache.set(src.uuid, t);
+  return t;
+}
 
 /** Herói animado (um só na cena: usa esqueleto de verdade). */
 export function makeHero(a: Assets, charId: string): HeroRig {
@@ -305,6 +359,11 @@ export function makeHero(a: Assets, charId: string): HeroRig {
     const mesh = n as THREE.Mesh;
     if (mesh.isMesh) {
       mesh.castShadow = true;
+      if (look.recolor) {
+        const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+        if (m.map) m.map = gothTexture(m.map);
+        mesh.material = m;
+      }
       if (look.tint) {
         const m = (mesh.material as THREE.MeshStandardMaterial).clone();
         m.color.multiply(new THREE.Color(look.tint));

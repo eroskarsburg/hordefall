@@ -105,8 +105,8 @@ export interface WaveEvent {
   message: string;
 }
 
-export type AbilityId = 'void_rune' | 'funeral_pyre' | 'iron_wall' | 'shadow_step' | 'consecrate' | 'soul_harvest';
-export type RelicId = 'cracked_grimoire' | 'ember_heart' | 'martyr_shield' | 'silver_dagger' | 'holy_rosary' | 'whispering_skull';
+export type AbilityId = 'void_rune' | 'funeral_pyre' | 'iron_wall' | 'shadow_step' | 'consecrate' | 'soul_harvest' | 'thorn_waltz';
+export type RelicId = 'cracked_grimoire' | 'ember_heart' | 'martyr_shield' | 'silver_dagger' | 'holy_rosary' | 'whispering_skull' | 'cursed_doll';
 
 export interface CharacterDef {
   id: string;

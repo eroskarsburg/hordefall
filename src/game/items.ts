@@ -144,6 +144,25 @@ export function updateItems(w: World, dt: number): void {
     }
   }
 
+  // Boneca Amaldiçoada (relíquia da Duda): espinhos rosa teleguiados a partir do ombro
+  if (w.relic === 'cursed_doll') {
+    w.dollT -= dt;
+    if (w.dollT <= 0) {
+      w.dollT = 3;
+      const t = w.nearestExcludingOne(p.x, p.z, 26, -1);
+      if (t >= 0) {
+        const base = Math.atan2(w.enemies.x[t] - p.x, w.enemies.z[t] - p.z);
+        for (let k = -1; k <= 1; k++) {
+          const a = base + k * 0.45;
+          // slot 7 = habilidade/relíquia (estatística de dano)
+          const pi = spawnProj(w, 0, PK_HOMING, p.x + 0.9, p.y + 2.1, p.z, Math.sin(a), Math.cos(a), 17, 9 * p.stats.get('damage'), 2.2, 0.45, 1, 7, 0xff4fa3, 0, 0.1, 1, t);
+          if (pi >= 0) w.proj.art[pi] = VFX.THORN;
+        }
+        w.fx.sfx('blink');
+      }
+    }
+  }
+
   const lantern = itemCount(w, 'ghost_lantern');
   if (lantern) {
     w.lanternT -= dt * lantern;

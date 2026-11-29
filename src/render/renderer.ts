@@ -907,6 +907,7 @@ export class GameRenderer {
   private drawWeapons(w: World, px: number, py: number, pz: number): void {
     const gy = w.terrain.height(px, pz) + 0.15;
     if (w.wallT > 0) this.vfx.wall(px, py, pz, gy, w.wallT);
+    if (w.relic === 'cursed_doll') this.vfx.doll(px, py, pz);
     for (const inst of w.player.weapons) {
       const st = inst.st;
       const evolved = !!inst.def.evolved;

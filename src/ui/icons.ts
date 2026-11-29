@@ -169,6 +169,11 @@ const GLYPHS: Record<string, Glyph> = {
     <path d="M44 8 C30 6 16 14 12 26 C22 18 32 16 42 18 Z" ${fl(BONE)}/>
     ${[[44, 34], [50, 46], [36, 48]].map(([x, y]) => `<path d="M${x} ${y} c-4 -2 -4 -8 0 -10 c-1 4 3 5 3 8 c0 2 -2 3 -3 2z" ${fl(c)}/>`).join('')}`,
 
+  thorn_waltz: (c) => `
+    <circle cx="32" cy="32" r="20" ${st(c, 2.5)}/>
+    ${Array.from({ length: 8 }, (_, k) => `<path transform="rotate(${k * 45} 32 32)" d="M32 6 C36 10 36 14 32 18 C28 14 28 10 32 6 Z" ${fl(k % 2 ? c : INK)} stroke="${BONE}" stroke-width="1"/>`).join('')}
+    <path d="M32 26 C29 22 24 24 26 29 L32 36 L38 29 C40 24 35 22 32 26 Z" ${fl(c)}/>`,
+
   // ---------- Relíquias ----------
   cracked_grimoire: (c) => `
     <rect x="14" y="10" width="34" height="44" rx="3" ${fl('#4e342e')} stroke="${BONE}" stroke-width="2"/>
@@ -194,6 +199,13 @@ const GLYPHS: Record<string, Glyph> = {
       return `<circle cx="${32 + Math.cos(a) * 16}" cy="${24 + Math.sin(a) * 14}" r="3" ${fl(BONE)}/>`;
     }).join('')}
     <path d="M32 38 v20 M25 44 h14" ${st(c, 4)}/>`,
+  cursed_doll: (c) => `
+    <path d="M20 58 L26 34 H38 L44 58 Z" ${fl(INK)} stroke="${c}" stroke-width="2"/>
+    <circle cx="32" cy="24" r="11" ${fl('#f4e6ec')}/>
+    <path d="M21 20 C22 10 42 10 43 20 L43 30 L38 22 H26 L21 30 Z" ${fl(INK)}/>
+    <path d="M32 12 L24 6 L24 16 Z M32 12 L40 6 L40 16 Z" ${fl(c)}/><circle cx="32" cy="12" r="2.5" ${fl(c)}/>
+    <circle cx="28" cy="25" r="2" ${fl(INK)}/><circle cx="36" cy="25" r="2" ${fl(INK)}/>
+    <path d="M29 30 h6" ${st(c, 1.5)}/><path d="M36 28 l1 6" ${st('#8a0040', 1.2)}/>`,
   whispering_skull: (c) => `
     <path d="M18 30 a14 14 0 1 1 28 0 v8 h-5 v6 H23 v-6 h-5 z" ${fl(BONE)}/>
     <circle cx="26" cy="30" r="4.5" ${fl(c)}/><circle cx="38" cy="30" r="4.5" ${fl(c)}/>

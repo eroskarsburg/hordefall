@@ -51,4 +51,4 @@ export const WEAPON_VFX: Record<string, number> = {
 /** Habilidades de herói com efeito próprio (FxSink.spell). */
 export type SpellFx =
   | 'void_rune' | 'funeral_pyre' | 'iron_wall' | 'shadow_step' | 'shadow_step_end' | 'consecrate' | 'soul_harvest'
-  | 'silver_dagger' | 'blast';
+  | 'silver_dagger' | 'thorn_waltz' | 'blast';

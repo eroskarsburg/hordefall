@@ -348,6 +348,19 @@ export class VfxArt implements FxBatches {
     this.fx.emit(CELL.SMOKE, 0, x + Math.sin(a) * r * 0.7, y + 0.5, z + Math.cos(a) * r * 0.7, Math.sin(a) * 2, 1.5, Math.cos(a) * 2, 0.7, 1, 2.6, 0x2e2420, 0x0c0808, 0.35, -1, 1, rnd(-1, 1));
   }
 
+  /** Boneca Amaldiçoada da Duda: flutua no ombro (corpo de vestido preto + cabeça de porcelana). */
+  doll(px: number, py: number, pz: number): void {
+    const T = this.t;
+    const x = px + Math.cos(T * 1.3) * 1.1;
+    const z = pz + Math.sin(T * 1.3) * 1.1;
+    const y = py + 2.1 + Math.sin(T * 2.4) * 0.15;
+    this.add.bill(CELL.GLOW, x, y, z, 1.8, 0, 0xff4fa3, 0.45, 1.2);
+    this.alpha.axis(CELL.WISP, x, y - 0.35, z, 0.75, 1.0, Math.sin(T * 3) * 0.2, 1, 0, 0x1a0a14, 0.95);
+    this.alpha.bill(CELL.SKULL, x, y + 0.05, z, 0.55, Math.sin(T * 2) * 0.2, 0xffe0ee, 1);
+    this.add.bill(CELL.STAR, x + 0.2, y + 0.3, z, 0.45, T * 3, 0xff4fa3, 0.8, 1.3);
+    if (Math.random() < 0.15) this.fx.emit(CELL.HEART, P_ADD, x, y - 0.4, z, rnd(-0.3, 0.3), -0.6, rnd(-0.3, 0.3), 0.7, 0.25, 0.1, 0xff4fa3, 0xff4fa3, 0.8);
+  }
+
   // ------------------------------------------------------------ coletáveis
 
   xpGem(x: number, y: number, z: number, s: number, color: number, big: boolean, i: number): void {
@@ -441,6 +454,19 @@ export class VfxArt implements FxBatches {
           const d = rnd(0.5, 1) * r;
           const t = rnd(0.45, 0.7);
           fx.emit(CELL.WISP, P_ADD | P_STRETCH, x + Math.cos(a) * d, y + rnd(0.6, 2), z + Math.sin(a) * d, -Math.cos(a) * d / t, 0.5, -Math.sin(a) * d / t, t, 1.1, 0.6, 0xe8dcff, color, 0.95);
+        }
+        break;
+      case 'thorn_waltz':
+        fx.emit(CELL.SWIRL, P_ADD, x, y + 1.1, z, 0, 0, 0, 0.7, 2, 9, 0xffffff, color, 1, 0, 0, 9);
+        fx.emit(CELL.RING, P_ADD | P_GROUND | P_FLAT, x, gy, z, 0, 0, 0, 0.6, 1, r * 2.6, 0xffd1e8, color, 1);
+        fx.emit(CELL.RUNE, P_ADD | P_GROUND | P_FLAT, x, gy + 0.02, z, 0, 0, 0, 0.9, r * 0.4, r * 1.6, 0xffffff, color, 0.8, 0, 0, 3);
+        for (let k = 0; k < 8; k++) {
+          fx.emit(CELL.HEART, 0, x + rnd(-1.5, 1.5), y + rnd(1, 2), z + rnd(-1.5, 1.5), rnd(-1, 1), rnd(2, 4), rnd(-1, 1), rnd(0.8, 1.2), 0.6, 0.9, 0xff4fa3, 0x1a0a14, 1, -1, 1, rnd(-1, 1), 0);
+        }
+        for (let k = 0; k < 30; k++) {
+          const a = Math.random() * TAU;
+          const s = rnd(6, 14);
+          fx.emit(CELL.PETAL, k % 3 ? 0 : P_ADD, x, y + 1.1, z, Math.cos(a) * s, rnd(1, 5), Math.sin(a) * s, rnd(0.5, 0.9), 0.5, 0.3, k % 2 ? 0xff4fa3 : 0x1a0a14, color, 1, 6, 2, rnd(-8, 8));
         }
         break;
       case 'silver_dagger':

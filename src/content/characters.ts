@@ -72,6 +72,18 @@ export const CHARACTERS: CharacterDef[] = [
     ability: { id: 'soul_harvest', name: 'Colheita de Almas', desc: 'Puxa toda a XP do mapa e drena a vida de quem estiver perto.', cooldown: 20 },
     rating: { vida: 2, dano: 3, velocidade: 3, controle: 5 },
   },
+  {
+    id: 'duda', name: 'Duda', title: 'Princesa do Luto', color: 0xff4fa3, weapon: 'prism_beam',
+    desc: 'Gótica de preto e rosa. Rápida, crítica e nunca anda sozinha.',
+    lore: 'Enterrou a boneca favorita no cemitério da vila. A boneca voltou. Agora as duas caçam juntas.',
+    passiveDesc: '+8% de velocidade, +4% de crítico, +1% de vel. de ataque por nível',
+    mods: [{ stat: 'moveSpeed', pct: 0.08 }, { stat: 'critChance', flat: 0.04 }],
+    perLevel: [{ stat: 'attackSpeed', pct: 0.01 }], dashCooldown: 1.2,
+    unlock: {},
+    relic: { id: 'cursed_doll', name: 'Boneca Amaldiçoada', desc: 'Flutua ao seu lado e, a cada 3 s, atira 3 espinhos rosa teleguiados.' },
+    ability: { id: 'thorn_waltz', name: 'Valsa de Espinhos', desc: 'Gira e dispara duas coroas de espinhos rosa; fica intocável por um instante.', cooldown: 14 },
+    rating: { vida: 2, dano: 4, velocidade: 4, controle: 3 },
+  },
 ];
 
 export const CHARACTER_BY_ID: Record<string, CharacterDef> = Object.fromEntries(CHARACTERS.map((c) => [c.id, c]));

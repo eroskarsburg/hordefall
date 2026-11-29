@@ -330,6 +330,18 @@ const HERO_ART: Record<string, (c: string, d: string) => string> = {
     <path d="M48 56 h8 M64 56 h8" stroke="#1a1a1a" stroke-width="3" stroke-linecap="round"/>
     <path d="M44 70 q16 12 32 0 v8 q-16 10 -32 0 z" fill="#5d4037"/>
     <path d="M104 74 V100" stroke="#9e9e9e" stroke-width="1.5"/><circle cx="104" cy="106" r="7" fill="#ffe082" filter="url(#hg)"/>`,
+  duda: (c) => `
+    <path d="M10 130 C14 92 30 78 60 76 C90 78 106 92 110 130 Z" fill="#120810"/>
+    <path d="M44 84 L60 104 L76 84" fill="none" stroke="${c}" stroke-width="4"/>
+    <path d="M22 92 C20 50 30 18 60 16 C90 18 100 50 98 92 L86 70 L34 70 Z" fill="#120810"/>
+    <path d="M42 44 C42 36 78 36 78 44 L76 66 C72 78 48 78 44 66 Z" fill="#f2e4ea"/>
+    <path d="M42 44 C44 30 76 30 78 44 L70 38 L60 44 L50 38 Z" fill="#120810"/>
+    <path d="M48 54 h8 M64 54 h8" stroke="#120810" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M47 58 l3 6 M73 58 l-3 6" stroke="${c}" stroke-width="1.5"/>
+    <path d="M54 70 q6 3 12 0" stroke="${c}" stroke-width="3" fill="none"/>
+    <path d="M60 20 L42 8 L42 30 Z M60 20 L78 8 L78 30 Z" fill="${c}" filter="url(#hg)"/><circle cx="60" cy="20" r="5" fill="${c}"/>
+    <circle cx="102" cy="84" r="8" fill="#f2e4ea"/><path d="M95 94 L98 112 H106 L109 94 Z" fill="#120810" stroke="${c}" stroke-width="1.5"/>
+    ${[[18, 40], [104, 60], [14, 74]].map(([a, b]) => `<circle cx="${a}" cy="${b}" r="2.5" fill="${c}" filter="url(#hg)"/>`).join('')}`,
   morgana: (c, d) => `
     <path d="M10 130 C14 92 30 78 60 76 C90 78 106 92 110 130 Z" fill="#1b1029"/>
     <path d="M24 78 C18 40 30 10 60 10 C90 10 102 40 96 78 L84 60 L36 60 Z" fill="#1b1029"/>
