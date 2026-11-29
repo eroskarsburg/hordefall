@@ -39,7 +39,8 @@ void main() {
   float col = mod(iB.z, uGrid.x);
   float row = floor(iB.z / uGrid.x + 0.001);
   vUv = (vec2(col, uGrid.y - 1.0 - row) + uv) / uGrid;
-  vCol = iC;
+  // cores de instância chegam em sRGB: converte para linear (o colorspace_fragment devolve na saída)
+  vCol = vec4(pow(max(iC.rgb, vec3(0.0)), vec3(2.2)), iC.a);
   vDepth = -mv.z;
 }`;
 
@@ -56,6 +57,7 @@ void main() {
   float a = t.a * vCol.a * f;
   if (a < 0.004) discard;
   gl_FragColor = vec4(t.rgb * vCol.rgb, a);
+  #include <colorspace_fragment>
 }`;
 
 /** Lote de sprites instanciados do atlas de VFX (1 draw call). */

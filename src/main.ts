@@ -1,3 +1,6 @@
+import { TIPS } from './content/tips';
+import { adaptiveFor, curveAt, eliteChance } from './game/scaling';
+import { POWER_INDEX } from './content/balance';
 import { WEAPON_BY_ID } from './content/weapons';
 import { makeWeapon } from './game/weapons';
 import './ui/style.css';
@@ -94,7 +97,7 @@ const ui = new UI({
     save.shop[id] = lvl + 1;
     writeSave(save);
     sfx.play('chest');
-    ui.shop(save);
+    ui.progress(save);
   },
   buyChar: (id) => {
     const c = CHARACTER_BY_ID[id];
@@ -144,9 +147,22 @@ const ui = new UI({
     ui.chars(save);
   },
   endVictory: () => endRun(),
+  hover: () => sfx.play('uiHover'),
   click: () => {
     sfx.unlock();
-    sfx.play('click');
+    sfx.play('uiConfirm');
+  },
+  rebind: (id, code) => {
+    save.options.keys = { ...save.options.keys, [id]: code };
+    writeSave(save);
+    applyOptions();
+    ui.options(save.options, ui.optionsBack, 'controls');
+  },
+  resetKeys: () => {
+    save.options.keys = {};
+    writeSave(save);
+    applyOptions();
+    ui.options(save.options, ui.optionsBack, 'controls');
   },
 });
 
@@ -156,14 +172,18 @@ ui.onHeal = (amount) => {
 };
 
 ui.navCb = (v) => {
+  if (v !== ui.screen) sfx.play('uiOpen');
   if (v === 'menu') ui.menu(save);
   else if (v === 'chars') ui.chars(save);
+  else if (v === 'gallery') ui.chars(save, true);
+  else if (v === 'progress') ui.progress(save);
+  else if (v === 'quitgame') ui.farewell();
   else if (v === 'shop') ui.shop(save);
   else if (v === 'bestiary') ui.bestiary(save);
   else if (v === 'credits') ui.credits();
   else if (v === 'ach') ui.achievements(save);
-  else if (v === 'options') ui.options(save.options);
-  else if (v === 'pause-options') ui.options(save.options, 'pause');
+  else if (v.startsWith('options')) ui.options(save.options, 'menu', v.split(':')[1]);
+  else if (v.startsWith('pause-options')) ui.options(save.options, 'pause', v.split(':')[1]);
   else if (v === 'pause' && world) ui.pause(world);
 };
 
@@ -175,14 +195,40 @@ function setOption<K extends keyof Options>(key: K, value: Options[K]): void {
 
 function applyOptions(): void {
   const o = save.options;
-  sfx.setVolume(o.masterVolume, o.sfxVolume);
-  renderer.shakeScale = o.shake;
+  sfx.setVolume(o.masterVolume, o.sfxVolume, o.musicVolume, o.uiVolume);
+  renderer.shakeScale = o.reduceFlashes ? Math.min(o.shake, 0.4) : o.shake;
   overlay.enabled = o.damageNumbers;
+  renderer.renderScale = o.renderScale;
   renderer.setQuality(o.quality);
+  renderer.setBloom(o.reduceFlashes ? o.bloom * 0.5 : o.bloom);
+  renderer.vfx.fx.density = o.particles;
+  input.setBindings(o.keys);
+  const root = document.documentElement;
+  root.style.setProperty('--ui-scale', String(o.uiScale));
+  (document.getElementById('game') as HTMLElement).style.filter = [
+    o.brightness !== 1 ? `brightness(${o.brightness})` : '',
+    o.colorblind !== 'off' ? `url(#cb-${o.colorblind})` : '',
+  ].join(' ').trim();
+  document.body.classList.toggle('no-flash', o.reduceFlashes);
+  document.getElementById('fps')!.classList.toggle('hidden', !o.showFps);
+  const fs = !!document.fullscreenElement;
+  if (o.fullscreen !== fs) {
+    if (o.fullscreen) document.documentElement.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.().catch(() => {});
+  }
   if (world) world.manualAim = o.manualAim;
 }
 
 // ---------------- Carregamento dos modelos ----------------
+
+// dicas e lore girando enquanto os modelos carregam
+const tipEl = document.getElementById('loadTip') as HTMLElement;
+const showTip = () => {
+  const t = TIPS[Math.floor(Math.random() * TIPS.length)];
+  tipEl.innerHTML = `<b>${t.kind === 'dica' ? 'DICA' : 'LORE'}</b>${t.text}`;
+};
+showTip();
+const tipTimer = window.setInterval(showTip, 4000);
 
 let assetsReady = false;
 let pendingPlay: string | null = null;
@@ -193,9 +239,16 @@ loadAssets((p) => {
 })
   .then((a) => {
     renderer.setAssets(a);
+    renderer.ravens.onTakeoff = () => sfx.play('caw');
+    if (renderer.menu) {
+      renderer.menu.onThunder = () => sfx.play('thunder');
+      renderer.menu.setHero(ui.selChar);
+    }
+    renderer.vfx.fx.density = save.options.particles;
     const studio = new PortraitStudio(a);
     ui.portraits = { enemy: (d) => studio.enemy(d), hero: (id, c, bust) => studio.hero(id, c, bust) };
     assetsReady = true;
+    window.clearInterval(tipTimer);
     document.getElementById('loading')?.remove();
     if (pendingPlay) startRun(pendingPlay);
     else if (ui.screen) ui.navCb?.(ui.screen);
@@ -269,6 +322,7 @@ function startRun(charId: string): void {
   ui.hideScreens();
   ui.setHud(true);
   mode = 'run';
+  sfx.setMusic('run');
   shownState = '';
   acc = 0;
   hitstop = 0;
@@ -295,6 +349,7 @@ function pause(): void {
 function resume(): void {
   if (!world) return;
   mode = 'run';
+  sfx.setMusic('run');
   ui.hideScreens();
   input.clearEdges();
   input.lock();
@@ -359,6 +414,7 @@ function endRun(): void {
 
   lastResult = { summary: s, essence: essence + bonus, newAchievements: newAch, unlockedChars, killedBy: cause };
   mode = 'menu';
+  sfx.setMusic('menu');
   input.unlock();
   ui.setHud(false);
   ui.results(lastResult);
@@ -457,8 +513,11 @@ function updateDev(w: World | null): void {
     const p = w.player;
     devText.textContent =
       `ato ${w.stage}  t ${(w.time / 60).toFixed(1)}min  nv ${p.level}\n` +
-      `DPS (ema 8s) ${Math.round(w.dpsEma)}\n` +
-      `diretor taxa ×${w.spawner.director.toFixed(2)}  vida ×${w.directorHp.toFixed(2)}\n` +
+      `DPS (ema 15s) ${Math.round(w.dpsEma)}  esperado ${Math.round(curveAt(POWER_INDEX.expectedDps, w.powerMinutes()))}\n` +
+      `ÍNDICE DE PODER ${w.powerIndex.toFixed(2)}  (dps ${w.pi.dps.toFixed(2)} · ehp ${w.pi.ehp.toFixed(2)} · nv ${w.pi.level.toFixed(2)} · itens ${w.pi.items.toFixed(2)})\n` +
+      `adaptativo ×${w.adaptive.toFixed(2)} → ×${w.adaptiveTarget.toFixed(2)}\n` +
+      `  vida ×${adaptiveFor(w, 'hp').toFixed(2)}  dano ×${adaptiveFor(w, 'dmg').toFixed(2)}  spawn ×${(adaptiveFor(w, 'rate') * w.spawner.director).toFixed(2)}  elite ${(eliteChance(w) * 100).toFixed(1)}%\n` +
+      `TTK comum ${w.ttkEma[0].toFixed(2)}s  elite ${w.ttkEma[1].toFixed(1)}s  mini ${w.ttkEma[2].toFixed(0)}s  chefe ${w.ttkEma[3].toFixed(0)}s\n` +
       `vivos ${w.enemies.s.aliveCount}  parado ${w.stillT.toFixed(1)}s  embalo +${Math.round(w.momentumBonus * 100)}%\n` +
       `itens ${w.itemCounts.reduce((a, b) => a + b, 0)}  god ${w.godMode ? 'sim' : 'não'}  pesadelo ${w.nightmare}\n` +
       `dano por arma:\n` +
@@ -525,8 +584,12 @@ function handleModalKeys(w: World): void {
 
 let last = performance.now();
 
+let fpsLabelT = 0;
 function frame(now: number): void {
   requestAnimationFrame(frame);
+  // limite de FPS (0 = sem limite / sincronizado com a tela)
+  const cap = save.options.fpsCap;
+  if (cap > 0 && now - last < 1000 / cap - 1) return;
   const realDt = Math.min(0.1, (now - last) / 1000);
   last = now;
   input.pollGamepad();
@@ -606,7 +669,10 @@ function frame(now: number): void {
 
   const playing = !!world && mode === 'run' && world.state === 'playing';
   const alpha = playing ? acc / TICK : 1;
-  renderer.render(alpha, playing ? realDt * (slowMo > 0 ? THEME.time.levelUpSlowMo : 1) : 0);
+  if (mode === 'menu') {
+    renderer.menu?.setHero(ui.selChar);
+    renderer.renderMenu(realDt);
+  } else renderer.render(alpha, playing ? realDt * (slowMo > 0 ? THEME.time.levelUpSlowMo : 1) : 0);
   overlay.draw(renderer, mode === 'menu' ? null : world, mode === 'run' ? realDt : 0);
   updateDev(mode === 'menu' ? null : world);
 
@@ -618,6 +684,11 @@ function frame(now: number): void {
     fpsAcc = 0;
     fpsFrames = 0;
     ticksThisSecond = 0;
+  }
+  fpsLabelT -= realDt;
+  if (save.options.showFps && fpsLabelT <= 0) {
+    fpsLabelT = 0.5;
+    document.getElementById('fps')!.textContent = `FPS ${fps}`;
   }
   if (debugOn && world) {
     const r = renderer.stats();

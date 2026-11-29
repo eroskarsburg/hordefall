@@ -1,6 +1,7 @@
 import { VFX } from '../content/vfx';
 import { weightedIndex } from '../core/rng';
-import { BOSS_WARNING_SEC, DIRECTOR, ENDLESS, NIGHTMARE, SPAWN, STILLNESS } from '../content/balance';
+import { affixLabel, adaptiveFor } from './scaling';
+import { BOSS_WARNING_SEC, CHAMPION, DIRECTOR, ENDLESS, NIGHTMARE, SPAWN, STILLNESS } from '../content/balance';
 import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
 import { REAPER_TIME, segmentAt } from '../content/waves';
 import type { WaveEvent } from '../content/types';
@@ -73,9 +74,6 @@ export class Spawner {
       if (ratio < DIRECTOR.lowHp) target = DIRECTOR.rateMin;
       else if (t / 60 >= DIRECTOR.activeFromMin && this.clearT >= DIRECTOR.clearHoldSec && ratio > DIRECTOR.highHp && w.bosses.length === 0) {
         target = DIRECTOR.rateMax;
-        w.directorHp = Math.min(DIRECTOR.hpMax, w.directorHp * (1 + DIRECTOR.hpUpPerSec));
-      } else if (sat > DIRECTOR.crowdFrac || ratio < DIRECTOR.lowHp) {
-        w.directorHp = Math.max(1, w.directorHp * (1 - DIRECTOR.hpDownPerSec));
       }
       this.director += (target - this.director) * DIRECTOR.lerpPerSec;
     }
@@ -84,7 +82,20 @@ export class Spawner {
     this.updateHands(w, dt);
 
     const seg = segmentAt(t / 60, w.stageDef.waves);
-    let rate = seg.rate * this.director * (1 + w.curse * SPAWN.cursePerStack.rate) * (w.bloodMoon > 0 ? 1.4 : 1) * (1 + w.nightmare * NIGHTMARE.rate);
+    // Campeões (minichefes) periódicos: elite de 2 afixos com vida de minichefe
+    if (t >= w.championT && w.bosses.length === 0) {
+      w.championT = t + CHAMPION.everySec;
+      const mix = seg.mix;
+      const heavy = mix.reduce((a, b) => (ENEMIES[ENEMY_INDEX[b.id]].hp > ENEMIES[ENEMY_INDEX[a.id]].hp ? b : a));
+      const [cx, cz] = this.ringPos(w, 24, 30);
+      const ci = spawnEnemy(w, ENEMY_INDEX[heavy.id], cx, cz, 2);
+      if (ci >= 0) {
+        w.fx.toast(`Um CAMPEÃO surgiu: ${ENEMIES[ENEMY_INDEX[heavy.id]].name} ${affixLabel(w.enemies.affix[ci])}`, 'boss');
+        w.fx.sfx('bell');
+      }
+    }
+
+    let rate = seg.rate * this.director * adaptiveFor(w, 'rate') * (1 + w.curse * SPAWN.cursePerStack.rate) * (w.bloodMoon > 0 ? 1.4 : 1) * (1 + w.nightmare * NIGHTMARE.rate);
     if (w.endless) rate *= 1 + w.endlessSec() / ENDLESS.rateRampSec;
     if (w.bosses.length > 0) rate *= SPAWN.bossAliveRate;
     let maxAlive = Math.min(ENEMY_CAP - 80, Math.floor(seg.maxAlive * (1 + w.curse * SPAWN.cursePerStack.maxAlive)));

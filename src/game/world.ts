@@ -1,3 +1,5 @@
+import { adaptiveFor, updatePowerIndex } from './scaling';
+import { CHAMPION, POWER_INDEX } from '../content/balance';
 import { Rng } from '../core/rng';
 import { SpatialHash } from '../core/spatial';
 import { StatSheet, BASE_STATS, computeStat, scaleModifier, type Modifier, type StatId } from '../core/stats';
@@ -128,6 +130,22 @@ export class World {
   dpsEma = 0;
   /** Multiplicador de vida do diretor (jogador muito acima da linha de poder). */
   directorHp = 1;
+  /** Índice de Poder do Jogador e componentes (razão sobre a linha esperada). */
+  powerIndex = 1;
+  readonly pi = { dps: 1, ehp: 1, level: 1, items: 1 };
+  piT = 1;
+  /** Multiplicador adaptativo atual da horda (e o alvo para onde interpola). */
+  adaptive = 1;
+  adaptiveTarget = 1;
+  /** Desliga a camada adaptativa (simulação da linha de base). */
+  adaptiveOff = false;
+  /** Próximo campeão (s do ato). */
+  championT: number = CHAMPION.firstAtSec;
+  /** TTK acumulado por categoria [comum, elite, minichefe/vilão, chefe] (soma e contagem). */
+  readonly ttkSum = new Float64Array(4);
+  readonly ttkN = new Float64Array(4);
+  /** TTK recente por categoria (média móvel por abate, para o painel de debug). */
+  readonly ttkEma = new Float32Array(4);
   private dpsT = 0;
 
   // Mãos da Cova
@@ -246,10 +264,11 @@ export class World {
     this.dpsT += dt;
     if (this.dpsT >= 1) {
       // média móvel exponencial com janela de ~8 s
-      this.dpsEma += (this.recentDmg / this.dpsT - this.dpsEma) / 8;
+      this.dpsEma += (this.recentDmg / this.dpsT - this.dpsEma) / POWER_INDEX.dpsWindowSec;
       this.recentDmg = 0;
       this.dpsT = 0;
     }
+    updatePowerIndex(this, dt);
     this.trailTick -= dt;
     if (this.trailTick <= 0) {
       this.trailTick = STILLNESS.window / 8;
@@ -386,6 +405,16 @@ export class World {
     return best;
   }
 
+  /** Invoca 
+ inimigos em volta de (x, z) (afixo Invocador). */
+  deferSummon(defIdx: number, x: number, z: number, n: number): void {
+    for (let k = 0; k < n; k++) {
+      const a = this.rng.range(0, Math.PI * 2);
+      spawnEnemy(this, defIdx, x + Math.sin(a) * 2, z + Math.cos(a) * 2);
+    }
+    this.fx.burst(x, this.terrain.height(x, z) + 1.2, z, 0x76ff03, 10, 5);
+  }
+
   nearestExcludingOne(x: number, z: number, range: number, excl: number): number {
     single[0] = excl;
     return this.nearestExcluding(x, z, range, single, 1);
@@ -398,9 +427,9 @@ export class World {
       playerLevel: this.player.level,
       endlessSec: this.endlessSec(),
       waves: this.stageDef.waves,
-      hpMult: this.stageDef.hpMult * (1 + this.nightmare * NIGHTMARE.hp) * this.directorHp,
+      hpMult: this.stageDef.hpMult * (1 + this.nightmare * NIGHTMARE.hp) * adaptiveFor(this, 'hp'),
       powerOffsetSec: (this.stage - 1) * ACT_POWER_OFFSET_SEC,
-      dmgMult: this.stageDef.dmgMult * (1 + this.nightmare * NIGHTMARE.dmg),
+      dmgMult: this.stageDef.dmgMult * (1 + this.nightmare * NIGHTMARE.dmg) * adaptiveFor(this, 'dmg'),
     };
   }
 
@@ -926,6 +955,7 @@ export class World {
     this.totalTime += this.time;
     this.time = 0;
     this.stage++;
+    this.championT = CHAMPION.firstAtSec;
     this.stageDef = stageDef(this.stage);
     this.stageVersion++;
     this.terrain = new Terrain(new Rng(this.seed ^ (0x9e3779b9 * this.stage)), this.stage);

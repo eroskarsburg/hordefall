@@ -3,63 +3,7 @@ import { it } from 'vitest';
 import { CHARACTERS } from '../src/content/characters';
 import { World, TICK } from '../src/game/world';
 import { EMPTY_INPUT } from '../src/game/player';
-import { AR_TELEGRAPH } from '../src/game/stores';
-
-function bot(w: World): { mx: number; mz: number } {
-  const p = w.player;
-  const e = w.enemies;
-  let ax = 0, az = 0;
-  for (let i = 0; i < e.s.count; i++) {
-    if (!e.s.alive[i]) continue;
-    const dx = p.x - e.x[i], dz = p.z - e.z[i];
-    const d2 = dx * dx + dz * dz;
-    if (d2 > 144) continue;
-    const k = 1 / (d2 + 1);
-    ax += dx * k; az += dz * k;
-  }
-  // busca a gema mais próxima quando há folga
-  const g = w.pickups;
-  let gx = 0, gz = 0, gd = 1e9;
-  for (let i = 0; i < g.s.count; i++) {
-    if (!g.s.alive[i]) continue;
-    const d = (g.x[i] - p.x) ** 2 + (g.z[i] - p.z) ** 2;
-    if (d < gd) { gd = d; gx = g.x[i] - p.x; gz = g.z[i] - p.z; }
-  }
-  if (gd < 900) { const q = Math.sqrt(gd) || 1; ax += (gx / q) * 0.6; az += (gz / q) * 0.6; }
-  // desvia de áreas telegrafadas (pancadas de chefe, brasas, Mãos da Cova) — um jogador médio faz isso
-  const a = w.areas;
-  for (let i = 0; i < a.s.count; i++) {
-    if (!a.s.alive[i] || a.kind[i] !== AR_TELEGRAPH || a.dmg[i] <= 0) continue;
-    const dx = p.x - a.x[i], dz = p.z - a.z[i];
-    const d = Math.hypot(dx, dz) || 0.01;
-    if (d < a.r[i] + 2.5) { ax += (dx / d) * 4; az += (dz / d) * 4; }
-  }
-  // com ouro, vai até o baú mais próximo (até 60 m)
-  let best = -1, bd = 3600;
-  for (let k = 0; k < w.terrain.chests.length; k++) {
-    const ch = w.terrain.chests[k];
-    if (ch.opened || ch.kind === 'blood' || p.gold < w.costOf(ch)) continue;
-    const d = (ch.x - p.x) ** 2 + (ch.z - p.z) ** 2;
-    if (d < bd) { bd = d; best = k; }
-  }
-  if (best >= 0) { const ch = w.terrain.chests[best]; const q = Math.sqrt(bd) || 1; ax += ((ch.x - p.x) / q) * 1.2; az += ((ch.z - p.z) / q) * 1.2; }
-  // tangente + volta ao centro
-  const l = Math.hypot(ax, az) || 1;
-  let mx = ax / l + (-az / l) * 0.8 - p.x * 0.004;
-  let mz = az / l + (ax / l) * 0.8 - p.z * 0.004;
-  let m = Math.hypot(mx, mz) || 1;
-  mx /= m; mz /= m;
-  // contorna penhascos: se à frente sobe demais, gira até achar caminho
-  for (let tries = 0; tries < 6; tries++) {
-    const h0 = w.terrain.height(p.x, p.z);
-    const h1 = w.terrain.height(p.x + mx * 2, p.z + mz * 2);
-    if ((h1 - h0) / 2 < 0.9 && !w.terrain.isLava(p.x + mx * 3, p.z + mz * 3)) break;
-    const ang = Math.atan2(mx, mz) + 0.6;
-    mx = Math.sin(ang); mz = Math.cos(ang);
-  }
-  m = Math.hypot(mx, mz) || 1;
-  return { mx: mx / m, mz: mz / m };
-}
+import { bot } from './simBot';
 
 const prio = { weaponUp: 5, newWeapon: 4, passiveUp: 3, item: 3.5, newPassive: 2, statBuff: 1, heal: 0, gold: 0 } as const;
 

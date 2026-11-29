@@ -3,6 +3,7 @@ import { VFX, type SpellFx } from '../content/vfx';
 import { AREA_CAP, AR_BLAST, AR_MINE, AR_POOL, AR_STRIKE, AR_TELEGRAPH } from '../game/stores';
 import { Bolts, P_ADD, P_FLAT, P_GROUND, P_STRETCH, P_UP, SpriteBatch, SpriteFx, type FxBatches } from './sprites';
 import { CELL, vfxAtlas } from './vfxAtlas';
+import { AMBIENT, PALETTE } from '../content/palette';
 
 const TAU = Math.PI * 2;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -113,11 +114,12 @@ export class VfxArt implements FxBatches {
         break;
       case VFX.HOSTILE:
       case VFX.BOSS_SHOT: {
-        // ameaça: caveira em chamas com rastro de fogo
+        // ameaça: caveira em chamas com rastro de fogo — SEMPRE na cor de alerta (legibilidade)
         const k = art === VFX.BOSS_SHOT ? 1.55 : 1.05;
+        color = PALETTE.alert;
         add.bill(CELL.GLOW, x, y, z, s * 6 * k, 0, color, 0.9, 1.3);
-        add.axis(CELL.FLAME, x - dx * s * 1.6 * k, y, z - dz * s * 1.6 * k, s * 3.2 * k, s * 6.5 * k, -dx, 0, -dz, color, 0.9, 1.5);
-        alpha.bill(CELL.SKULL, x, y + s * 0.1, z, s * 2.6 * k, Math.sin(T * 9 + i) * 0.25, lighten(color, 0.55), 1);
+        add.axis(CELL.FLAME, x - dx * s * 1.6 * k, y, z - dz * s * 1.6 * k, s * 3.2 * k, s * 6.5 * k, -dx, 0, -dz, PALETTE.alertHot, 0.9, 1.5);
+        alpha.bill(CELL.SKULL, x, y + s * 0.1, z, s * 2.6 * k, Math.sin(T * 9 + i) * 0.25, lighten(PALETTE.alertHot, 0.55), 1);
         if (Math.random() < 0.3) fx.emit(CELL.GLOW, P_ADD, x, y, z, rnd(-1, 1), rnd(0.5, 2), rnd(-1, 1), 0.35, s * 1.3, 0, lighten(color, 0.4), color, 0.8);
         break;
       }
@@ -215,7 +217,7 @@ export class VfxArt implements FxBatches {
           break;
         }
         case VFX.METEOR: {
-          gAdd.flat(CELL.DANGER, x, gy, z, R * 2 * (0.5 + 0.5 * prog), T * 1.5, color, 0.35 + 0.45 * blink, 1.2);
+          gAdd.flat(CELL.DANGER, x, gy, z, R * 2 * (0.5 + 0.5 * prog), T * 1.5, PALETTE.alert, 0.35 + 0.45 * blink, 1.2);
           const h = (1 - prog) * 30;
           const mx = x + h * 0.35, mz = z + h * 0.2, my = gy + h + 0.6;
           add.bill(CELL.GLOW, mx, my, mz, 6, 0, 0xff6d00, 0.9, 1.3);
@@ -228,8 +230,8 @@ export class VfxArt implements FxBatches {
         default: {
           // pancadas (inimigos) e golpes de chefe
           const boss = a.art === VFX.BOSS_SLAM;
-          gAdd.flat(CELL.DANGER, x, gy, z, R * 2, boss ? T * 0.8 : 0, color, (0.3 + 0.35 * blink) * Math.min(1, prog * 4), 1.3);
-          gAdd.flat(CELL.RING, x, gy + 0.02, z, R * 2 * prog, 0, lighten(color, 0.3), 0.85, 1.2);
+          gAdd.flat(CELL.DANGER, x, gy, z, R * 2, boss ? T * 0.8 : 0, PALETTE.alert, (0.3 + 0.35 * blink) * Math.min(1, prog * 4), 1.3);
+          gAdd.flat(CELL.RING, x, gy + 0.02, z, R * 2 * prog, 0, PALETTE.alertHot, 0.85, 1.2);
           if (boss) gAdd.flat(CELL.RUNE, x, gy + 0.03, z, R * 1.5, -T * 1.4 + i, color, 0.55 * prog, 1.2);
         }
       }
@@ -359,6 +361,32 @@ export class VfxArt implements FxBatches {
     this.alpha.bill(CELL.SKULL, x, y + 0.05, z, 0.55, Math.sin(T * 2) * 0.2, 0xffe0ee, 1);
     this.add.bill(CELL.STAR, x + 0.2, y + 0.3, z, 0.45, T * 3, 0xff4fa3, 0.8, 1.3);
     if (Math.random() < 0.15) this.fx.emit(CELL.HEART, P_ADD, x, y - 0.4, z, rnd(-0.3, 0.3), -0.6, rnd(-0.3, 0.3), 0.7, 0.25, 0.1, 0xff4fa3, 0xff4fa3, 0.8);
+  }
+
+  private ambAcc = [0, 0, 0];
+
+  /** Atmosfera: cinzas caindo, vagalumes espectrais e névoa rasteira em volta do jogador. */
+  ambient(stage: number, px: number, py: number, pz: number, dt: number, groundAt: (x: number, z: number) => number): void {
+    const A = AMBIENT[stage] ?? AMBIENT[1];
+    const d = this.fx.density;
+    const acc = this.ambAcc;
+    acc[0] += A.ashRate * d * dt;
+    acc[1] += A.fireflyRate * d * dt;
+    acc[2] += 1.2 * d * dt;
+    while (acc[0] >= 1) {
+      acc[0]--;
+      this.fx.emit(CELL.GLOW, stage >= 2 ? P_ADD : 0, px + rnd(-28, 28), py + rnd(8, 16), pz + rnd(-28, 28), rnd(-0.6, 0.6), rnd(-1.6, -0.8), rnd(-0.6, 0.6), rnd(5, 8), 0.18, 0.12, A.ash, A.ash, stage >= 2 ? 0.9 : 0.55, 0, 0, 0);
+    }
+    while (acc[1] >= 1) {
+      acc[1]--;
+      const x = px + rnd(-22, 22), z = pz + rnd(-22, 22);
+      this.fx.emit(CELL.GLOW, P_ADD, x, groundAt(x, z) + rnd(0.6, 2.4), z, rnd(-0.6, 0.6), rnd(-0.2, 0.4), rnd(-0.6, 0.6), rnd(3, 5), 0.32, 0.18, A.firefly, A.firefly, 0.9, 0, 0, 0);
+    }
+    while (acc[2] >= 1) {
+      acc[2]--;
+      const x = px + rnd(-26, 26), z = pz + rnd(-26, 26);
+      this.fx.emit(CELL.SMOKE, 0, x, groundAt(x, z) + 0.7, z, rnd(-0.4, 0.4), 0.05, rnd(-0.4, 0.4), rnd(7, 10), 6, 10, A.mist, A.mist, A.mistAlpha, 0, 0, rnd(-0.1, 0.1));
+    }
   }
 
   // ------------------------------------------------------------ coletáveis

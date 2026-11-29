@@ -44,6 +44,21 @@ export class EnemyStore {
   readonly facing = new Float32Array(ENEMY_CAP);
   readonly phase = new Float32Array(ENEMY_CAP);
   readonly elite = new Uint8Array(ENEMY_CAP);
+  /** Instante do primeiro acerto (-1 = intacto): mede o TTK. */
+  readonly hit0 = new Float32Array(ENEMY_CAP);
+  /** Armadura plana (subtrai de cada acerto direto). */
+  readonly armor = new Float32Array(ENEMY_CAP);
+  /** Afixos de elite (máscara AF_* em game/scaling.ts) e seus estados. */
+  readonly affix = new Uint8Array(ENEMY_CAP);
+  readonly shield = new Float32Array(ENEMY_CAP);
+  readonly shieldMax = new Float32Array(ENEMY_CAP);
+  readonly shieldT = new Float32Array(ENEMY_CAP);
+  readonly immuneT = new Float32Array(ENEMY_CAP);
+  readonly affixT = new Float32Array(ENEMY_CAP);
+  readonly wardT = new Float32Array(ENEMY_CAP);
+  readonly summonT = new Float32Array(ENEMY_CAP);
+  /** Buff da aura de um elite Profanador (s restantes). */
+  readonly buffT = new Float32Array(ENEMY_CAP);
   readonly hitCd = new Float32Array(ENEMY_CAP * HIT_SLOTS);
 }
 

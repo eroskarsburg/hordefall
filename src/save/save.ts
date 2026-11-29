@@ -1,6 +1,26 @@
+export type ColorblindMode = 'off' | 'protanopia' | 'deuteranopia' | 'tritanopia';
+
 export interface Options {
   masterVolume: number;
   sfxVolume: number;
+  musicVolume: number;
+  uiVolume: number;
+  /** Escala de resolução interna (0,5–1). */
+  renderScale: number;
+  fullscreen: boolean;
+  /** Limite de FPS (0 = sem limite / sincronizado com a tela). */
+  fpsCap: number;
+  brightness: number;
+  /** Intensidade do bloom (0 = desligado). */
+  bloom: number;
+  /** Densidade de partículas (0,25–1). */
+  particles: number;
+  showFps: boolean;
+  colorblind: ColorblindMode;
+  uiScale: number;
+  reduceFlashes: boolean;
+  /** Teclas remapeadas: ação → código de tecla. */
+  keys: Record<string, string>;
   sensitivity: number;
   invertY: boolean;
   shake: number;
@@ -37,8 +57,10 @@ const KEY = 'hordefall.save';
 
 export function defaultOptions(): Options {
   return {
-    masterVolume: 0.7, sfxVolume: 0.8, sensitivity: 1, invertY: false, shake: 1,
+    masterVolume: 0.7, sfxVolume: 0.8, musicVolume: 0.5, uiVolume: 0.7, sensitivity: 1, invertY: false, shake: 1,
     quality: 'medium', damageNumbers: true, manualAim: false,
+    renderScale: 1, fullscreen: false, fpsCap: 0, brightness: 1, bloom: 0.6, particles: 1,
+    showFps: false, colorblind: 'off', uiScale: 1, reduceFlashes: false, keys: {},
   };
 }
 
@@ -70,7 +92,7 @@ export function migrate(raw: unknown): SaveData {
     shop: { ...(r.shop ?? {}) },
     unlocked: Array.from(new Set([...FREE_HEROES, ...(r.unlocked ?? [])])),
     achievements: [...(r.achievements ?? [])],
-    options: { ...d.options, ...(r.options ?? {}) },
+    options: { ...d.options, ...(r.options ?? {}), keys: { ...(r.options?.keys ?? {}) } },
     best: { ...d.best, ...(r.best ?? {}) },
     totals: { ...d.totals, ...(r.totals ?? {}) },
     bestiary: { ...(r.bestiary ?? {}) },

@@ -16,6 +16,8 @@ import { formatNum } from '../render/overlay';
 import type { Options, SaveData } from '../save/save';
 import { iconSvg, toHex } from './icons';
 import { enemyPortrait, heroPortrait } from './portraits';
+import { BINDABLE, type BindId } from '../core/input';
+import { TIPS } from '../content/tips';
 
 export interface UIHandlers {
   play(charId: string): void;
@@ -33,6 +35,10 @@ export interface UIHandlers {
   setNightmare(n: number): void;
   endVictory(): void;
   click(): void;
+  hover(): void;
+  /** Remapeia a tecla de uma ação. */
+  rebind(id: string, code: string): void;
+  resetKeys(): void;
 }
 
 export interface ResultData {
@@ -93,10 +99,15 @@ export class UI {
   screen: string = '';
   focus = 0;
   /** Herói selecionado na tela de heróis. */
-  private selChar = 'kael';
+  selChar = 'kael';
   private bestiaryCat: EnemyCategory | 'all' = 'all';
 
   constructor(private readonly h: UIHandlers) {
+    // runas da barra de XP: camada apagada e camada acesa (recortada pelo preenchimento)
+    const RUNES = 'ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ';
+    const runeHtml = Array.from({ length: 48 }, (_, k) => `<i>${RUNES[k % RUNES.length]}</i>`).join('');
+    document.getElementById('runesDim')!.innerHTML = runeHtml;
+    document.getElementById('runesLit')!.innerHTML = runeHtml;
     this.screens.addEventListener('click', (ev) => {
       const el = (ev.target as HTMLElement).closest<HTMLElement>('[data-a]');
       if (!el || (el as HTMLButtonElement).disabled) return;
@@ -106,6 +117,24 @@ export class UI {
       const v = el.dataset.v ?? '';
       this.onAction(a, v);
     });
+    // som de metal ao passar o mouse sobre botões e cartas
+    this.screens.addEventListener('mouseover', (ev) => {
+      const el = (ev.target as HTMLElement).closest<HTMLElement>('.btn, .choice, .hero-tab, .otab, .ptab');
+      if (el && el !== this.hoverEl) {
+        this.hoverEl = el;
+        this.h.hover();
+      }
+    });
+    // remapeamento: a próxima tecla pressionada vira a nova tecla da ação
+    window.addEventListener('keydown', (ev) => {
+      if (!this.capturing) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const id = this.capturing;
+      this.capturing = null;
+      if (ev.code !== 'Escape') this.h.rebind(id, ev.code);
+      else this.options(this.lastOptions!, this.optionsBack, 'controls');
+    }, true);
     this.screens.addEventListener('input', (ev) => {
       const el = ev.target as HTMLInputElement | HTMLSelectElement;
       const key = el.dataset.opt as keyof Options | undefined;
@@ -113,9 +142,11 @@ export class UI {
       let value: unknown = el.value;
       if (el instanceof HTMLInputElement && el.type === 'checkbox') value = el.checked;
       else if (el instanceof HTMLInputElement && el.type === 'range') value = parseFloat(el.value);
+      else if (el instanceof HTMLSelectElement && el.dataset.num === '1') value = parseFloat(el.value);
       this.h.setOption(key, value as never);
       const out = this.screens.querySelector(`[data-out="${key}"]`);
       if (out && typeof value === 'number') out.textContent = `${Math.round(value * 100)}%`;
+      if (key === 'quality' || key === 'colorblind' || key === 'fullscreen') this.h.hover();
     });
   }
 
@@ -125,8 +156,8 @@ export class UI {
       case 'play': this.h.play(v); break;
       case 'shop': this.h.buyShop(v); break;
       case 'buychar': this.h.buyChar(v); break;
-      case 'selchar': this.selChar = v; this.navCb?.('chars'); break;
-      case 'bcat': this.bestiaryCat = v as EnemyCategory | 'all'; this.navCb?.('bestiary'); break;
+      case 'selchar': this.selChar = v; this.navCb?.(this.screen === 'gallery' ? 'gallery' : 'chars'); break;
+      case 'bcat': this.bestiaryCat = v as EnemyCategory | 'all'; this.progressTab = 'bestiary'; this.navCb?.('progress'); break;
       case 'resume': this.h.resume(); break;
       case 'quit': this.h.quitRun(); break;
       case 'choose': this.h.choose(+v); break;
@@ -137,10 +168,21 @@ export class UI {
       case 'nextstage': this.h.nextStage(); break;
       case 'nightmare': this.h.setNightmare(+v); break;
       case 'endvictory': this.h.endVictory(); break;
+      case 'otab': if (this.lastOptions) this.options(this.lastOptions, this.optionsBack, v); break;
+      case 'ptab': this.progressTab = v; this.navCb?.('progress'); break;
+      case 'bind': this.capturing = v; this.screens.querySelector(`[data-v="${v}"]`)?.classList.add('capturing'); break;
+      case 'resetkeys': this.h.resetKeys(); break;
+      case 'closegame': window.close(); break;
     }
   }
 
   navCb: ((v: string) => void) | null = null;
+  private hoverEl: HTMLElement | null = null;
+  private capturing: string | null = null;
+  private lastOptions: Options | null = null;
+  /** Tela de onde as Configurações foram abertas ('menu' ou 'pause'). */
+  optionsBack = 'menu';
+  private progressTab = 'shop';
 
   /** Seletor de dificuldade: Pesadelo 0..N (desbloqueia vencendo o Ato I no nível anterior). */
   private nightmareRow(save: SaveData): string {
@@ -186,28 +228,50 @@ export class UI {
   // ---------------- Menus ----------------
 
   menu(save: SaveData): void {
+    const tip = TIPS[Math.floor(Math.random() * TIPS.length)];
     this.show('menu', `
-      <div class="panel narrow menu-panel">
-        <h1 class="logo">HORDEFALL</h1>
-        <p class="tagline">A lua foi engolida. Os mortos acordaram. Sobreviva até o amanhecer.</p>
-        <div class="essence">${iconSvg('essence', 0xb388ff, { size: 22, bare: true })} ${save.essence} de essência</div>
-        <div class="menu">
-          <button class="btn primary" data-a="nav" data-v="chars">Entrar na Noite</button>
-          <button class="btn" data-a="nav" data-v="bestiary">Bestiário</button>
-          <button class="btn" data-a="nav" data-v="shop">Santuário (melhorias)</button>
-          <button class="btn" data-a="nav" data-v="ach">Conquistas</button>
-          <button class="btn" data-a="nav" data-v="options">Opções</button>
-          <button class="btn small" data-a="nav" data-v="credits">Créditos</button>
+      <div class="title-screen">
+        <div class="title-left">
+          <div class="logo-wrap"><div class="logo-smoke"></div><h1 class="logo">HORDEFALL</h1><div class="logo-runes">ᚺᛟᚱᛞᛖᚠᚨᛚᛚ</div></div>
+          <p class="tagline">A lua foi engolida. Os mortos acordaram. Sobreviva até o amanhecer.</p>
+          <nav class="title-menu">
+            <button class="btn tbtn primary" data-a="nav" data-v="chars"><span>Jogar</span></button>
+            <button class="btn tbtn" data-a="nav" data-v="gallery"><span>Personagens</span></button>
+            <button class="btn tbtn" data-a="nav" data-v="progress"><span>Progressão</span></button>
+            <button class="btn tbtn" data-a="nav" data-v="options"><span>Configurações</span></button>
+            <button class="btn tbtn" data-a="nav" data-v="credits"><span>Créditos</span></button>
+            <button class="btn tbtn" data-a="nav" data-v="quitgame"><span>Sair</span></button>
+          </nav>
+          <div class="title-foot">
+            <div class="essence">${iconSvg('essence', 0xb388ff, { size: 20, bare: true })} ${save.essence} de essência</div>
+            <p class="hint">Recorde: ${fmtTime(save.best.seconds)} · ${save.best.kills} abates · nível ${save.best.level}</p>
+          </div>
         </div>
-        <p class="hint">
-          <kbd>WASD</kbd> mover · <kbd>Mouse</kbd> câmera · <kbd>Espaço</kbd> pular · <kbd>Shift</kbd> dash · <kbd>F</kbd> habilidade<br>
-          <kbd>E</kbd> abrir baú / usar altar · <kbd>Q</kbd> mira manual · <kbd>Esc</kbd> pausar · gamepad suportado<br>
-          Melhor: ${fmtTime(save.best.seconds)} · ${save.best.kills} abates · nível ${save.best.level}
-        </p>
+        <div class="title-tip"><b>${tip.kind === 'dica' ? 'Dica' : 'Fragmento'}</b> ${esc(tip.text)}</div>
       </div>`);
   }
 
-  chars(save: SaveData): void {
+  /** Progressão: melhorias permanentes, conquistas e bestiário em abas. */
+  progress(save: SaveData): void {
+    const tab = this.progressTab;
+    const tabs = ([['shop', 'Santuário'], ['ach', 'Conquistas'], ['bestiary', 'Bestiário']] as const)
+      .map(([id, n]) => `<button class="ptab ${tab === id ? 'sel' : ''}" data-a="ptab" data-v="${id}">${n}</button>`).join('');
+    if (tab === 'ach') this.achievements(save);
+    else if (tab === 'bestiary') this.bestiary(save);
+    else this.shop(save);
+    this.screens.querySelector('.panel')?.insertAdjacentHTML('afterbegin', `<div class="ptabs">${tabs}</div>`);
+    this.screen = 'progress';
+  }
+
+  /** "Sair": tenta fechar a aba; navegadores só deixam fechar janelas abertas por script. */
+  farewell(): void {
+    this.show('farewell', `<div class="panel narrow farewell"><h1 class="logo" style="font-size:46px">A NOITE ESPERA</h1>
+      <p class="tagline">Os mortos não têm pressa. Volte quando quiser.</p>
+      <div class="row"><button class="btn" data-a="closegame">Fechar o jogo</button><button class="btn primary" data-a="nav" data-v="menu">Voltar</button></div>
+      <p class="hint">Se a aba não fechar, o navegador bloqueou o fechamento. Feche-a normalmente.</p></div>`);
+  }
+
+  chars(save: SaveData, gallery = false): void {
     if (!CHARACTERS.some((c) => c.id === this.selChar)) this.selChar = 'kael';
     const tabs = CHARACTERS.map((c) => {
       const unlocked = save.unlocked.includes(c.id);
@@ -229,8 +293,8 @@ export class UI {
     const rating = ([['Vida', c.rating.vida], ['Dano', c.rating.dano], ['Velocidade', c.rating.velocidade], ['Controle', c.rating.controle]] as const)
       .map(([n, v]) => `<div class="rate"><span>${n}</span><span class="pips5">${pips(v)}</span></div>`).join('');
 
-    this.show('chars', `<div class="panel wide">
-      <h2>Escolha seu herói</h2>
+    this.show(gallery ? 'gallery' : 'chars', `<div class="panel wide chars-panel">
+      <h2>${gallery ? 'Personagens' : 'Escolha seu herói'}</h2>
       <div class="essence">✦ ${save.essence}</div>
       <div class="hero-tabs">${tabs}</div>
       <div class="hero-sheet ${unlocked ? '' : 'locked'}" style="--hc:${col}">
@@ -319,26 +383,56 @@ export class UI {
       <div class="grid">${cards}</div><div class="tabs-back"><button class="btn small" data-a="nav" data-v="menu">Voltar</button></div></div>`);
   }
 
-  options(o: Options, back = 'menu'): void {
-    const range = (k: keyof Options, label: string, min: number, max: number, step: number) => {
+  /** Configurações em abas (tudo salvo no localStorage). */
+  options(o: Options, back = 'menu', tab = 'video'): void {
+    this.lastOptions = o;
+    this.optionsBack = back;
+    const pct = (v: number) => `${Math.round(v * 100)}%`;
+    const range = (k: keyof Options, label: string, min: number, max: number, step: number, fmt = pct) => {
       const v = o[k] as number;
-      return `<div class="opt"><span>${label} <span data-out="${k}">${Math.round(v * 100)}%</span></span>
+      return `<div class="opt"><span>${label} <span class="ov" data-out="${k}">${fmt(v)}</span></span>
         <input type="range" min="${min}" max="${max}" step="${step}" value="${v}" data-opt="${k}"></div>`;
     };
-    const check = (k: keyof Options, label: string) =>
-      `<div class="opt"><span>${label}</span><input type="checkbox" data-opt="${k}" ${o[k] ? 'checked' : ''}></div>`;
-    this.show('options', `<div class="panel narrow"><h2>Opções</h2>
-      ${range('masterVolume', 'Volume geral', 0, 1, 0.05)}
-      ${range('sfxVolume', 'Efeitos', 0, 1, 0.05)}
-      ${range('sensitivity', 'Sensibilidade', 0.2, 3, 0.05)}
-      ${range('shake', 'Tremor de tela', 0, 1.5, 0.05)}
-      <div class="opt"><span>Qualidade gráfica</span><select data-opt="quality">
-        ${(['low', 'medium', 'high'] as const).map((q) => `<option value="${q}" ${o.quality === q ? 'selected' : ''}>${{ low: 'Baixa (sem lanterna)', medium: 'Média', high: 'Alta (sombras)' }[q]}</option>`).join('')}
-      </select></div>
-      ${check('invertY', 'Inverter eixo Y')}
-      ${check('damageNumbers', 'Números de dano')}
-      ${check('manualAim', 'Mira manual (Q alterna)')}
-      <div class="tabs-back"><button class="btn small" data-a="nav" data-v="${back}">Voltar</button></div></div>`);
+    const check = (k: keyof Options, label: string, hint = '') =>
+      `<label class="opt"><span>${label}${hint ? `<small>${hint}</small>` : ''}</span><input type="checkbox" data-opt="${k}" ${o[k] ? 'checked' : ''}></label>`;
+    const select = (k: keyof Options, label: string, opts: [string | number, string][]) =>
+      `<div class="opt"><span>${label}</span><select data-opt="${k}" data-num="${typeof opts[0][0] === 'number' ? 1 : 0}">
+        ${opts.map(([v, n]) => `<option value="${v}" ${String(o[k]) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
+    const keyName = (code: string) => code.replace(/^Key/, '').replace(/^Digit/, '').replace('ShiftLeft', 'Shift').replace('ShiftRight', 'Shift dir.').replace('Space', 'Espaço').replace('ControlLeft', 'Ctrl').replace('Arrow', 'Seta ');
+    let body = '';
+    if (tab === 'video') {
+      body = `${select('quality', 'Qualidade gráfica', [['low', 'Baixa (sem lanterna, sem bloom)'], ['medium', 'Média'], ['high', 'Alta (sombras)']])}
+        ${range('renderScale', 'Resolução interna', 0.5, 1, 0.05)}
+        ${check('fullscreen', 'Tela cheia')}
+        ${select('fpsCap', 'Limite de FPS', [[0, 'Sincronizado com a tela (V-Sync)'], [30, '30'], [60, '60'], [120, '120'], [144, '144']])}
+        ${range('brightness', 'Brilho', 0.6, 1.6, 0.05)}
+        ${range('bloom', 'Bloom (brilho da magia)', 0, 1.5, 0.05)}
+        ${range('particles', 'Partículas', 0.25, 1, 0.05)}`;
+    } else if (tab === 'audio') {
+      body = `${range('masterVolume', 'Volume geral', 0, 1, 0.05)}${range('musicVolume', 'Música', 0, 1, 0.05)}
+        ${range('sfxVolume', 'Efeitos', 0, 1, 0.05)}${range('uiVolume', 'Interface', 0, 1, 0.05)}`;
+    } else if (tab === 'controls') {
+      const rows = (Object.keys(BINDABLE) as BindId[]).map((id) => {
+        const code = o.keys[id] ?? BINDABLE[id].key;
+        return `<div class="opt bind-row"><span>${BINDABLE[id].label}</span><button class="btn small keycap" data-a="bind" data-v="${id}">${esc(keyName(code))}</button></div>`;
+      }).join('');
+      body = `${rows}${range('sensitivity', 'Sensibilidade do mouse', 0.2, 3, 0.05)}${check('invertY', 'Inverter eixo Y')}
+        <div class="row left"><button class="btn small" data-a="resetkeys">Restaurar padrão</button></div>
+        <p class="hint">Clique numa tecla e pressione a nova (Esc cancela). Controle: analógicos movem e giram a câmera; A pula, B dash, LB habilidade, X interage, Start pausa.</p>`;
+    } else if (tab === 'gameplay') {
+      body = `${range('shake', 'Tremor de tela', 0, 1.5, 0.05)}${check('damageNumbers', 'Números de dano')}
+        ${check('showFps', 'Mostrar FPS')}${check('manualAim', 'Mira manual', 'Q alterna em jogo')}`;
+    } else {
+      body = `${select('colorblind', 'Modo daltônico', [['off', 'Desligado'], ['protanopia', 'Protanopia (vermelho)'], ['deuteranopia', 'Deuteranopia (verde)'], ['tritanopia', 'Tritanopia (azul)']])}
+        ${range('uiScale', 'Tamanho da interface', 0.8, 1.4, 0.05)}
+        ${check('reduceFlashes', 'Reduzir flashes', 'menos clarões, tremor e bloom')}
+        <div class="opt"><span>Idioma</span><select disabled><option>Português (Brasil)</option></select></div>`;
+    }
+    const tabs = ([['video', 'Vídeo'], ['audio', 'Áudio'], ['controls', 'Controles'], ['gameplay', 'Jogabilidade'], ['access', 'Acessibilidade']] as const)
+      .map(([id, n]) => `<button class="otab ${tab === id ? 'sel' : ''}" data-a="otab" data-v="${id}">${n}</button>`).join('');
+    this.show(back === 'pause' ? 'pause-options' : 'options', `<div class="panel options-panel"><h2>Configurações</h2>
+      <div class="otabs">${tabs}</div><div class="opt-body">${body}</div>
+      <div class="tabs-back"><button class="btn small" data-a="nav" data-v="${back}">Voltar</button></div></div>`, back === 'pause');
   }
 
   pause(w: World): void {
@@ -446,8 +540,10 @@ export class UI {
     const ach = d.newAchievements.map((id) => ACHIEVEMENTS.find((a) => a.id === id)!).map((a) => `<div class="toast good" style="animation:none">🏆 ${esc(a.name)} +✦${a.essence}</div>`).join('');
     const chars = d.unlockedChars.map((id) => `<div class="toast boss" style="animation:none">Novo herói: ${esc(CHARACTERS.find((c) => c.id === id)!.name)}</div>`).join('');
     const cause = d.killedBy ? `<p class="hint" style="margin:-6px 0 8px">Morto por: <b>${esc(d.killedBy)}</b> no Ato ${s.stage}</p>` : '';
-    const title = s.acts >= 2 ? 'Você atravessou a noite inteira!' : s.won ? 'Você viu a lua voltar!' : 'Você tombou na escuridão…';
-    this.show('results', `<div class="panel"><h2>${title}</h2>${cause}
+    const dead = !s.won && s.acts < 1;
+    const title = s.acts >= 2 ? 'VOCÊ ATRAVESSOU A NOITE' : s.won ? 'A LUA RETORNA' : 'VOCÊ CAIU';
+    const sub = s.acts >= 2 ? 'Nem o abismo conseguiu segurar você.' : s.won ? 'A horda recua por enquanto.' : 'A terra fria do cemitério guarda mais um nome.';
+    this.show('results', `<div class="panel results-panel ${dead ? 'dead' : 'won'}"><h1 class="death-title">${title}</h1><p class="tagline">${sub}</p>${cause}
       <div class="result-big"><div>${fmtTime(s.seconds)}<small>tempo</small></div><div>${s.kills}<small>abates</small></div>
       <div>${s.level}<small>nível</small></div><div>${s.acts}<small>atos vencidos</small></div><div>${s.villains}<small>vilões</small></div><div>${s.items}<small>itens</small></div>
       <div class="essence-big">${iconSvg('essence', 0xb388ff, { size: 30, bare: true })}+${d.essence}<small>essência (permanente)</small></div></div>
@@ -556,7 +652,7 @@ export class UI {
     this.set('act', 'text', w.stage > 1 ? w.stageDef.name : '');
 
     // Vida: barra principal + barra "atrasada" + cura + escudo
-    this.set('hpFill', 'width', `${(hpFrac * 100).toFixed(1)}%`);
+    this.set('hpFill', 'height', `${(hpFrac * 100).toFixed(1)}%`);
     if (this.lastHp >= 0 && p.hp > this.lastHp + 0.01) {
       this.healAcc += p.hp - this.lastHp;
       this.healT = 0.35;
@@ -574,9 +670,9 @@ export class UI {
       this.ghost = hpFrac;
     } else if (this.ghostHold > 0) this.ghostHold -= dt;
     else this.ghost = Math.max(hpFrac, this.ghost - THEME.time.ghostSpeed * dt);
-    this.set('hpGhost', 'width', `${(this.ghost * 100).toFixed(1)}%`);
+    this.set('hpGhost', 'height', `${(this.ghost * 100).toFixed(1)}%`);
     const shield = w.wallT > 0 ? 1 : p.iframes > 0.4 ? Math.min(1, p.iframes / 2) : 0;
-    this.set('hpShield', 'width', `${(shield * 100).toFixed(0)}%`);
+    this.set('hpShield', 'height', `${(shield * 100).toFixed(0)}%`);
     $('hpFrame').classList.toggle('shielded', shield > 0);
     this.set('hpText', 'text', `${Math.ceil(Math.max(0, p.hp))} / ${Math.round(maxHp)}`);
     document.body.classList.toggle('low-hp', hpFrac < 0.3);

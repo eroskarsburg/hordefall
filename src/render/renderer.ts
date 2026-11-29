@@ -6,6 +6,13 @@ import { CONE_HALF, auraRadius, laserLength, orbitRadius } from '../game/weapons
 import type { World } from '../game/world';
 import type { Bolts, SpriteFx } from './sprites';
 import { VfxArt } from './vfxStyles';
+import { MenuScene } from './menuScene';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { Ravens } from './ravens';
+import { addRimLight } from './rim';
 import { CELL } from './vfxAtlas';
 import { VFX, WEAPON_VFX, type SpellFx } from '../content/vfx';
 import type { AreaView } from './vfxStyles';
@@ -39,6 +46,19 @@ function lavaMaterial(a: Assets): THREE.MeshBasicMaterial {
     );
   };
   return m;
+}
+
+/** Corrente pendurada: 7 elos (toros alternados) descendo a partir da origem. */
+function chainGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [];
+  for (let k = 0; k < 7; k++) {
+    const g = new THREE.TorusGeometry(0.09, 0.024, 4, 8).rotateY(k % 2 ? Math.PI / 2 : 0).translate(0, -k * 0.15, 0).toNonIndexed();
+    pos.push(...(g.getAttribute('position').array as Float32Array));
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.computeVertexNormals();
+  return out;
 }
 
 /** Moeda torneada com aro elevado (de pé, gira em Y). */
@@ -110,7 +130,6 @@ export class GameRenderer {
   /** Paleta do ato atual (céu, névoa, luz). */
   private pal = stageDef(1).palette;
   private liquid: THREE.Mesh | null = null;
-  private emberT = 0;
   private readonly tc1 = new THREE.Color();
   private readonly tc2 = new THREE.Color();
   /** Ondas de choque (level up, habilidades). */
@@ -127,8 +146,11 @@ export class GameRenderer {
   private readonly eliteRings: InstanceBatch;
   private readonly gems: InstanceBatch;
   private readonly coins: InstanceBatch;
+  private readonly groundAt = (x: number, z: number) => (this.world ? this.world.terrain.height(x, z) : 0);
   /** Arte das habilidades, coletáveis e partículas (atlas procedural + sprites instanciados). */
   readonly vfx: VfxArt;
+  /** Corvos pousados que voam quando o jogador chega perto. */
+  readonly ravens = new Ravens();
   private readonly areaView: AreaView = { kind: 0, art: 0, x: 0, y: 0, z: 0, r: 0, life: 0, maxLife: 0, delay: 0, maxDelay: 0, color: 0, idx: 0 };
   get particles(): SpriteFx {
     return this.vfx.fx;
@@ -217,15 +239,53 @@ export class GameRenderer {
     this.coins = new InstanceBatch(coinGeometry(), new THREE.MeshPhongMaterial({ specular: 0xfff0b0, shininess: 110, emissive: 0x3a2200 }), PICKUP_CAP * 2);
     for (const b of [this.eliteRings, this.gems, this.coins]) this.scene.add(b.mesh);
     this.vfx = new VfxArt(this.scene);
+    this.scene.add(this.ravens.group);
 
     this.blob = new THREE.Mesh(new THREE.CircleGeometry(0.75, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false }));
     this.scene.add(this.blob);
     this.resize();
   }
 
+  /** Escala de resolução interna (0,5–1): multiplica a densidade de pixels. */
+  renderScale = 1;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private bloomAmt = 0;
+  /** Cena animada da tela inicial. */
+  menu: MenuScene | null = null;
+
+  /** Bloom moderado (só o que é muito brilhante — magia — floresce). 0 desliga. */
+  setBloom(amount: number): void {
+    this.bloomAmt = this.quality === 'low' ? 0 : amount;
+    if (this.bloomAmt <= 0) {
+      this.composer = null;
+      this.bloomPass = null;
+      return;
+    }
+    if (!this.composer) {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.45, 0.82);
+      this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
+      this.resize();
+    }
+    this.bloomPass!.strength = 0.9 * this.bloomAmt;
+  }
+
+  /** Desenha a tela inicial (cena própria). */
+  renderMenu(dt: number): void {
+    if (!this.menu) {
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+    this.menu.update(dt);
+    this.renderer.render(this.menu.scene, this.menu.camera);
+  }
+
   setQuality(q: Quality): void {
     this.quality = q;
-    const pr = Math.min(window.devicePixelRatio, q === 'high' ? 2 : q === 'medium' ? 1.25 : 0.8);
+    const pr = Math.min(window.devicePixelRatio, q === 'high' ? 2 : q === 'medium' ? 1.25 : 0.8) * this.renderScale;
     this.renderer.setPixelRatio(pr);
     this.renderer.shadowMap.enabled = q === 'high';
     this.moonLight.castShadow = q === 'high';
@@ -245,6 +305,11 @@ export class GameRenderer {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.menu?.resize(w, h);
+    if (this.composer) {
+      this.composer.setPixelRatio(this.renderer.getPixelRatio());
+      this.composer.setSize(w, h);
+    }
   }
 
   shake(amount: number): void {
@@ -254,6 +319,8 @@ export class GameRenderer {
   /** Recebe os modelos carregados e monta o visual dos inimigos (animações assadas). */
   setAssets(a: Assets): void {
     this.assets = a;
+    this.menu = new MenuScene(a);
+    this.menu.resize(window.innerWidth, window.innerHeight);
     for (const v of this.enemyVis) for (const g of v.batches) for (const b of g) this.scene.remove(b.mesh);
     this.enemyVis = ENEMIES.map((d) => {
       const art = ENEMY_ART[d.id] ?? ENEMY_ART.ghoul;
@@ -567,6 +634,58 @@ export class GameRenderer {
     DECOR_ART.candles.forEach((p, k) => this.instanceModel(p, candles[k]));
     DECOR_ART.fences.forEach((p, k) => this.instanceModel(p, fences[k]));
 
+    // estátuas e colunas tombadas, com entulho em volta (ruínas da catedral)
+    const statues: THREE.Matrix4[] = [];
+    const pillars: THREE.Matrix4[] = [];
+    const rubble: THREE.Matrix4[] = [];
+    for (let i = 0, n = 0; i < 800 && n < 70; i++) {
+      const [x, z] = randPos();
+      if (!flat(x, z) || t.biomeAt(x, z) === 'swamp') continue;
+      const s = rnd(1.1, 1.7);
+      const tilt = new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd(-0.35, 0.35), rnd(0, TAU), rnd(-0.35, 0.35)));
+      (n % 2 ? pillars : statues).push(new THREE.Matrix4().compose(new THREE.Vector3(x, t.height(x, z) - 0.25, z), tilt, new THREE.Vector3(s, s, s)));
+      rubble.push(at(x + rnd(-1.6, 1.6), z + rnd(-1.6, 1.6), rnd(0.45, 0.85)));
+      n++;
+    }
+    this.instanceModel('dg/pillar_decorated.glb', statues, 0x9a948c);
+    this.instanceModel('hw/pillar.gltf', pillars);
+    this.instanceModel('dg/rubble_large.glb', rubble);
+    // altares de velas e crânios com vela
+    scatterModels(['hw/shrine_candles.gltf', 'hw/plaque_candles.gltf', 'hw/skull_candle.gltf'], abyss ? 40 : 90, (x, z) => t.biomeAt(x, z) !== 'swamp', [1, 1.3],
+      (x, z, s) => glows.push({ x, y: t.height(x, z) + 0.6 * s, z, s: 0.25, c: 0xffb74d }));
+    // postes de caveira com correntes penduradas (e poleiro de corvos)
+    const posts: THREE.Matrix4[] = [];
+    const chainMats: THREE.Matrix4[] = [];
+    const perches: { x: number; y: number; z: number }[] = [];
+    const postH = new THREE.Box3().setFromObject(this.assets!.get('hw/post_skull.gltf').scene).max.y;
+    for (let i = 0, n = 0; i < 600 && n < 60; i++) {
+      const [x, z] = randPos();
+      if (!flat(x, z)) continue;
+      const s = rnd(1.1, 1.5);
+      const rot = rnd(0, TAU);
+      const y = t.height(x, z);
+      posts.push(at(x, z, s, rot));
+      const top = y + postH * s * 0.82;
+      for (let k = 0; k < 2; k++) {
+        const side = k ? -1 : 1;
+        const cx = x + Math.sin(rot + side * 1.2) * 0.35 * s;
+        const cz = z + Math.cos(rot + side * 1.2) * 0.35 * s;
+        chainMats.push(new THREE.Matrix4().compose(new THREE.Vector3(cx, top, cz), new THREE.Quaternion().setFromAxisAngle(up, rnd(0, TAU)), new THREE.Vector3(1, rnd(0.7, 1.2), 1)));
+      }
+      perches.push({ x, y: y + postH * s + 0.05, z });
+      n++;
+    }
+    this.instanceModel('hw/post_skull.gltf', posts);
+    if (chainMats.length) {
+      const chain = new THREE.InstancedMesh(chainGeometry(), addRimLight(new THREE.MeshLambertMaterial({ color: 0x46434c }), 0x8fa3d9, 0.35), chainMats.length);
+      chainMats.forEach((m, k) => chain.setMatrixAt(k, m));
+      chain.castShadow = true;
+      this.staticGroup.add(chain);
+    }
+    // corvos: nos postes e nas lápides
+    for (const o of t.obstacles) if (o.kind === OB_GRAVE && perches.length < 90 && Math.random() < 0.12) perches.push({ x: o.x, y: t.height(o.x, o.z) + 1.25, z: o.z });
+    this.ravens.setPerches(perches);
+
     // brilhos aditivos (chamas de vela, abóboras, lanternas)
     if (glows.length) {
       const gm = new THREE.InstancedMesh(
@@ -754,9 +873,11 @@ export class GameRenderer {
     this.drawAreas(w);
     this.drawWeapons(w, px, py, pz);
     this.drawProps(w);
+    this.ravens.update(dt, this.time, px, pz);
 
     this.vfx.end(dt);
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
   }
 
   private drawEnemies(w: World, alpha: number): void {
@@ -1027,13 +1148,7 @@ export class GameRenderer {
   /** Ambiente: brasas caindo no Ato II e rastro do dash. */
   private drawAmbient(w: World, dt: number, px: number, py: number, pz: number): void {
     const p = w.player;
-    if (w.stage >= 2) {
-      this.emberT -= dt;
-      if (this.emberT <= 0) {
-        this.emberT = 0.06;
-        this.particles.spawn(px + (Math.random() - 0.5) * 40, py + 14, pz + (Math.random() - 0.5) * 40, Math.random() < 0.5 ? 0xff6d00 : 0xffab40, 1, 0.5);
-      }
-    }
+    this.vfx.ambient(w.stage, px, py, pz, dt, this.groundAt);
     if (p.dashT > 0) this.particles.spawn(px, py + 1, pz, w.player.char.color, 3, 1.5);
   }
 

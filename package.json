@@ -9,7 +9,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "sim": "vitest run --mode sim tests/balance.sim.ts",
-    "dps": "vitest run --mode sim tests/dps.sim.ts"
+    "dps": "vitest run --mode sim tests/dps.sim.ts",
+    "scaling": "vitest run --mode sim tests/scaling.sim.ts"
   },
   "keywords": [],
   "author": "Eros Karsburg",

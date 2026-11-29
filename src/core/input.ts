@@ -2,6 +2,21 @@ export type Action =
   | 'jump' | 'dash' | 'interact' | 'ability' | 'pause' | 'toggleAim' | 'debug'
   | 'pick1' | 'pick2' | 'pick3' | 'reroll' | 'skip' | 'left' | 'right' | 'confirm';
 
+/** Ações remapeáveis (menu Configurações → Controles) e suas teclas padrão. */
+export const BINDABLE = {
+  up: { label: 'Mover para frente', key: 'KeyW' },
+  down: { label: 'Mover para trás', key: 'KeyS' },
+  left: { label: 'Mover para a esquerda', key: 'KeyA' },
+  right: { label: 'Mover para a direita', key: 'KeyD' },
+  jump: { label: 'Pular', key: 'Space' },
+  dash: { label: 'Dash / deslizar', key: 'ShiftLeft' },
+  ability: { label: 'Habilidade', key: 'KeyF' },
+  interact: { label: 'Interagir', key: 'KeyE' },
+  toggleAim: { label: 'Alternar mira', key: 'KeyQ' },
+  pause: { label: 'Pausar', key: 'KeyP' },
+} as const;
+export type BindId = keyof typeof BINDABLE;
+
 const KEY_ACTIONS: Record<string, Action> = {
   Space: 'jump', ShiftLeft: 'dash', ShiftRight: 'dash', KeyE: 'interact', KeyF: 'ability', KeyP: 'pause', Escape: 'pause',
   KeyQ: 'toggleAim', F3: 'debug', Digit1: 'pick1', Digit2: 'pick2', Digit3: 'pick3', KeyR: 'reroll', KeyX: 'skip',
@@ -28,11 +43,27 @@ export class Input {
   padConfirm = false;
   usingPad = false;
 
+  /** Teclas atuais por ação remapeável. */
+  readonly bind: Record<BindId, string> = Object.fromEntries(Object.entries(BINDABLE).map(([k, v]) => [k, v.key])) as Record<BindId, string>;
+  private keyMap: Record<string, Action> = { ...KEY_ACTIONS };
+
+  /** Aplica remapeamento (ação → código de tecla) e reconstrói o mapa de ações. */
+  setBindings(keys: Record<string, string>): void {
+    for (const id of Object.keys(BINDABLE) as BindId[]) this.bind[id] = keys[id] ?? BINDABLE[id].key;
+    const map: Record<string, Action> = { ...KEY_ACTIONS };
+    // remove as teclas padrão das ações remapeadas e aplica as novas
+    for (const id of ['jump', 'dash', 'ability', 'interact', 'toggleAim', 'pause'] as const) {
+      if (this.bind[id] !== BINDABLE[id].key) delete map[BINDABLE[id].key];
+      map[this.bind[id]] = id;
+    }
+    this.keyMap = map;
+  }
+
   constructor(private readonly target: HTMLElement) {
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
       this.down.add(e.code);
-      const a = KEY_ACTIONS[e.code];
+      const a = this.keyMap[e.code];
       if (a) {
         this.edges.add(a);
         if (e.code === 'Space' || e.code === 'F3' || e.code === 'Tab') e.preventDefault();
@@ -93,10 +124,11 @@ export class Input {
   moveAxis(): [number, number] {
     let x = 0;
     let y = 0;
-    if (this.down.has('KeyW') || this.down.has('ArrowUp')) y += 1;
-    if (this.down.has('KeyS') || this.down.has('ArrowDown')) y -= 1;
-    if (this.down.has('KeyD')) x += 1;
-    if (this.down.has('KeyA')) x -= 1;
+    const b = this.bind;
+    if (this.down.has(b.up) || this.down.has('ArrowUp')) y += 1;
+    if (this.down.has(b.down) || this.down.has('ArrowDown')) y -= 1;
+    if (this.down.has(b.right)) x += 1;
+    if (this.down.has(b.left)) x -= 1;
     if (Math.abs(this.padMoveX) > 0.18 || Math.abs(this.padMoveY) > 0.18) {
       x = this.padMoveX;
       y = -this.padMoveY;
@@ -106,11 +138,11 @@ export class Input {
   }
 
   dashHeld(): boolean {
-    return this.down.has('ShiftLeft') || this.down.has('ShiftRight') || this.padHeld(1) || this.padHeld(5);
+    return this.down.has(this.bind.dash) || this.down.has('ShiftRight') || this.padHeld(1) || this.padHeld(5);
   }
 
   jumpHeld(): boolean {
-    return this.down.has('Space') || this.padHeld(0);
+    return this.down.has(this.bind.jump) || this.padHeld(0);
   }
 
   private padHeld(b: number): boolean {

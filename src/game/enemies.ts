@@ -1,5 +1,6 @@
 import { VFX } from '../content/vfx';
-import { PLAYER, SPAWN, STILLNESS } from '../content/balance';
+import { AFFIXES, PLAYER, SPAWN, STILLNESS } from '../content/balance';
+import { updateAffixes } from './scaling';
 import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
 import { enemySpeedMult } from './items';
 import { damagePlayer, hitEnemy, killEnemy, spawnArea, spawnEnemy, spawnEnemyShot } from './combat';
@@ -29,6 +30,11 @@ export function updateEnemies(w: World, dt: number): void {
     e.flash[i] -= dt;
     e.atkT[i] -= dt;
     e.stateT[i] -= dt;
+    if (e.buffT[i] > 0) e.buffT[i] -= dt;
+    if (e.affix[i]) {
+      updateAffixes(w, i, dt);
+      if (!e.s.alive[i]) continue;
+    }
     if (e.slowT[i] > 0) {
       e.slowT[i] -= dt;
       if (e.slowT[i] <= 0) e.slowAmt[i] = 0;
@@ -174,7 +180,7 @@ export function updateEnemies(w: World, dt: number): void {
       vz = e.dvz[i];
     } else {
       const ml = Math.hypot(mvx, mvz) || 1;
-      const sp = e.speed[i] * speedMul * (1 - e.slowAmt[i]) * globalSpeed;
+      const sp = e.speed[i] * speedMul * (1 - e.slowAmt[i]) * globalSpeed * (e.buffT[i] > 0 ? AFFIXES.aura.speed : 1);
       vx = (mvx / ml) * sp;
       vz = (mvz / ml) * sp;
     }
@@ -233,7 +239,7 @@ export function updateEnemies(w: World, dt: number): void {
           explodeBomber(w, i);
           continue;
         }
-        damagePlayer(w, e.dmg[i], def.name, e.elite[i] === 1 || isBossLike(def));
+        damagePlayer(w, e.dmg[i], def.name, e.elite[i] >= 1 || isBossLike(def));
       }
     }
   }

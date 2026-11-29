@@ -81,7 +81,8 @@ export const ENEMY_DMG = { slope: 0.09 } as const;
 export const BOSS_SCALE_SHARE = 0.5;
 
 /** Modo infinito (após o chefe): crescimento exponencial suave + mais elites. */
-export const ENDLESS = { hpPerMin: 1.12, dmgPerMin: 1.07, rateRampSec: 150, eventEvery: 35 } as const;
+/** Overtime (após o chefe): escala acelerada — vida ×1,2/min, dano ×1,1/min, mais spawn e elites. */
+export const ENDLESS = { hpPerMin: 1.2, dmgPerMin: 1.1, rateRampSec: 90, eventEvery: 25 } as const;
 
 /** Elites: multiplicadores sobre o inimigo base. */
 export const ELITE = { hp: 10, dmg: 1.5, speed: 1.08, radius: 1.5, scale: 1.6, xp: 12, kbResistMin: 0.6 } as const;
@@ -312,3 +313,119 @@ export const NIGHTMARE = { max: 5, hp: 0.2, dmg: 0.12, rate: 0.1, essence: 0.25 
 
 /** Essência = (min(ouro, cap)·kOuro + abates/kAbates + minutos·kMin) · (vitória? kVitória) · pesadelo */
 export const ESSENCE = { goldCap: 1500, perGold: 0.2, killsPer: 30, perMinute: 6, winMult: 1.5, perAct: 0.5 } as const;
+
+// ---------------------------------------------------------------------------
+// ESCALA ADAPTATIVA (Fase 1 do rebalanceamento) — ver src/game/scaling.ts
+// ---------------------------------------------------------------------------
+
+/** Curva (minuto → valor), interpolada em escala logarítmica entre os pontos. */
+export type Curve = [number, number][];
+
+/**
+ * ÍNDICE DE PODER DO JOGADOR
+ *   IP = (DPS/DPS*)^wd · (EHP/EHP*)^we · (nível/nível*)^wl · (itens/itens*)^wi
+ * onde X* é a "linha de poder esperada" no minuto (calibrada com a build média em `npm run scaling`).
+ *   DPS  = média móvel exponencial do dano causado (janela `dpsWindowSec`)
+ *   EHP  = vida máx · (1 + armadura/armorK) · (1 + 20·regen/vida + 4·roubo de vida)
+ *   itens = Σ cópias · (raridade + 1)
+ */
+export const POWER_INDEX = {
+  expectedDps: [[0, 25], [1, 45], [2, 95], [3, 145], [5, 330], [7, 860], [10, 2000], [12, 3400], [15, 8000], [20, 15500], [25, 40000], [30, 80000], [60, 900000]] as Curve,
+  expectedLevel: [[0, 1], [1, 4], [2, 8], [3, 10], [5, 15], [7, 22], [10, 32], [12, 38], [15, 46], [20, 54], [25, 61], [30, 68], [60, 110]] as Curve,
+  expectedEhp: [[0, 100], [5, 120], [10, 140], [15, 220], [20, 245], [30, 300], [60, 500]] as Curve,
+  expectedItems: [[0, 1], [1, 2], [3, 6], [5, 20], [7, 34], [10, 55], [12, 70], [15, 84], [20, 103], [25, 125], [30, 140], [60, 200]] as Curve,
+  weights: { dps: 0.55, ehp: 0.2, level: 0.1, items: 0.15 },
+  dpsWindowSec: 15,
+  activeFromMin: 2,
+} as const;
+
+/**
+ * Multiplicador adaptativo da horda a partir do IP:
+ * - zona morta [deadLo, deadHi] → 1 (quem está na linha joga o jogo "de tabela")
+ * - acima: 1 + (IP − deadHi)·gainUp ; abaixo: 1 − (deadLo − IP)·gainDown
+ * - limitado a [min, max] e interpolado (sobe devagar, desce mais rápido).
+ * Como cada canal recebe só uma fração do excesso (shares), builds fortes continuam fortes.
+ */
+export const ADAPTIVE = {
+  deadLo: 0.9, deadHi: 1.15, gainUp: 0.9, gainDown: 0.8,
+  min: 0.85, max: 2.5,
+  lerpUpPerSec: 0.03, lerpDownPerSec: 0.08,
+  /** Fração do multiplicador aplicada em cada canal. */
+  shares: { hp: 1, dmg: 0.45, rate: 0.25, elite: 1 },
+  /** Chefes, vilões e elites usam o IP direto (limitado) para mirar o TTK alvo. */
+  bossMin: 0.35, bossMax: 2.5,
+} as const;
+
+/** TTK alvo (s) por categoria, usado para a vida de elites, campeões/vilões e chefes. */
+export const TTK_TARGET = {
+  elite: 4.5, mini: 30, boss: 90,
+  /** Fração do DPS total que costuma cair num alvo único (o resto vai para a horda). */
+  focusShare: { elite: 0.3, mini: 0.45, boss: 0.55 },
+} as const;
+
+/** Velocidade dos inimigos cresce pouco com o tempo e tem teto. */
+export const ENEMY_SPEED = { perMin: 0.008, cap: 1.2 } as const;
+
+/** Elites ao longo do tempo: chance por spawn = base + perMin·m (teto), × multiplicador adaptativo. */
+export const ELITE_SPAWN = { fromMin: 4, base: 0.001, perMin: 0.0004, cap: 0.012, twoAffixesFromMin: 12, xpMult: 2, goldPiles: 3 } as const;
+
+/**
+ * Armadura plana dos inimigos: cada acerto direto perde `armadura` de dano (mínimo minFrac do golpe).
+ * armadura = rampa(m) · vidaComum(m) · mult(categoria/comportamento). DoTs (queimadura) ignoram armadura:
+ * builds de fogo e veneno viram resposta natural a hordas blindadas.
+ */
+export const ARMOR = {
+  fromMin: 8, fullAtMin: 16, pctOfCommonHp: 0.035, minFrac: 0.25, elite: 1.5, boss: 2,
+  byCategory: { undead: 1, spirit: 0, beast: 0.6, aberration: 1.2, occult: 0.6, demon: 1.4, infernal: 1.4, villain: 1.5, boss: 2 } as Record<string, number>,
+} as const;
+
+/** Elemento de cada tipo de arma. */
+export const WEAPON_ELEMENT: Record<string, string> = {
+  bolt: 'arcane', orbit: 'physical', aura: 'fire', chain: 'lightning', pool: 'poison',
+  boomerang: 'physical', cone: 'fire', mine: 'fire', rain: 'physical', laser: 'arcane',
+};
+
+/** Resistências por categoria (fração do dano anulada; negativo = fraqueza). */
+export const RESIST: Record<string, Record<string, number>> = {
+  undead: { poison: 0.4, fire: -0.2 },
+  spirit: { physical: 0.5, arcane: -0.25 },
+  beast: { fire: -0.25, poison: -0.15 },
+  aberration: { lightning: 0.35, physical: 0.15 },
+  occult: { arcane: 0.4, physical: -0.15 },
+  demon: { fire: 0.6, lightning: -0.2 },
+  infernal: { fire: 0.6, poison: 0.2, physical: -0.15 },
+};
+
+/**
+ * Afixos de elite (1 afixo; 2 a partir de ELITE_SPAWN.twoAffixesFromMin):
+ * - shielded: escudo de `shieldPct` da vida que regenera após `regenDelay` s sem levar dano
+ * - volatile: ao morrer, explosão telegrafada (`delay` s) com `dmgMult` × o dano do elite
+ * - aura: inimigos num raio ficam mais rápidos e levam menos dano
+ * - summoner: invoca `count` lacaios a cada `every` s
+ * - warded: fica imune por `duration` s a cada `every` s
+ */
+export const AFFIXES = {
+  shielded: { shieldPct: 0.5, regenDelay: 3, regenPerSec: 0.3 },
+  volatile: { radius: 4.2, delay: 0.9, dmgMult: 2.5 },
+  aura: { radius: 7, speed: 1.25, dmgTaken: 0.7 },
+  summoner: { every: 5, count: 3 },
+  warded: { every: 6, duration: 1.6 },
+} as const;
+
+/** Campeões (minichefes) periódicos: um elite de 2 afixos com vida de minichefe. */
+export const CHAMPION = { firstAtSec: 300, everySec: 240, scale: 1.25, hpMult: 2.5, dmgMult: 1.1 } as const;
+
+/**
+ * Soft caps (retorno decrescente): acima de `knee`, v → knee + (max − knee)·(1 − e^(−(v − knee)/(max − knee))).
+ */
+export const SOFT_CAPS: Record<string, [number, number]> = {
+  critChance: [0.5, 0.85],
+  lifesteal: [0.08, 0.2],
+  attackSpeed: [2.2, 3.5],
+  area: [2.5, 4],
+  duration: [2.5, 4],
+  moveSpeed: [16, 22],
+  armor: [60, 110],
+  regen: [5, 10],
+  critDamage: [3.5, 5],
+};

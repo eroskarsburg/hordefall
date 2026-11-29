@@ -1,37 +1,56 @@
 import { VFX } from '../content/vfx';
-import { BOSS_SCALE_SHARE, COMBAT, DIRECTOR_XP_DAMPING, DROPS, ELITE } from '../content/balance';
+import { BOSS_SCALE_SHARE, CHAMPION, COMBAT, DIRECTOR_XP_DAMPING, DROPS, ELITE, ELITE_SPAWN, ENEMY_SPEED } from '../content/balance';
+import { adaptiveFor, bossPowerMult, eliteChance, enemyArmor, mitigate, onAffixDeath, rollAffixes } from './scaling';
 import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
 import { enemyScaling } from '../content/waves';
 import { ITEM_SLOT, itemDamageMult, onItemHit, onItemHurt, onItemKill, superCritChance } from './items';
 import {
-  AR_BLAST, HIT_SLOTS, PK_STRAIGHT, PU_GOLD, PU_HEART, PU_MAGNET, PU_XP,
+  AR_BLAST, AR_TELEGRAPH, HIT_SLOTS, PK_STRAIGHT, PU_GOLD, PU_HEART, PU_MAGNET, PU_XP,
 } from './stores';
 import type { World } from './world';
 
 // ---------------- Spawns ----------------
 
-export function spawnEnemy(w: World, defIdx: number, x: number, z: number, elite = false): number {
+/**
+ * Cria um inimigo. elite: 0/false comum · 1/true elite (de evento: deixa baú) · 2 campeão (minichefe com 2 afixos)
+ * · 3 elite errante (surge sozinho com o tempo: sem baú, menos XP — evita a bola de neve de itens).
+ */
+export function spawnEnemy(w: World, defIdx: number, x: number, z: number, elite: boolean | number = false): number {
   const e = w.enemies;
   const i = e.s.alloc();
   if (i < 0) return -1;
   const def = ENEMIES[defIdx];
   const sc = enemyScaling(w.scalingCtx());
-  const eliteHp = elite ? ELITE.hp : 1;
+  const isBoss = isBossLike(def);
+  // Camada A: elites também surgem sozinhos com o tempo (chance × multiplicador adaptativo)
+  let lvl = elite === true ? 1 : elite === false ? 0 : elite;
+  if (!lvl && !isBoss && def.behavior !== 'summoner' && w.rng.next() < eliteChance(w)) lvl = 3;
+  const eliteHp = lvl ? ELITE.hp : 1;
   e.type[i] = defIdx;
   e.x[i] = e.px[i] = x;
   e.z[i] = e.pz[i] = z;
   e.y[i] = e.py[i] = w.terrain.height(x, z);
   e.kbx[i] = e.kbz[i] = 0;
   e.dvx[i] = e.dvz[i] = e.dashT[i] = 0;
-  // Chefes escalam pela metade: a luta não deve virar esponja de dano.
-  const isBoss = isBossLike(def);
-  const hpMul = isBoss ? 1 + (sc.hp - 1) * BOSS_SCALE_SHARE : sc.hp;
-  e.maxHp[i] = e.hp[i] = def.hp * hpMul * eliteHp;
+  // Vida: comuns pela curva de tempo (Camada A) × multiplicador adaptativo (Camada B, em sc.hp).
+  // Elites, campeões, vilões e chefes: vida-base (calibrada para o TTK alvo de um jogador na linha)
+  // × Índice de Poder limitado — quem está muito acima da linha enfrenta chefes proporcionais.
+  let hp = def.hp * (isBoss ? 1 + (sc.hp / adaptiveFor(w, 'hp') - 1) * BOSS_SCALE_SHARE : sc.hp / adaptiveFor(w, 'hp')) * eliteHp;
+  if (isBoss || lvl) hp *= bossPowerMult(w) * (lvl === 2 ? CHAMPION.hpMult : 1);
+  else hp *= adaptiveFor(w, 'hp');
+  e.maxHp[i] = e.hp[i] = hp;
   // Chefes/vilões também escalam o dano pela metade: o perigo vem dos padrões, não de números.
-  e.dmg[i] = def.damage * (isBoss ? 1 + (sc.dmg - 1) * BOSS_SCALE_SHARE : sc.dmg) * (elite ? ELITE.dmg : 1);
-  e.speed[i] = def.speed * (elite ? ELITE.speed : 1) * w.rng.range(0.92, 1.08);
-  e.radius[i] = def.radius * (elite ? ELITE.radius : 1);
-  e.scale[i] = def.scale * (elite ? ELITE.scale : 1);
+  e.dmg[i] = def.damage * (isBoss ? 1 + (sc.dmg - 1) * BOSS_SCALE_SHARE : sc.dmg) * (lvl ? ELITE.dmg : 1) * (lvl === 2 ? CHAMPION.dmgMult : 1);
+  // velocidade cresce pouco com o tempo e tem teto
+  const spT = Math.min(ENEMY_SPEED.cap, 1 + ENEMY_SPEED.perMin * w.powerMinutes());
+  e.speed[i] = def.speed * (lvl ? ELITE.speed : 1) * (isBoss ? 1 : spT) * w.rng.range(0.92, 1.08);
+  e.radius[i] = def.radius * (lvl ? ELITE.radius : 1) * (lvl === 2 ? CHAMPION.scale : 1);
+  e.scale[i] = def.scale * (lvl ? ELITE.scale : 1) * (lvl === 2 ? CHAMPION.scale : 1);
+  e.armor[i] = enemyArmor(w, def, lvl, def.hp * sc.hp);
+  e.affix[i] = 0;
+  e.shield[i] = e.shieldMax[i] = e.shieldT[i] = e.immuneT[i] = e.buffT[i] = 0;
+  e.wardT[i] = 3;
+  e.summonT[i] = 3;
   e.flash[i] = 0;
   e.burnT[i] = e.burnDps[i] = e.burnTick[i] = 0;
   e.burnSlot[i] = -1;
@@ -41,7 +60,9 @@ export function spawnEnemy(w: World, defIdx: number, x: number, z: number, elite
   e.state[i] = 0;
   e.facing[i] = 0;
   e.phase[i] = w.rng.range(0, Math.PI * 2);
-  e.elite[i] = elite ? 1 : 0;
+  e.elite[i] = lvl;
+  e.hit0[i] = -1;
+  if (lvl) rollAffixes(w, i, lvl === 2 || w.time / 60 >= ELITE_SPAWN.twoAffixesFromMin ? 2 : 1);
   e.hitCd.fill(0, i * HIT_SLOTS, i * HIT_SLOTS + HIT_SLOTS);
   return i;
 }
@@ -162,6 +183,7 @@ export function hitEnemy(
   const e = w.enemies;
   if (!e.s.alive[i]) return 0;
   const st = w.player.stats;
+  if (e.hit0[i] < 0) e.hit0[i] = w.time;
   let dmg = base;
   let crit = false;
   let superCrit = false;
@@ -179,6 +201,9 @@ export function hitEnemy(
   const def = ENEMIES[e.type[i]];
   if (w.relic === 'holy_rosary' && (e.elite[i] || isBossLike(def))) dmg *= 1.3;
   dmg *= itemDamageMult(w, i, def);
+  // defesas: imunidade, resistência por elemento, armadura plana (só golpe direto), aura e escudo
+  dmg = mitigate(w, i, dmg, slot, canCrit);
+  if (dmg <= 0 && e.immuneT[i] > 0) return 0;
   w.recentDmg += dmg;
   e.hp[i] -= dmg;
   e.flash[i] = 0.09;
@@ -228,8 +253,18 @@ export function killEnemy(w: World, i: number, slot: number, dropLoot = true): v
   const def = ENEMIES[e.type[i]];
   const x = e.x[i];
   const z = e.z[i];
-  const elite = e.elite[i] === 1;
+  const elite = e.elite[i] >= 1;
+  const champion = e.elite[i] === 2;
+  const wanderer = e.elite[i] === 3;
   const burning = e.burnT[i] > 0;
+  if (e.hit0[i] >= 0) {
+    const c = def.behavior === 'boss' ? 3 : def.behavior === 'miniboss' || def.behavior === 'villain' || champion ? 2 : elite ? 1 : 0;
+    const tk = w.time - e.hit0[i];
+    w.ttkSum[c] += tk;
+    w.ttkN[c]++;
+    w.ttkEma[c] = w.ttkN[c] === 1 ? tk : w.ttkEma[c] + (tk - w.ttkEma[c]) * (c === 0 ? 0.05 : 0.3);
+  }
+  if (e.affix[i]) onAffixDeath(w, i, (tx, tz, r, delay, dmg, color, art) => spawnArea(w, AR_TELEGRAPH, tx, tz, r, 0.2, delay, dmg, -1, color, { art }));
   e.s.release(i);
   w.player.kills++;
   const wid = weaponIdForSlot(w, slot);
@@ -248,8 +283,9 @@ export function killEnemy(w: World, i: number, slot: number, dropLoot = true): v
   onItemKill(w, x, z, elite || isBossLike(def));
 
   if (dropLoot) {
-    const damp = DIRECTOR_XP_DAMPING ? 1 / Math.max(1, w.spawner.director) : 1;
-    const xp = def.xp * (elite ? ELITE.xp : 1) * (w.bloodMoon > 0 ? 1.5 : 1) * damp;
+    // inimigos extras (diretor e camada adaptativa) valem menos XP: sem bola de neve
+    const damp = DIRECTOR_XP_DAMPING ? 1 / Math.max(1, w.spawner.director * adaptiveFor(w, 'rate')) : 1;
+    const xp = def.xp * (wanderer ? ELITE_SPAWN.xpMult : elite ? ELITE.xp : 1) * (w.bloodMoon > 0 ? 1.5 : 1) * damp;
     if (xp >= DROPS.bigXpSplit) {
       for (let k = 0; k < 10; k++) spawnPickup(w, PU_XP, x + w.rng.range(-3, 3), z + w.rng.range(-3, 3), xp / 10);
     } else spawnPickup(w, PU_XP, x, z, xp);
@@ -258,7 +294,7 @@ export function killEnemy(w: World, i: number, slot: number, dropLoot = true): v
     if (w.rng.next() < DROPS.heartChance) spawnPickup(w, PU_HEART, x, z, 20);
     if (w.rng.next() < DROPS.magnetChance) spawnPickup(w, PU_MAGNET, x, z, 0);
     if (elite) {
-      for (let k = 0; k < DROPS.eliteGoldPiles; k++) spawnPickup(w, PU_GOLD, x + w.rng.range(-2, 2), z + w.rng.range(-2, 2), Math.round(DROPS.eliteGoldValue * gg));
+      for (let k = 0; k < (wanderer ? ELITE_SPAWN.goldPiles : DROPS.eliteGoldPiles); k++) spawnPickup(w, PU_GOLD, x + w.rng.range(-2, 2), z + w.rng.range(-2, 2), Math.round(DROPS.eliteGoldValue * gg));
     }
   }
 
@@ -273,9 +309,10 @@ export function killEnemy(w: World, i: number, slot: number, dropLoot = true): v
     w.addChest(x, z, true, 'gold');
     w.fx.toast('O Mímico deixou o tesouro de verdade para trás.', 'good');
   }
-  if (elite && !isBossLike(def)) {
-    w.addChest(x, z, true, 'elite');
-    w.fx.toast(`${def.name} de elite derrotado! Um baú gratuito apareceu.`, 'good');
+  if (elite && !wanderer && !isBossLike(def)) {
+    w.addChest(x, z, true, champion ? 'gold' : 'elite');
+    w.fx.toast(champion ? `Campeão ${def.name} derrotado! Um relicário apareceu.` : `${def.name} de elite derrotado! Um baú gratuito apareceu.`, 'good');
+    if (champion) w.minibossKilled = true;
     w.fx.hitstop(0.06);
   }
 

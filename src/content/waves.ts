@@ -94,8 +94,7 @@ export function enemyScaling(c: ScalingCtx): { hp: number; dmg: number } {
   const seg = segmentAt(m, c.waves);
   const target = expectedDps(mp) * pressureAt(mp);
   let hp = Math.max(ENEMY_HP.floor, target / (seg.rate * segmentAvgHp(seg)));
-  const expected = ENEMY_HP.expectedLevel.a + ENEMY_HP.expectedLevel.b * mp;
-  hp *= 1 + ENEMY_HP.perLevelAhead * Math.max(0, c.playerLevel - expected);
+  // (o 'nível acima do esperado' agora entra no Índice de Poder — ver game/scaling.ts)
   let dmg = 1 + ENEMY_DMG.slope * mp;
   if (c.endlessSec > 0) {
     const extra = c.endlessSec / 60;

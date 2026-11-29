@@ -2,7 +2,7 @@ import type { SpellFx } from '../content/vfx';
 export type SfxName =
   | 'hit' | 'crit' | 'kill' | 'gem' | 'gold' | 'levelup' | 'hurt' | 'explode' | 'shoot'
   | 'zap' | 'chest' | 'shrine' | 'boss' | 'dash' | 'jump' | 'heal' | 'evolve' | 'warn' | 'click'
-  | 'growl' | 'blink' | 'bell' | 'ability' | 'altar' | 'villainDown' | 'heartbeat' | 'itemGet';
+  | 'growl' | 'blink' | 'bell' | 'ability' | 'altar' | 'villainDown' | 'heartbeat' | 'itemGet' | 'caw' | 'thunder' | 'uiHover' | 'uiConfirm' | 'uiOpen';
 
 /** Interface entre a simulação e a apresentação (render/áudio/UI). */
 export interface FxSink {

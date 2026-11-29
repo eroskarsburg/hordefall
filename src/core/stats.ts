@@ -61,6 +61,16 @@ export function scaleModifier(m: Modifier, k: number): Modifier {
   return out;
 }
 
+/** Soft caps globais (configurados a partir de content/balance.ts): stat → [joelho, máximo]. */
+export const STAT_SOFT_CAPS: Partial<Record<StatId, [number, number]>> = {};
+
+/** Retorno decrescente acima do joelho: aproxima-se do máximo sem passar. */
+export function softCap(v: number, knee: number, max: number): number {
+  if (v <= knee) return v;
+  const span = max - knee;
+  return knee + span * (1 - Math.exp(-(v - knee) / span));
+}
+
 /** Ficha de atributos com cache; `version` muda a cada alteração. */
 export class StatSheet {
   readonly mods: Modifier[] = [];
@@ -96,6 +106,10 @@ export class StatSheet {
     this.cache.moveSpeed = Math.max(2, this.cache.moveSpeed);
     // piso: tomos malditos + Pacto de Sangue não podem zerar a vida
     this.cache.maxHp = Math.max(20, this.cache.maxHp);
+    for (const id in STAT_SOFT_CAPS) {
+      const c = STAT_SOFT_CAPS[id as StatId]!;
+      this.cache[id as StatId] = softCap(this.cache[id as StatId], c[0], c[1]);
+    }
     this.dirty = false;
   }
 }

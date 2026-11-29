@@ -1,3 +1,5 @@
+import { addRimLight } from './rim';
+import { PALETTE } from '../content/palette';
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -262,7 +264,8 @@ function bakeModel(g: GLTF, o: BakeOptions): BakedModel {
 /** Material padrão para um grupo assado. */
 export function bakedMaterial(g: BakedGroup): THREE.Material {
   if (g.glow) return new THREE.MeshBasicMaterial({ vertexColors: true });
-  return new THREE.MeshLambertMaterial({ vertexColors: true, map: g.map ?? null });
+  // rim light frio: a silhueta do monstro se destaca do chão escuro (legibilidade)
+  return addRimLight(new THREE.MeshLambertMaterial({ vertexColors: true, map: g.map ?? null }), PALETTE.rimEnemy, 0.5);
 }
 
 // ---------------- Heróis animados ----------------
@@ -359,6 +362,7 @@ export function makeHero(a: Assets, charId: string): HeroRig {
     const mesh = n as THREE.Mesh;
     if (mesh.isMesh) {
       mesh.castShadow = true;
+      mesh.material = addRimLight((mesh.material as THREE.Material).clone(), PALETTE.rimHero, 0.45);
       if (look.recolor) {
         const m = (mesh.material as THREE.MeshStandardMaterial).clone();
         if (m.map) m.map = gothTexture(m.map);
