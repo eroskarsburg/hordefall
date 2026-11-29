@@ -24,7 +24,7 @@ export const MODEL_FILES = [
   'kk/Mage.glb', 'kk/Knight.glb', 'kk/Rogue.glb', 'kk/Rogue_Hooded.glb', 'kk/Barbarian.glb',
   // masmorra (KayKit)
   'dg/chest.glb', 'dg/chest_gold.glb', 'dg/torch_lit.glb', 'dg/candle_triple.glb', 'dg/pillar_decorated.glb',
-  'dg/barrel_large.glb', 'dg/rubble_large.glb', 'dg/banner_patternA_red.glb', 'dg/sword_shield_broken.glb', 'dg/coin.glb',
+  'dg/barrel_large.glb', 'dg/rubble_large.glb', 'dg/banner_patternA_red.glb', 'dg/sword_shield_broken.glb',
   // cemitério (KayKit Halloween)
   ...['arch', 'bone_A', 'bone_B', 'candle_triple', 'coffin', 'coffin_decorated', 'crypt', 'fence', 'fence_broken', 'fence_pillar',
     'grave_A', 'grave_A_destroyed', 'grave_B', 'gravemarker_A', 'gravemarker_B', 'gravestone', 'lantern_standing', 'pillar',

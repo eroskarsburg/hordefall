@@ -61,6 +61,7 @@ Cada push em `main` publica o jogo no GitHub Pages pelo workflow `.github/workfl
 - **Anti-`parado mata tudo`**: diretor por saturação (mais inimigos quando a tela esvazia), **Mãos da Cova** (ficar parado atrai mãos que agarram) e **Embalo** (correr dá até +20% de dano).
 - **Pesadelo 1–5**: mais vida, dano e spawn, com mais essência. Desbloqueia ao vencer.
 - **HUD polida**: vida com dano atrasado, cura, escudo e batimento em vida baixa; XP com brilho; level up com flash, onda e câmera lenta; cartas com números `Dano: 12 → 15`; moedas 3D quicando com ímã e contador rolante; ícones com raridade, recarga radial e tooltips; números de dano por tipo; barra de chefe com fases. Cores, tempos e easings em `src/ui/theme.ts`.
+- **Arte das habilidades**: atlas procedural próprio com 32 desenhos (runas, caveiras, chamas, mãos esqueléticas, almas, lâminas...) renderizado em sprites instanciados. Cada arma, evolução, item, magia de herói, tiro inimigo, telegrafia e coletável tem arte própria. Mapeamento em `docs/ARTE-DE-HABILIDADES.md`.
 - **Meta-progressão**: a essência ganha nas runs compra melhorias permanentes, rerolls, banimentos, pulos e revive. São 11 conquistas. O save fica no `localStorage` com versionamento e migração.
 
 ## Arquitetura
@@ -114,6 +115,7 @@ Stats efetivos de arma (`src/game/weaponStats.ts`):
 | `?debug` | abre o overlay F3 |
 | `?dev` | habilita o painel de balanceamento (F4): +nível, ouro, itens, spawn, vilão, ir ao chefe, Ato II |
 | `?act2` | começa direto no Ato II |
+| `?weapons=arcane_storm,soul_swamp` | começa com essas armas (até 6) no nível máximo |
 | `?nightmare=3` | começa no nível de pesadelo 3 |
 
 Balanceamento: todos os números em `src/content/balance.ts`; `npm run sim` (bot joga com cada herói, log em `balance.log`; `SIM_SEEDS=1,2,3`) e `npm run dps` (DPS por arma). Documentação em `docs/balanceamento/`.

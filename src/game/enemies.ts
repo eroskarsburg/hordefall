@@ -1,3 +1,4 @@
+import { VFX } from '../content/vfx';
 import { PLAYER, SPAWN, STILLNESS } from '../content/balance';
 import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
 import { enemySpeedMult } from './items';
@@ -124,7 +125,7 @@ export function updateEnemies(w: World, dt: number): void {
         if (e.state[i] === 0 && dist < 3.4) {
           e.state[i] = 1;
           e.stateT[i] = 0.85;
-          spawnArea(w, AR_TELEGRAPH, e.x[i], e.z[i], 3.6, 0.2, 0.85, 0, -1, 0xff5722);
+          spawnArea(w, AR_TELEGRAPH, e.x[i], e.z[i], 3.6, 0.2, 0.85, 0, -1, 0xff5722, { art: VFX.SLAM });
           w.fx.sfx('warn');
         }
         if (e.state[i] === 1) {

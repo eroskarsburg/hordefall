@@ -1,3 +1,4 @@
+import { VFX } from '../content/vfx';
 import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
 import { spawnArea, spawnEnemy, spawnEnemyShot } from './combat';
 import { AR_TELEGRAPH } from './stores';
@@ -103,7 +104,7 @@ export function updateBosses(w: World, dt: number): void {
         for (let k = 0; k < n; k++) {
           const a = (k / Math.max(1, n - 1)) * TAU;
           const d = k === 0 ? 0 : 6;
-          spawnArea(w, AR_TELEGRAPH, p.x + Math.sin(a) * d + p.vx * 0.4, p.z + Math.cos(a) * d + p.vz * 0.4, r, 0.2, 1.1, dmg * 1.2, -1, def.glow ?? 0xff1744);
+          spawnArea(w, AR_TELEGRAPH, p.x + Math.sin(a) * d + p.vx * 0.4, p.z + Math.cos(a) * d + p.vz * 0.4, r, 0.2, 1.1, dmg * 1.2, -1, def.glow ?? 0xff1744, { art: VFX.BOSS_SLAM });
         }
         w.fx.sfx('warn');
         break;
@@ -113,7 +114,7 @@ export function updateBosses(w: World, dt: number): void {
         const off = w.rng.range(0, TAU);
         for (let k = 0; k < n; k++) {
           const a = off + (k / n) * TAU;
-          spawnEnemyShot(w, e.x[i], e.y[i] + 1.5, e.z[i], Math.sin(a), Math.cos(a), 11 + phase * 2, dmg * 0.6, def.glow);
+          spawnEnemyShot(w, e.x[i], e.y[i] + 1.5, e.z[i], Math.sin(a), Math.cos(a), 11 + phase * 2, dmg * 0.6, def.glow, VFX.BOSS_SHOT);
         }
         w.fx.sfx('shoot');
         break;
@@ -152,7 +153,7 @@ export function updateBosses(w: World, dt: number): void {
         for (let ring = 0; ring < 3; ring++) {
           for (let k = 0; k < n; k++) {
             const a = off + (k / n) * TAU + ring * 0.2;
-            spawnEnemyShot(w, e.x[i], e.y[i] + 1.5, e.z[i], Math.sin(a), Math.cos(a), 6 + ring * 3, dmg * 0.5, def.glow);
+            spawnEnemyShot(w, e.x[i], e.y[i] + 1.5, e.z[i], Math.sin(a), Math.cos(a), 6 + ring * 3, dmg * 0.5, def.glow, VFX.BOSS_SHOT);
           }
         }
         w.fx.sfx('shoot');
@@ -163,7 +164,7 @@ export function updateBosses(w: World, dt: number): void {
         for (let k = 0; k < n; k++) {
           const a = w.rng.range(0, TAU);
           const d = k === 0 ? 0 : w.rng.range(3, 11);
-          spawnArea(w, AR_TELEGRAPH, p.x + Math.sin(a) * d, p.z + Math.cos(a) * d, 3.2, 0.2, 1.0 + k * 0.08, dmg, -1, def.glow ?? 0x76ff03);
+          spawnArea(w, AR_TELEGRAPH, p.x + Math.sin(a) * d, p.z + Math.cos(a) * d, 3.2, 0.2, 1.0 + k * 0.08, dmg, -1, def.glow ?? 0x76ff03, { art: VFX.BOSS_SLAM });
         }
         w.fx.sfx('warn');
         break;

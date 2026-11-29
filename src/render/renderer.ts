@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { ENEMIES, isBossLike } from '../content/enemies';
-import { ENEMY_CAP, PROJ_CAP, PICKUP_CAP, AREA_CAP, AR_BLAST, AR_MINE, AR_POOL, AR_STRIKE, AR_TELEGRAPH, PU_GOLD, PU_HEART, PU_MAGNET, PU_XP } from '../game/stores';
+import { ENEMY_CAP, PICKUP_CAP, PU_GOLD, PU_HEART, PU_MAGNET, PU_XP } from '../game/stores';
 import { LIQUID_Y, MAP_HALF, OB_GRAVE, PLAY_HALF, type Terrain } from '../game/terrain';
 import { CONE_HALF, auraRadius, laserLength, orbitRadius } from '../game/weapons';
 import type { World } from '../game/world';
-import { Cones, Lightning, Particles } from './effects';
+import type { Bolts, SpriteFx } from './sprites';
+import { VfxArt } from './vfxStyles';
+import { CELL } from './vfxAtlas';
+import { VFX, WEAPON_VFX, type SpellFx } from '../content/vfx';
+import type { AreaView } from './vfxStyles';
 import { InstanceBatch, hexToRgb } from './instancing';
 import { altarModel, campfireModel, lairModel, shrineModel } from './models';
 import { stageDef } from '../content/stages';
@@ -35,6 +39,33 @@ function lavaMaterial(a: Assets): THREE.MeshBasicMaterial {
     );
   };
   return m;
+}
+
+/** Moeda torneada com aro elevado (de pé, gira em Y). */
+function coinGeometry(): THREE.BufferGeometry {
+  const prof = [[0, 0.03], [0.2, 0.03], [0.23, 0.05], [0.29, 0.05], [0.32, 0.02], [0.32, -0.02], [0.29, -0.05], [0.23, -0.05], [0.2, -0.03], [0, -0.03]].map(([x, y]) => new THREE.Vector2(x, y));
+  return new THREE.LatheGeometry(prof, 28).rotateX(Math.PI / 2);
+}
+
+/** Cristal de alma: bipirâmide hexagonal alongada (facetada). */
+function soulCrystalGeometry(): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(0.2, 0.2, 0.16, 6, 1, true);
+  const top = new THREE.ConeGeometry(0.2, 0.3, 6, 1, true).translate(0, 0.23, 0);
+  const bot = new THREE.ConeGeometry(0.2, 0.22, 6, 1, true).rotateX(Math.PI).translate(0, -0.19, 0);
+  const parts = [g, top, bot].map((p) => p.toNonIndexed());
+  let n = 0;
+  for (const p of parts) n += p.getAttribute('position').count;
+  const pos = new Float32Array(n * 3);
+  let o = 0;
+  for (const p of parts) {
+    const a = p.getAttribute('position').array as Float32Array;
+    pos.set(a, o);
+    o += a.length;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.computeVertexNormals();
+  return out;
 }
 
 interface ChestVis { group: THREE.Group; lid: THREE.Object3D | null; glow: THREE.Mesh; opened: boolean; lidT: number }
@@ -84,10 +115,6 @@ export class GameRenderer {
   private readonly tc2 = new THREE.Color();
   /** Ondas de choque (level up, habilidades). */
   private waves: { x: number; y: number; z: number; t: number; c: number }[] = [];
-  private readonly waveBatch: InstanceBatch;
-  /** Rastros de projéteis e de coletáveis atraídos. */
-  private readonly streaks: InstanceBatch;
-  private coinBatches: InstanceBatch[] = [];
   private blood = 0;
   private fogK = 0;
 
@@ -98,21 +125,22 @@ export class GameRenderer {
   assets: Assets | null = null;
   private hero: HeroRig | null = null;
   private readonly eliteRings: InstanceBatch;
-  private readonly orbs: InstanceBatch;
-  private readonly discs: InstanceBatch;
   private readonly gems: InstanceBatch;
   private readonly coins: InstanceBatch;
-  private readonly areaFill: InstanceBatch;
-  private readonly areaRing: InstanceBatch;
-  private readonly mines: InstanceBatch;
-  private readonly blades: InstanceBatch;
-  private readonly beams: InstanceBatch;
-  readonly particles = new Particles();
-  readonly lightning = new Lightning();
-  readonly cones = new Cones(CONE_HALF);
+  /** Arte das habilidades, coletáveis e partículas (atlas procedural + sprites instanciados). */
+  readonly vfx: VfxArt;
+  private readonly areaView: AreaView = { kind: 0, art: 0, x: 0, y: 0, z: 0, r: 0, life: 0, maxLife: 0, delay: 0, maxDelay: 0, color: 0, idx: 0 };
+  get particles(): SpriteFx {
+    return this.vfx.fx;
+  }
+  get lightning(): Bolts {
+    return this.vfx.bolts;
+  }
+  /** Sopro de fogo em cone. */
+  cone(x: number, y: number, z: number, a: number, r: number, color: number): void {
+    this.vfx.cone(x, y, z, a, r, color, CONE_HALF);
+  }
   private player: THREE.Object3D | null = null;
-  private readonly aura: THREE.Mesh;
-  private readonly wall: THREE.Mesh;
   private readonly blob: THREE.Mesh;
   private chests: ChestVis[] = [];
   private shrines: { group: THREE.Group; crystal: THREE.Mesh; fill: THREE.Mesh; used: boolean }[] = [];
@@ -180,35 +208,18 @@ export class GameRenderer {
 
     this.eliteRings = new InstanceBatch(new THREE.RingGeometry(0.8, 1, 24).rotateX(-Math.PI / 2), alphaBlend(0.9), 64);
     this.eliteRings.mesh.renderOrder = -10;
-    this.orbs = new InstanceBatch(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial(), PROJ_CAP);
-    this.discs = new InstanceBatch(new THREE.CylinderGeometry(1, 1, 0.18, 12), new THREE.MeshBasicMaterial(), 256);
-    this.gems = new InstanceBatch(new THREE.OctahedronGeometry(0.32, 0), new THREE.MeshBasicMaterial(), PICKUP_CAP);
-    this.coins = new InstanceBatch(new THREE.CylinderGeometry(0.3, 0.3, 0.08, 10).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ emissive: 0x553300 }), PICKUP_CAP);
-    this.areaFill = new InstanceBatch(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), alphaBlend(0.3), AREA_CAP);
-    this.areaFill.mesh.renderOrder = -10;
-    this.areaRing = new InstanceBatch(new THREE.RingGeometry(0.9, 1, 40).rotateX(-Math.PI / 2), alphaBlend(0.85), AREA_CAP);
-    this.areaRing.mesh.renderOrder = -10;
-    this.mines = new InstanceBatch(new THREE.IcosahedronGeometry(0.35, 0), new THREE.MeshBasicMaterial(), AREA_CAP);
-    this.blades = new InstanceBatch(new THREE.ConeGeometry(0.28, 1.4, 3).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial(), 64);
-    this.beams = new InstanceBatch(new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5), alphaBlend(0.6, { depthTest: true }), 32);
-    for (const b of [this.eliteRings, this.orbs, this.discs, this.gems, this.coins, this.areaFill, this.areaRing, this.mines, this.blades, this.beams]) this.scene.add(b.mesh);
-    this.scene.add(this.particles.batch.mesh, this.lightning.lines, this.cones.batch.mesh);
-    this.cones.batch.mesh.renderOrder = -10;
+    const gemMat = new THREE.MeshPhongMaterial({ flatShading: true, shininess: 120, specular: 0xffffff });
+    // o cristal brilha na própria cor (emissivo = cor da instância), as facetas dão o volume
+    gemMat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_INSTANCING_COLOR\ntotalEmissiveRadiance += vColor * 0.45;\n#endif');
+    };
+    this.gems = new InstanceBatch(soulCrystalGeometry(), gemMat, PICKUP_CAP);
+    this.coins = new InstanceBatch(coinGeometry(), new THREE.MeshPhongMaterial({ specular: 0xfff0b0, shininess: 110, emissive: 0x3a2200 }), PICKUP_CAP * 2);
+    for (const b of [this.eliteRings, this.gems, this.coins]) this.scene.add(b.mesh);
+    this.vfx = new VfxArt(this.scene);
 
-    this.aura = new THREE.Mesh(new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2), alphaBlend(0.2, { color: 0xffb347 }));
-    this.aura.renderOrder = -10;
-    this.aura.visible = false;
-    this.wall = new THREE.Mesh(
-      new THREE.SphereGeometry(1.6, 16, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffcc80, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }),
-    );
-    this.wall.visible = false;
     this.blob = new THREE.Mesh(new THREE.CircleGeometry(0.75, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false }));
-    this.scene.add(this.aura, this.wall, this.blob);
-    this.waveBatch = new InstanceBatch(new THREE.RingGeometry(0.86, 1, 48).rotateX(-Math.PI / 2), alphaBlend(0.9), 16);
-    this.waveBatch.mesh.renderOrder = -9;
-    this.streaks = new InstanceBatch(new THREE.BoxGeometry(1, 1, 1).translate(0, 0, -0.5), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }), 2048);
-    this.scene.add(this.waveBatch.mesh, this.streaks.mesh);
+    this.scene.add(this.blob);
     this.resize();
   }
 
@@ -243,13 +254,6 @@ export class GameRenderer {
   /** Recebe os modelos carregados e monta o visual dos inimigos (animações assadas). */
   setAssets(a: Assets): void {
     this.assets = a;
-    // moeda 3D (KayKit) instanciada; o cilindro antigo fica como reserva
-    const coin = a.bake('dg/coin.glb', { height: 0.55, center: true });
-    this.coinBatches = coin.groups.map((g) => {
-      const b = new InstanceBatch(g.frames[0], new THREE.MeshLambertMaterial({ vertexColors: true, map: g.map ?? null, emissive: 0x3a2500 }), PICKUP_CAP);
-      this.scene.add(b.mesh);
-      return b;
-    });
     for (const v of this.enemyVis) for (const g of v.batches) for (const b of g) this.scene.remove(b.mesh);
     this.enemyVis = ENEMIES.map((d) => {
       const art = ENEMY_ART[d.id] ?? ENEMY_ART.ghoul;
@@ -740,25 +744,18 @@ export class GameRenderer {
     }
     pl.visible = !(p.iframes > 0 && p.hurtFlash > 0 && Math.floor(this.time * 30) % 2 === 0);
     this.blob.position.set(px, w.terrain.height(px, pz) + 0.06, pz);
-    this.wall.visible = w.wallT > 0;
-    if (this.wall.visible) {
-      this.wall.position.set(px, py + 1, pz);
-      this.wall.scale.setScalar(1 + Math.sin(this.time * 10) * 0.05);
-    }
 
+    this.vfx.begin(this.time, this.fog);
     this.drawEnemies(w, alpha);
     this.drawProjectiles(w, alpha);
     this.drawPickups(w, alpha);
-    this.streaks.end();
     this.drawWaves(dt);
     this.drawAmbient(w, dt, px, py, pz);
     this.drawAreas(w);
     this.drawWeapons(w, px, py, pz);
     this.drawProps(w);
 
-    this.particles.update(dt);
-    this.lightning.update(dt);
-    this.cones.update(dt);
+    this.vfx.end(dt);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -813,35 +810,29 @@ export class GameRenderer {
 
   private drawProjectiles(w: World, alpha: number): void {
     const pr = w.proj;
-    this.streaks.begin();
-    this.orbs.begin();
-    this.discs.begin();
+    const weapons = w.player.weapons;
     for (let i = 0; i < pr.s.count; i++) {
       if (!pr.s.alive[i]) continue;
       const x = lerp(pr.px[i], pr.x[i], alpha);
       const y = lerp(pr.py[i], pr.y[i], alpha);
       const z = lerp(pr.pz[i], pr.z[i], alpha);
-      const [r, g, b] = hexToRgb(pr.color[i]);
-      const s = pr.radius[i];
-      if (pr.owner[i] === 0 && pr.visual[i] !== 1) {
-        const sp = Math.hypot(pr.vx[i], pr.vz[i]);
-        this.streaks.push(x, y, z, Math.atan2(pr.vx[i], pr.vz[i]), s * 0.9, s * 0.9, Math.min(3, sp * 0.06), r * 0.7, g * 0.7, b * 0.7);
+      let art = pr.art[i];
+      if (!art) {
+        if (pr.owner[i] === 1) art = VFX.HOSTILE;
+        else {
+          const slot = pr.slot[i];
+          if (slot >= 0 && slot < weapons.length) art = WEAPON_VFX[weapons[slot].def.id] ?? 0;
+          if (!art && pr.visual[i] === 1) art = VFX.DISC;
+        }
       }
-      if (pr.visual[i] === 1) this.discs.push(x, y, z, pr.t[i] * 18, s, 1, s, r, g, b);
-      else {
-        const pulse = pr.owner[i] === 1 ? 1 + Math.sin(this.time * 20 + i) * 0.15 : 1;
-        this.orbs.push(x, y, z, 0, s * pulse, s * pulse, s * pulse, r * 1.3, g * 1.3, b * 1.3);
-      }
+      this.vfx.projectile(art, i, x, y, z, pr.vx[i], pr.vz[i], pr.radius[i], pr.color[i], pr.owner[i]);
     }
-    this.orbs.end();
-    this.discs.end();
   }
 
   private drawPickups(w: World, alpha: number): void {
     const gp = w.pickups;
     this.gems.begin();
     this.coins.begin();
-    for (const b of this.coinBatches) b.begin();
     for (let i = 0; i < gp.s.count; i++) {
       if (!gp.s.alive[i]) continue;
       const x = lerp(gp.px[i], gp.x[i], alpha);
@@ -854,104 +845,87 @@ export class GameRenderer {
         const dx = gp.x[i] - gp.px[i];
         const dz = gp.z[i] - gp.pz[i];
         const len = Math.min(2.4, Math.hypot(dx, dz) * 4 + 0.3);
-        const col = type === PU_GOLD ? 0x6b4a10 : type === PU_XP ? 0x1a5a6a : 0x5a1a2a;
-        this.streaks.push(x, y, z, Math.atan2(dx, dz), 0.12, 0.12, len, ((col >> 16) & 255) / 255, ((col >> 8) & 255) / 255, (col & 255) / 255);
+        const col = type === PU_GOLD ? 0xffc94a : type === PU_XP ? 0x5ff0ff : 0xff4d6d;
+        this.vfx.add.axis(CELL.SPARK, x - dx * len * 0.3, y, z - dz * len * 0.3, 0.3, len * 1.6, dx, 0, dz, col, 0.7, 1.2);
       }
       if (type === PU_GOLD) {
         // moeda gira e quica ao cair (amortecido pela idade)
         const bounce = Math.abs(Math.sin(gp.age[i] * 9)) * 0.7 * Math.exp(-gp.age[i] * 2.5);
-        if (this.coinBatches.length) for (const b of this.coinBatches) b.push(x, y + bounce, z, this.time * 4 + i, 1, 1, 1, 1.25, 1.1, 0.7);
-        else this.coins.push(x, y + bounce, z, rot, 1, 1, 1, 1.2, 0.95, 0.3);
+        // moeda de ouro girando; valores altos viram uma pilha de 3 moedas
+        const gv = gp.value[i];
+        const cs = gv >= 25 ? 1.35 : gv >= 5 ? 1.15 : 0.95;
+        const spin = this.time * 4 + i;
+        this.coins.push(x, y + bounce, z, spin, cs, cs, cs, 1, 0.78, 0.26);
+        if (gv >= 25) {
+          this.coins.push(x + 0.25, y + bounce - 0.15, z + 0.1, spin + 1.3, cs * 0.85, cs * 0.85, cs * 0.85, 0.95, 0.72, 0.22);
+          this.coins.push(x - 0.22, y + bounce - 0.12, z - 0.12, spin + 2.4, cs * 0.85, cs * 0.85, cs * 0.85, 0.95, 0.72, 0.22);
+        }
+        this.vfx.goldGlint(x, y + bounce, z, i);
         continue;
       }
-      // almas: azul-esverdeado (pequena), verde (média), carmesim (grande)
-      let r = 0.35, g = 0.95, b = 1, s = 1;
-      if (type === PU_XP) {
-        const v = gp.value[i];
-        if (v >= 25) { r = 1; g = 0.15; b = 0.3; s = 1.6; }
-        else if (v >= 5) { r = 0.5; g = 1; b = 0.45; s = 1.25; }
-        if (v >= 100) s = 2.2;
-      } else if (type === PU_HEART) { r = 1; g = 0.1; b = 0.2; s = 1.5; }
-      else if (type === PU_MAGNET) { r = 0.75; g = 0.4; b = 1; s = 1.6; }
+      if (type === PU_HEART) {
+        this.vfx.heart(x, y, z, w.terrain.height(x, z), i);
+        continue;
+      }
+      if (type === PU_MAGNET) {
+        this.vfx.magnet(x, y, z, w.terrain.height(x, z));
+        continue;
+      }
+      // almas (XP): cristal azul-gelo (pequena), verde-espectral (média), carmesim com espírito (grande)
+      let col = 0x5ff0ff, s = 1;
+      const v = gp.value[i];
+      if (v >= 25) { col = 0xff2a55; s = 1.6; }
+      else if (v >= 5) { col = 0x7dff6a; s = 1.25; }
+      if (v >= 100) s = 2.2;
+      const [r, g, b] = hexToRgb(col);
       this.gems.push(x, y, z, rot, s * 0.8, s, s * 0.8, r, g, b);
+      this.vfx.xpGem(x, y, z, s, col, v >= 25, i);
     }
     this.gems.end();
     this.coins.end();
-    for (const b of this.coinBatches) b.end();
   }
 
   private drawAreas(w: World): void {
     const a = w.areas;
-    this.areaFill.begin();
-    this.areaRing.begin();
-    this.mines.begin();
+    const weapons = w.player.weapons;
+    const v = this.areaView;
     for (let i = 0; i < a.s.count; i++) {
       if (!a.s.alive[i]) continue;
-      const kind = a.kind[i];
-      const [r, g, b] = hexToRgb(a.color[i]);
-      const y = a.y[i] + 0.15;
-      const R = a.r[i];
-      if (kind === AR_POOL) {
-        const fade = Math.min(1, a.life[i] / 0.4, (a.maxLife[i] - a.life[i]) / 0.15);
-        const s = R * (0.3 + 0.7 * fade) * (1 + Math.sin(this.time * 5 + i) * 0.02);
-        this.areaFill.push(a.x[i], y, a.z[i], 0, s, 1, s, r, g, b);
-        this.areaRing.push(a.x[i], y, a.z[i], 0, s, 1, s, r * 0.7, g * 0.7, b * 0.7);
-      } else if (kind === AR_STRIKE || kind === AR_TELEGRAPH) {
-        if (a.delay[i] <= 0) continue;
-        const prog = 1 - a.delay[i] / a.maxDelay[i];
-        this.areaFill.push(a.x[i], y, a.z[i], 0, R * prog, 1, R * prog, r, g, b);
-        const blink = kind === AR_TELEGRAPH ? 0.75 + Math.sin(this.time * 25) * 0.25 : 1;
-        this.areaRing.push(a.x[i], y, a.z[i], 0, R, 1, R, r * blink, g * blink, b * blink);
-      } else if (kind === AR_MINE) {
-        const armed = a.delay[i] <= 0;
-        const blink = armed && Math.sin(this.time * 10 + i) > 0 ? 1.6 : 0.8;
-        this.mines.push(a.x[i], y + 0.25, a.z[i], this.time, 1, 1, 1, r * blink, g * blink, b * blink);
-      } else if (kind === AR_BLAST) {
-        const prog = 1 - a.life[i] / a.maxLife[i];
-        const s = R * (0.5 + prog * 0.6);
-        this.areaRing.push(a.x[i], y, a.z[i], 0, s, 1, s, 1, 1, 1);
-        if (prog < 0.5) this.areaFill.push(a.x[i], y, a.z[i], 0, s, 1, s, r, g, b);
+      let art = a.art[i];
+      if (!art) {
+        const slot = a.slot[i];
+        if (slot >= 0 && slot < weapons.length) art = WEAPON_VFX[weapons[slot].def.id] ?? 0;
       }
+      v.kind = a.kind[i]; v.art = art; v.idx = i;
+      v.x = a.x[i]; v.y = a.y[i]; v.z = a.z[i]; v.r = a.r[i];
+      v.life = a.life[i]; v.maxLife = a.maxLife[i]; v.delay = a.delay[i]; v.maxDelay = a.maxDelay[i];
+      v.color = a.color[i];
+      this.vfx.area(v);
     }
-    this.areaFill.end();
-    this.areaRing.end();
-    this.mines.end();
   }
 
   private drawWeapons(w: World, px: number, py: number, pz: number): void {
-    this.blades.begin();
-    this.beams.begin();
-    this.aura.visible = false;
+    const gy = w.terrain.height(px, pz) + 0.15;
+    if (w.wallT > 0) this.vfx.wall(px, py, pz, gy, w.wallT);
     for (const inst of w.player.weapons) {
       const st = inst.st;
-      const [r, g, b] = hexToRgb(inst.def.color);
+      const evolved = !!inst.def.evolved;
       if (inst.def.kind === 'orbit') {
         const n = Math.max(1, st.amount);
         const R = orbitRadius(st);
         for (let k = 0; k < n; k++) {
           const a = inst.angle + (k * TAU) / n;
-          const s = st.area;
-          this.blades.push(px + Math.sin(a) * R, py + 1, pz + Math.cos(a) * R, a + Math.PI / 2, s, s, s, r, g, b);
+          this.vfx.orbitBlade(px + Math.sin(a) * R, py + 1, pz + Math.cos(a) * R, a, st.area, inst.def.color, evolved);
         }
       } else if (inst.def.kind === 'aura') {
-        const R = auraRadius(st);
-        this.aura.visible = true;
-        this.aura.position.set(px, w.terrain.height(px, pz) + 0.2, pz);
-        const pulse = 1 + Math.sin(this.time * 4) * 0.03;
-        this.aura.scale.set(R * pulse, 1, R * pulse);
-        (this.aura.material as THREE.MeshBasicMaterial).color.setHex(inst.def.color);
+        this.vfx.aura(px, gy, pz, auraRadius(st), inst.def.color, evolved);
       } else if (inst.def.kind === 'laser' && inst.active > 0) {
         const n = Math.max(1, st.amount);
         const len = laserLength(st);
-        const wid = 0.55 * Math.sqrt(st.area) * (0.8 + Math.sin(this.time * 30) * 0.2);
-        for (let k = 0; k < n; k++) {
-          const a = inst.angle + (k * TAU) / n;
-          this.beams.push(px, py + 1.1, pz, a, wid, wid * 0.6, len, r, g, b);
-        }
+        const wid = 0.55 * Math.sqrt(st.area) * (0.85 + Math.sin(this.time * 30) * 0.15);
+        for (let k = 0; k < n; k++) this.vfx.laser(px, py + 1.1, pz, inst.angle + (k * TAU) / n, len, wid, inst.def.color);
       }
     }
-    this.blades.end();
-    this.beams.end();
   }
 
   private drawProps(w: World): void {
@@ -1025,17 +999,28 @@ export class GameRenderer {
     }
   }
 
+  /** Impacto de telegrafia / golpe do céu (a área já foi liberada na simulação). */
+  areaFired(kind: number, art: number, slot: number, x: number, y: number, z: number, r: number, color: number): void {
+    if (!art && this.world && slot >= 0 && slot < this.world.player.weapons.length) art = WEAPON_VFX[this.world.player.weapons[slot].def.id] ?? 0;
+    this.vfx.fired(kind, art, x, y + 0.12, z, r, color);
+  }
+
+  /** Efeito de habilidade de herói. */
+  spell(id: SpellFx, x: number, y: number, z: number, r: number, color: number): void {
+    this.vfx.spell(id, x, y, z, r, color);
+  }
+
   private drawWaves(dt: number): void {
-    this.waveBatch.begin();
     this.waves = this.waves.filter((wv) => (wv.t += dt) < 0.7);
     for (const wv of this.waves) {
       const k = wv.t / 0.7;
       const R = 1 + (1 - Math.pow(1 - k, 3)) * 16;
-      const [r, g, b] = hexToRgb(wv.c);
       const fade = 1 - k;
-      this.waveBatch.push(wv.x, wv.y + 0.2, wv.z, 0, R, 1, R, r * fade * 1.6, g * fade * 1.6, b * fade * 1.6);
+      // onda de choque: anel de luz + círculo rúnico girando
+      this.vfx.gAdd.flat(CELL.RING, wv.x, wv.y + 0.2, wv.z, R * 2.1, 0, wv.c, fade, 1.4);
+      this.vfx.gAdd.flat(CELL.RUNE, wv.x, wv.y + 0.22, wv.z, R * 1.7, wv.t * 3, wv.c, fade * 0.8, 1.3);
+      if (wv.t < dt * 1.5) this.vfx.fx.spawn(wv.x, wv.y + 1, wv.z, wv.c, 30, 10);
     }
-    this.waveBatch.end();
   }
 
   /** Ambiente: brasas caindo no Ato II e rastro do dash. */

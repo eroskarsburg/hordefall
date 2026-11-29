@@ -1,3 +1,5 @@
+import { WEAPON_BY_ID } from './content/weapons';
+import { makeWeapon } from './game/weapons';
 import './ui/style.css';
 import { Sfx } from './audio/sfx';
 import { Input } from './core/input';
@@ -54,7 +56,9 @@ const fx: FxSink = {
   damage: (x, y, z, a, kind, e) => overlay.addFloat(x, y, z, a, kind, e),
   burst: (x, y, z, color, n, speed) => renderer.particles.spawn(x, y, z, color, save.options.quality === 'low' ? Math.ceil(n / 2) : n, speed),
   lightning: (x0, y0, z0, x1, y1, z1, c) => renderer.lightning.add(x0, y0, z0, x1, y1, z1, c),
-  cone: (x, y, z, a, r, c) => renderer.cones.add(x, y, z, a, r, c),
+  cone: (x, y, z, a, r, c) => renderer.cone(x, y, z, a, r, c),
+  spell: (id, x, y, z, r, c) => renderer.spell(id, x, y, z, r, c),
+  areaFired: (kind, art, slot, x, y, z, r, c) => renderer.areaFired(kind, art, slot, x, y, z, r, c),
   sfx: (n, combo) => sfx.play(n, combo),
   shake: (a) => renderer.shake(a),
   hitstop: (s) => {
@@ -241,6 +245,19 @@ function startRun(charId: string): void {
     world.godMode = true;
   }
   if (params.has('time')) skipTo(world, Number(params.get('time')));
+  // ?weapons=arcane_storm,soul_swamp — começa com essas armas no nível máximo (testar arte/DPS)
+  if (params.has('weapons')) {
+    const ids = params.get('weapons')!.split(',').filter((id) => WEAPON_BY_ID[id]).slice(0, 6);
+    if (ids.length) {
+      world.player.weapons = ids.map((id, k) => {
+        const inst = makeWeapon(WEAPON_BY_ID[id], k);
+        const def = WEAPON_BY_ID[id];
+        const bonus = inst.bonus as unknown as Record<string, number>;
+        for (; inst.level < def.maxLevel; inst.level++) for (const [key, v] of Object.entries(def.perLevel)) bonus[key] = (bonus[key] ?? 0) + (v as number);
+        return inst;
+      });
+    }
+  }
   if (params.has('act2')) {
     world.state = 'victory';
     world.advanceStage();

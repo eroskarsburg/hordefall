@@ -1,3 +1,4 @@
+import { VFX } from '../content/vfx';
 import { weightedIndex } from '../core/rng';
 import { BOSS_WARNING_SEC, DIRECTOR, ENDLESS, NIGHTMARE, SPAWN, STILLNESS } from '../content/balance';
 import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
@@ -122,7 +123,7 @@ export class Spawner {
       w.handsWarned = true;
       w.fx.toast('A terra puxa quem fica parado! Mexa-se!', 'boss');
     }
-    spawnArea(w, AR_TELEGRAPH, p.x, p.z, STILLNESS.radiusHit, 0.2, STILLNESS.telegraph, p.stats.get('maxHp') * STILLNESS.dmgPctMaxHp, -1, 0x8d6e63, { src: AS_HANDS });
+    spawnArea(w, AR_TELEGRAPH, p.x, p.z, STILLNESS.radiusHit, 0.2, STILLNESS.telegraph, p.stats.get('maxHp') * STILLNESS.dmgPctMaxHp, -1, 0x8d6e63, { src: AS_HANDS, art: VFX.HANDS });
     w.fx.sfx('growl');
   }
   ringPos(w: World, dmin: number, dmax: number, angle?: number): [number, number] {
@@ -237,6 +238,6 @@ export class Spawner {
     const x = p.x + Math.sin(a) * d + p.vx * 0.6;
     const z = p.z + Math.cos(a) * d + p.vz * 0.6;
     const dmg = 14 * (1 + w.time / 600) * w.stageDef.dmgMult;
-    spawnArea(w, AR_TELEGRAPH, x, z, 3.6, 0.2, 1.4, dmg, -1, 0xff3d00, { hurtsEnemies: true, src: AS_METEOR });
+    spawnArea(w, AR_TELEGRAPH, x, z, 3.6, 0.2, 1.4, dmg, -1, 0xff3d00, { hurtsEnemies: true, src: AS_METEOR, art: VFX.METEOR });
   }
 }

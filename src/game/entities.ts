@@ -121,6 +121,7 @@ export function updateAreas(w: World, dt: number): void {
       a.delay[i] -= dt;
       if (a.delay[i] > 0) continue;
       // fim do atraso
+      if (kind === AR_STRIKE || kind === AR_TELEGRAPH) w.fx.areaFired(kind, a.art[i], a.slot[i], a.x[i], a.y[i], a.z[i], a.r[i], a.color[i]);
       if (kind === AR_STRIKE) {
         detonate(w, a.x[i], a.z[i], a.r[i], a.dmg[i], a.slot[i], a.crit[i], a.kb[i], a.color[i]);
         a.s.release(i);

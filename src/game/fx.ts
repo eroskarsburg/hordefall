@@ -1,3 +1,4 @@
+import type { SpellFx } from '../content/vfx';
 export type SfxName =
   | 'hit' | 'crit' | 'kill' | 'gem' | 'gold' | 'levelup' | 'hurt' | 'explode' | 'shoot'
   | 'zap' | 'chest' | 'shrine' | 'boss' | 'dash' | 'jump' | 'heal' | 'evolve' | 'warn' | 'click'
@@ -10,6 +11,10 @@ export interface FxSink {
   burst(x: number, y: number, z: number, color: number, count: number, speed?: number): void;
   lightning(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: number): void;
   cone(x: number, y: number, z: number, angle: number, range: number, color: number): void;
+  /** Efeito visual próprio de uma habilidade (arte em src/render/vfxStyles.ts). */
+  spell(id: SpellFx, x: number, y: number, z: number, r: number, color: number): void;
+  /** Uma telegrafia/golpe do céu terminou o atraso e acertou (impacto visual). */
+  areaFired(kind: number, art: number, slot: number, x: number, y: number, z: number, r: number, color: number): void;
   sfx(name: SfxName, combo?: number): void;
   shake(amount: number): void;
   hitstop(seconds: number): void;
@@ -27,6 +32,8 @@ export const NOOP_FX: FxSink = {
   burst() {},
   lightning() {},
   cone() {},
+  spell() {},
+  areaFired() {},
   sfx() {},
   shake() {},
   hitstop() {},

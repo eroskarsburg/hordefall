@@ -81,6 +81,8 @@ export class ProjStore {
   readonly color = new Uint32Array(PROJ_CAP);
   /** 0 orbe, 1 disco */
   readonly visual = new Uint8Array(PROJ_CAP);
+  /** Arte (VFX.*, src/content/vfx.ts); 0 = derivada da arma do slot. */
+  readonly art = new Uint8Array(PROJ_CAP);
 }
 
 export const PU_XP = 0;
@@ -138,4 +140,6 @@ export class AreaStore {
   readonly hurtsEnemies = new Uint8Array(AREA_CAP);
   /** Origem (AS_*): define o nome da causa da morte. */
   readonly src = new Uint8Array(AREA_CAP);
+  /** Arte (VFX.*); 0 = derivada da arma do slot. */
+  readonly art = new Uint8Array(AREA_CAP);
 }

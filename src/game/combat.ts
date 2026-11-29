@@ -1,3 +1,4 @@
+import { VFX } from '../content/vfx';
 import { BOSS_SCALE_SHARE, COMBAT, DIRECTOR_XP_DAMPING, DROPS, ELITE } from '../content/balance';
 import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
 import { enemyScaling } from '../content/waves';
@@ -77,13 +78,15 @@ export function spawnProj(
   p.last0[i] = p.last1[i] = -1;
   p.color[i] = color;
   p.visual[i] = visual;
+  p.art[i] = 0;
   p.crit[i] = crit;
   p.kb[i] = kb;
   return i;
 }
 
-export function spawnEnemyShot(w: World, x: number, y: number, z: number, dx: number, dz: number, speed: number, dmg: number, color = 0xff4fa0): void {
-  spawnProj(w, 1, PK_STRAIGHT, x, y, z, dx, dz, speed, dmg, 4, 0.45, 0, -1, color);
+export function spawnEnemyShot(w: World, x: number, y: number, z: number, dx: number, dz: number, speed: number, dmg: number, color = 0xff4fa0, art: number = VFX.HOSTILE): void {
+  const i = spawnProj(w, 1, PK_STRAIGHT, x, y, z, dx, dz, speed, dmg, 4, 0.45, 0, -1, color);
+  if (i >= 0) w.proj.art[i] = art;
 }
 
 export function spawnPickup(w: World, type: number, x: number, z: number, value: number): number {
@@ -103,7 +106,7 @@ export function spawnPickup(w: World, type: number, x: number, z: number, value:
 
 export function spawnArea(
   w: World, kind: number, x: number, z: number, r: number, life: number, delay: number, dmg: number,
-  slot: number, color: number, opts: { slow?: number; burn?: number; crit?: number; kb?: number; hurtsEnemies?: boolean; src?: number } = {},
+  slot: number, color: number, opts: { slow?: number; burn?: number; crit?: number; kb?: number; hurtsEnemies?: boolean; src?: number; art?: number } = {},
 ): number {
   const a = w.areas;
   const i = a.s.alloc();
@@ -125,6 +128,7 @@ export function spawnArea(
   a.kb[i] = opts.kb ?? 0;
   a.hurtsEnemies[i] = opts.hurtsEnemies ? 1 : 0;
   a.src[i] = opts.src ?? 0;
+  a.art[i] = opts.art ?? 0;
   return i;
 }
 

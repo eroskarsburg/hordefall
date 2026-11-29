@@ -1,3 +1,4 @@
+import { VFX } from '../content/vfx';
 import { isBossLike, type ENEMIES } from '../content/enemies';
 import { ITEMS, ITEM_BY_ID, ITEM_INDEX } from '../content/items';
 import { ITEM_MAX_BY_RARITY, MOMENTUM } from '../content/balance';
@@ -91,8 +92,9 @@ export function onItemKill(w: World, x: number, z: number, elite: boolean): void
   if (itemCount(w, 'necro_tome') && w.rng.next() < n('necro_tome', 'chance')) {
     // alma aliada: projétil teleguiado de vida longa que atravessa a horda
     const a = w.rng.range(0, Math.PI * 2);
-    spawnProj(w, 0, PK_HOMING, x, w.terrain.height(x, z) + 1.2, z, Math.sin(a), Math.cos(a), 14, n('necro_tome', 'dmg') * D,
+    const pi = spawnProj(w, 0, PK_HOMING, x, w.terrain.height(x, z) + 1.2, z, Math.sin(a), Math.cos(a), 14, n('necro_tome', 'dmg') * D,
       n('necro_tome', 'life'), 0.5, 12, ITEM_SLOT, 0x76ff03, 0, 0, 1, -1);
+      if (pi >= 0) w.proj.art[pi] = VFX.SOUL;
   }
 }
 
@@ -104,7 +106,8 @@ export function onItemJump(w: World): void {
   const cnt = n('crow_feather', 'count') * c;
   for (let k = 0; k < cnt; k++) {
     const a = p.facing + (k - (cnt - 1) / 2) * 0.28;
-    spawnProj(w, 0, PK_STRAIGHT, p.x, p.y + 1.2, p.z, Math.sin(a), Math.cos(a), 24, n('crow_feather', 'dmg') * p.stats.get('damage'), 1.2, 0.35, 2, ITEM_SLOT, 0x90a4ae, 0, 0, 2);
+    const pi = spawnProj(w, 0, PK_STRAIGHT, p.x, p.y + 1.2, p.z, Math.sin(a), Math.cos(a), 24, n('crow_feather', 'dmg') * p.stats.get('damage'), 1.2, 0.35, 2, ITEM_SLOT, 0x90a4ae, 0, 0, 2);
+    if (pi >= 0) w.proj.art[pi] = VFX.FEATHER;
   }
 }
 
@@ -117,7 +120,8 @@ export function onItemHurt(w: World, strong: boolean): number {
     const cnt = n('black_rose', 'count') * rose;
     for (let k = 0; k < cnt; k++) {
       const a = (k / cnt) * Math.PI * 2;
-      spawnProj(w, 0, PK_STRAIGHT, p.x, p.y + 1, p.z, Math.sin(a), Math.cos(a), 20, n('black_rose', 'dmg') * p.stats.get('damage'), 0.8, 0.35, 3, ITEM_SLOT, 0xad1457, 0, 0, 3);
+      const pi = spawnProj(w, 0, PK_STRAIGHT, p.x, p.y + 1, p.z, Math.sin(a), Math.cos(a), 20, n('black_rose', 'dmg') * p.stats.get('damage'), 0.8, 0.35, 3, ITEM_SLOT, 0xad1457, 0, 0, 3);
+      if (pi >= 0) w.proj.art[pi] = VFX.THORN;
     }
   }
   const crown = itemCount(w, 'bone_crown');
@@ -136,7 +140,7 @@ export function updateItems(w: World, dt: number): void {
     w.trailT -= dt;
     if (w.trailT <= 0) {
       w.trailT = 0.22;
-      spawnArea(w, AR_POOL, p.x, p.z, 1.6, 1.6, 0, n('hell_momentum', 'trail') * p.stats.get('damage'), ITEM_SLOT, 0xff6d00, { burn: 4 });
+      spawnArea(w, AR_POOL, p.x, p.z, 1.6, 1.6, 0, n('hell_momentum', 'trail') * p.stats.get('damage'), ITEM_SLOT, 0xff6d00, { burn: 4, art: VFX.FIRE_TRAIL });
     }
   }
 
@@ -148,7 +152,8 @@ export function updateItems(w: World, dt: number): void {
       const t = w.nearestExcludingOne(p.x, p.z, 30, -1);
       if (t >= 0) {
         const a = Math.atan2(w.enemies.x[t] - p.x, w.enemies.z[t] - p.z);
-        spawnProj(w, 0, PK_HOMING, p.x, p.y + 1.8, p.z, Math.sin(a), Math.cos(a), 18, n('ghost_lantern', 'dmg') * p.stats.get('damage'), 2.5, 0.5, 2, ITEM_SLOT, 0x80d8ff, 0, 0.1, 2, t);
+        const pi = spawnProj(w, 0, PK_HOMING, p.x, p.y + 1.8, p.z, Math.sin(a), Math.cos(a), 18, n('ghost_lantern', 'dmg') * p.stats.get('damage'), 2.5, 0.5, 2, ITEM_SLOT, 0x80d8ff, 0, 0.1, 2, t);
+        if (pi >= 0) w.proj.art[pi] = VFX.LANTERN;
       }
     }
   }
