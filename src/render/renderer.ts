@@ -19,6 +19,7 @@ import type { AreaView } from './vfxStyles';
 import { InstanceBatch, hexToRgb } from './instancing';
 import { altarModel, campfireModel, lairModel, shrineModel } from './models';
 import { stageDef } from '../content/stages';
+import { CAMERA } from '../content/balance';
 import { ENEMY_ART, OBSTACLE_ART, DECOR_ART } from './art';
 import { bakedMaterial, makeHero, type Assets, type HeroRig } from './assets';
 import { makeTerrainMaterial } from './terrainMaterial';
@@ -114,10 +115,10 @@ const LAIR_COLORS: Record<string, number> = { butcher: 0xff1a1a, bride: 0x80d8ff
 export class GameRenderer {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 900);
+  readonly camera = new THREE.PerspectiveCamera(CAMERA.fovBase, 1, 0.1, 900);
   yaw = 0;
   pitch = 0.42;
-  dist = 14;
+  dist: number = CAMERA.distance;
   private shakeT = 0;
   shakeScale = 1;
   private readonly moonLight: THREE.DirectionalLight;
@@ -813,11 +814,24 @@ export class GameRenderer {
     const py = lerp(p.py, p.y, alpha);
     const pz = lerp(p.pz, p.z, alpha);
 
-    // Câmera orbital suave + tremor.
-    const k = 1 - Math.exp(-14 * dt);
+    // Câmera orbital suave + tremor. O vertical segue mais devagar (o pulo sobe na tela)
+    // e afunda um pouco no pouso.
+    const k = 1 - Math.exp(-CAMERA.followXZ * dt);
+    const ky = 1 - Math.exp(-CAMERA.followY * dt);
+    let dip = 0;
+    if (p.onGround && p.groundT < CAMERA.landDipTime) {
+      dip = Math.sin((Math.PI * p.groundT) / CAMERA.landDipTime) * Math.min(CAMERA.landDipMax, -p.landVy * CAMERA.landDip);
+    }
     this.camTarget.x += (px - this.camTarget.x) * k;
-    this.camTarget.y += (py + 1.6 - this.camTarget.y) * k;
+    this.camTarget.y += (py + 1.6 - dip - this.camTarget.y) * ky;
     this.camTarget.z += (pz - this.camTarget.z) * k;
+    // FOV abre com a velocidade
+    const over = p.speed2d / p.stats.get('moveSpeed') - 1;
+    const fov = CAMERA.fovBase + Math.min(CAMERA.fovMaxExtra, Math.max(0, over) * CAMERA.fovPerSpeed);
+    if (Math.abs(fov - this.camera.fov) > 0.01) {
+      this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-CAMERA.fovLerp * dt));
+      this.camera.updateProjectionMatrix();
+    }
     const cp = Math.cos(this.pitch);
     let cx = this.camTarget.x + Math.sin(this.yaw) * cp * this.dist;
     let cy = this.camTarget.y + Math.sin(this.pitch) * this.dist;

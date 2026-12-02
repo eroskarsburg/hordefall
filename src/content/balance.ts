@@ -246,20 +246,103 @@ export const UPGRADE_POOL = {
   skipGold: 10,
 } as const;
 
-/** Física do jogador. */
+/**
+ * Física do jogador. Velocidades e acelerações em múltiplos da velocidade de corrida (stat
+ * `moveSpeed`), para que bônus de velocidade escalem o movimento inteiro.
+ * Ponto de partida: hipóteses medidas em docs/REFERENCIA-MOVIMENTO.md, ajustadas no `?movetest`.
+ */
 export const PLAYER = {
-  gravity: 32,
-  jumpV: 11.5,
-  groundResponse: 12,
-  airAccel: 18,
+  // --- Pulo: parábola simétrica (gravidade única), derivada de altura e tempo no ar ---
+  /** Altura do pulo parado (m; o herói tem ~1,8 m). */
+  jumpHeight: 1.9,
+  /** Tempo no ar de um pulo no plano (s): pulo longo e "flutuante". */
+  jumpAirTime: 1.08,
+  /** Cada pulo a partir da corrida multiplica a velocidade horizontal por (1 + jumpBoost). Pular de
+   * dentro do deslize não ganha: o slide-hop só conserva (perde o atrito do tempo no chão). */
+  jumpBoost: 0.05,
+  /** Fração do impulso do pulo que segue a normal do terreno (pular na descida lança para frente). */
+  slopeJump: 0.6,
+  /** Após pousar, o pulo fica travado por este tempo (s): no chão o atrito age cheio. */
+  jumpLockout: 0.15,
+  /** Um aperto de pulo fica guardado por este tempo (s). Menor que a trava: apertar no ar não vale. */
+  jumpBuffer: 0.08,
+  /** Tempo após sair de uma borda em que ainda dá para pular (s). */
+  coyoteTime: 0.1,
+  /** Pulo que sai até este tempo após o pouso conta como encadeado (s). */
+  chainWindow: 0.3,
+
+  // --- Chão: aceleração linear (×corrida/s) ---
+  /** 0 → corrida em 1/groundAccel s. */
+  groundAccel: 3.4,
+  /** Parada e perda do excedente acima da corrida (sem deslizar). */
+  groundDecel: 3.4,
+
+  // --- Deslize (segurar a tecla) ---
+  /** Ao começar a deslizar, a velocidade vai a pelo menos este múltiplo da corrida. */
+  slideBoost: 1.35,
+  /** Perda linear no plano (×corrida/s); continua abaixo da corrida. */
+  slideDecay: 0.5,
+  /** Abaixo disso (×corrida) o deslize acaba e o herói volta a correr. */
+  slideMinSpeed: 0.35,
+  /** Aceleração do declive no deslize (m/s² por unidade de inclinação). */
+  slideSlopeAccel: 62,
+  /** Quanto o deslize gira em direção ao input (rad/s) e quanto perde por radiano girado. */
+  slideTurnRate: 1.8,
+  slideTurnLoss: 0.3,
+
+  // --- Ar: controle forte, estilo strafe (girar a câmera ganha velocidade) ---
+  /** Aceleração no ar (×velocidade desejada/s), só até a projeção na direção desejada chegar à corrida. */
+  airAccel: 2.6,
+  /** Sem input no ar, freia (×corrida/s). */
+  airIdleDecel: 1.9,
+  /** Até este ângulo entre trajetória e direção desejada (rad), a trajetória acompanha o giro. */
+  airSteerMaxAngle: 0.75,
+  /** Giro máximo da trajetória no ar (rad/s): girar a câmera mais rápido que isso perde o controle. */
+  airTurnRate: 2.6,
+  /** Velocidade ganha por radiano acompanhado (×corrida). */
+  airTurnGain: 1.05,
+  /** Arrasto ao girar acima da corrida: perda = airDrag·(v/corrida − 1)·corrida por segundo. */
+  airDrag: 0.75,
+  /** Taxa de giro da trajetória (rad/s) a partir da qual o arrasto age por inteiro… */
+  airDragFullAt: 0.5,
+  /** …e acima da qual ele enfraquece (∝ 1/giro): girar rápido sustenta velocidades altas. */
+  airDragFadeFrom: 1.05,
+
+  // --- Dash ---
   dashSpeedMult: 2.8,
   dashTime: 0.18,
   dashIframes: 0.28,
-  speedCapMult: 3,
+
+  /** Teto de segurança (×corrida). O teto real é o equilíbrio entre ganho no ar e perda no pouso. */
+  speedCapMult: 4.5,
   cliffGrade: 1.15,
   uphillSlowFrom: 0.45,
   /** Inimigos em penhasco: fração da velocidade. */
   enemyClimb: 0.35,
+} as const;
+
+/** Gravidade e impulso derivados da altura e do tempo no ar (parábola simétrica). */
+export const JUMP_GRAVITY = (8 * PLAYER.jumpHeight) / (PLAYER.jumpAirTime * PLAYER.jumpAirTime);
+export const JUMP_VELOCITY = (4 * PLAYER.jumpHeight) / PLAYER.jumpAirTime;
+
+/** Câmera (lida por src/render). */
+export const CAMERA = {
+  /** Distância inicial atrás do herói (m; a roda do mouse ajusta de 7 a 26). */
+  distance: 9,
+  /** FOV vertical parado (graus). */
+  fovBase: 70,
+  /** Graus a mais por múltiplo da corrida acima de 1× (até fovMaxExtra). */
+  fovPerSpeed: 7,
+  fovMaxExtra: 16,
+  /** Resposta do FOV (1/s). */
+  fovLerp: 5,
+  /** Seguimento horizontal e vertical (1/s): o vertical atrasa, o pulo "sobe" na tela. */
+  followXZ: 14,
+  followY: 6,
+  /** Afundada da câmera no pouso: m por m/s de queda (máx. landDipMax), duração em s. */
+  landDip: 0.025,
+  landDipMax: 0.35,
+  landDipTime: 0.18,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -267,11 +350,12 @@ export const PLAYER = {
 // ---------------------------------------------------------------------------
 
 /**
- * Preço do baú (ouro): (base + porAbertura·k) · (1 + t/tempoDobra) · multiplicador do tipo.
- * k = baús já abertos. O tempo encarece o baú junto com o ouro que entra.
+ * Preço do baú (ouro): (base + porCompra·k + quadrático·k²) · multiplicador do tipo.
+ * k = baús COMPRADOS (grátis e de sangue não contam). O tempo não encarece o baú:
+ * o preço só sobe quando o jogador gasta, então guardar ouro é uma escolha válida.
  */
 export const CHEST = {
-  base: 12, perOpen: 9, doubleEverySec: 900,
+  base: 14, perOpen: 19, perOpenSq: 0.4,
   kindMult: { wood: 0.55, iron: 1, gold: 2.4, mimic: 1, blood: 0, elite: 0 },
   bloodHpPct: 0.2,
   /** Sorte extra por tipo (melhora raridade do conteúdo). */

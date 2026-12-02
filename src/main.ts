@@ -25,6 +25,7 @@ import { PortraitStudio } from './render/portraitStudio';
 import { loadSave, writeSave, type Options } from './save/save';
 import { THEME, applyTheme } from './ui/theme';
 import { UI, type ResultData } from './ui/ui';
+import { MoveHud } from './ui/moveHud';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const params = new URLSearchParams(location.search);
@@ -54,6 +55,9 @@ let ticksThisSecond = 0;
 let tps = 0;
 let heartT = 0;
 let lastResult: ResultData | null = null;
+/** `?movetest`: pista plana com rampas, sem inimigos, com painel de movimento. */
+const moveTest = params.has('movetest');
+let moveHud: MoveHud | null = null;
 
 const fx: FxSink = {
   damage: (x, y, z, a, kind, e) => overlay.addFloat(x, y, z, a, kind, e),
@@ -290,9 +294,11 @@ function startRun(charId: string): void {
     skips: BASE_SKIPS + (save.shop.skip ?? 0),
     revives: save.shop.revive ?? 0,
     nightmare: params.has('nightmare') ? Number(params.get('nightmare')) : save.nightmareSel,
+    movetest: moveTest,
   });
   world.manualAim = save.options.manualAim;
-  if (params.has('god')) world.godMode = true;
+  if (params.has('god') || moveTest) world.godMode = true;
+  if (moveTest) moveHud ??= new MoveHud();
   if (params.has('stress')) {
     world.spawner.stressTarget = Number(params.get('stress')) || 600;
     world.godMode = true;
@@ -543,6 +549,7 @@ function buildInput(): InputFrame {
   frameInput.ability = input.take('ability');
   frameInput.jumpHeld = input.jumpHeld();
   frameInput.dashHeld = input.dashHeld();
+  frameInput.slideHeld = input.slideHeld();
   frameInput.aimX = fx2;
   frameInput.aimZ = fz2;
   return frameInput;
@@ -662,6 +669,7 @@ function frame(now: number): void {
     }
     if (w.state === 'levelup' || w.state === 'shrine' || w.state === 'merchant') handleModalKeys(w);
     if (mode === 'run') ui.hud(w, save.options.manualAim, realDt);
+    if (moveHud && mode === 'run') moveHud.update(w, realDt);
   } else if (mode === 'paused') {
     if (input.take('pause')) resume();
     if (input.take('confirm')) resume();
@@ -707,5 +715,5 @@ if (import.meta.env.DEV || params.has('dev')) Object.defineProperty(window, '__h
 
 applyOptions();
 ui.menu(save);
-if (params.has('play')) startRun(params.get('play') || 'kael');
+if (params.has('play') || moveTest) startRun(params.get('play') || 'kael');
 requestAnimationFrame(frame);

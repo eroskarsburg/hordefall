@@ -10,6 +10,8 @@ export const BINDABLE = {
   right: { label: 'Mover para a direita', key: 'KeyD' },
   jump: { label: 'Pular', key: 'Space' },
   dash: { label: 'Dash / deslizar', key: 'ShiftLeft' },
+  // C e não Ctrl: no navegador, Ctrl+W fecha a aba.
+  slide: { label: 'Deslizar', key: 'KeyC' },
   ability: { label: 'Habilidade', key: 'KeyF' },
   interact: { label: 'Interagir', key: 'KeyE' },
   toggleAim: { label: 'Alternar mira', key: 'KeyQ' },
@@ -139,6 +141,10 @@ export class Input {
 
   dashHeld(): boolean {
     return this.down.has(this.bind.dash) || this.down.has('ShiftRight') || this.padHeld(1) || this.padHeld(5);
+  }
+
+  slideHeld(): boolean {
+    return this.down.has(this.bind.slide) || this.padHeld(6);
   }
 
   jumpHeld(): boolean {

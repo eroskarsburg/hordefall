@@ -132,12 +132,21 @@ export class Terrain {
   /** 1 = cemitério; 2 = abismo de cinzas (lava no lugar do pântano, mais montanhas). */
   readonly stage: number;
 
-  constructor(rng: Rng, stage = 1) {
+  constructor(rng: Rng, stage = 1, readonly layout: 'run' | 'movetest' = 'run') {
     this.stage = stage;
     const abyss = stage >= 2;
     const noise = new ValueNoise(rng);
     this.biomeNoise = new ValueNoise(rng);
     const ridgeNoise = new ValueNoise(rng);
+    this.gridCols = Math.ceil((MAP_HALF * 2) / this.gridCell);
+    this.grid = Array.from({ length: this.gridCols * this.gridCols }, () => []);
+
+    if (layout === 'movetest') {
+      this.heights = new Float32Array(this.n * this.n);
+      for (let iz = 0; iz < this.n; iz++)
+        for (let ix = 0; ix < this.n; ix++) this.heights[iz * this.n + ix] = moveTestHeight(ix - MAP_HALF, iz - MAP_HALF);
+      return;
+    }
 
     // Platôs: topo plano, penhasco em volta e UMA rampa de acesso (o resto só no pulo).
     for (let i = 0; i < (abyss ? 22 : 16); i++) {
@@ -199,9 +208,6 @@ export class Terrain {
 
     // Ato II: a lava preenche as bacias (anda-se na superfície, com os pés no magma)
     if (abyss) for (let i = 0; i < this.heights.length; i++) if (this.heights[i] < LIQUID_Y - 0.12) this.heights[i] = LIQUID_Y - 0.12;
-
-    this.gridCols = Math.ceil((MAP_HALF * 2) / this.gridCell);
-    this.grid = Array.from({ length: this.gridCols * this.gridCols }, () => []);
 
     const taken: { x: number; z: number; r: number }[] = [];
     const free = (x: number, z: number, r: number) => {
@@ -312,6 +318,7 @@ export class Terrain {
   }
 
   biomeAt(x: number, z: number): Biome {
+    if (this.layout === 'movetest') return 'cemetery';
     if (Math.hypot(x, z) < 45) return 'cemetery';
     const a = this.biomeNoise.sample(x / 110 + 7, z / 110 + 3);
     if (a < -0.25) return 'swamp';
@@ -422,3 +429,44 @@ const OB_HEIGHT: ((rng: Rng, r: number) => number)[] = [
   (rng) => rng.range(3.6, 4.6),
   (rng) => rng.range(1, 1.5),
 ];
+
+/**
+ * Pista do `?movetest`: plano em volta do início, rampas de inclinação conhecida ao norte (−z,
+ * para onde a câmera olha no início), cada uma com um platô que termina em borda (coyote time),
+ * e duas ladeiras longas ao sul (+z) para medir o deslize em descida.
+ */
+export const MOVETEST = {
+  /** Rampas: centro em x, inclinação (subida por unidade). Todas sobem 8 m a partir de z = −40. */
+  ramps: [
+    { x: -64, grade: 0.15 }, { x: -32, grade: 0.3 }, { x: 0, grade: 0.45 }, { x: 32, grade: 0.7 }, { x: 64, grade: 1.0 },
+  ],
+  rampStartZ: -40,
+  rampHeight: 8,
+  rampHalfWidth: 9,
+  plateauLen: 24,
+  /** Ladeiras ao sul: sobem de z = slopeStartZ até o topo, com inclinação `grade`. */
+  slopes: [{ x: -40, grade: 0.2 }, { x: 40, grade: 0.35 }],
+  slopeStartZ: 50,
+  slopeHeight: 36,
+  slopeHalfWidth: 14,
+} as const;
+
+export function moveTestHeight(x: number, z: number): number {
+  const M = MOVETEST;
+  let h = 0;
+  for (const r of M.ramps) {
+    if (Math.abs(x - r.x) > M.rampHalfWidth) continue;
+    const d = M.rampStartZ - z; // distância percorrida rampa acima
+    const len = M.rampHeight / r.grade;
+    if (d > 0 && d <= len) h = d * r.grade;
+    else if (d > len && d <= len + M.plateauLen) h = M.rampHeight;
+  }
+  for (const sl of M.slopes) {
+    if (Math.abs(x - sl.x) > M.slopeHalfWidth) continue;
+    const d = z - M.slopeStartZ;
+    if (d > 0) h = Math.max(h, Math.min(M.slopeHeight, d * sl.grade));
+  }
+  // borda alta que fecha a área
+  h += smoothstep(PLAY_HALF - 45, MAP_HALF, Math.max(Math.abs(x), Math.abs(z))) * 38;
+  return h;
+}
