@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SpatialHash } from '../src/core/spatial';
-import { enemyScaling, xpForLevel, BOSS_TIME, EVENTS, WAVES, segmentAt, segmentAvgHp } from '../src/content/waves';
+import { enemyScaling, xpForLevel, WAVES, segmentAt, segmentAvgHp } from '../src/content/waves';
+import { STAGES } from '../src/content/stages';
+import { RUN } from '../src/content/balance';
 import { ENEMIES } from '../src/content/enemies';
 import { ITEM_INDEX } from '../src/content/items';
 import { addItem } from '../src/game/items';
@@ -37,8 +39,8 @@ describe('escalonamento', () => {
     const ctx = (t: number, endlessSec = 0) => ({ t, playerLevel: 1, endlessSec, waves: WAVES, hpMult: 1, dmgMult: 1 });
     const a = enemyScaling(ctx(0));
     const b = enemyScaling(ctx(600));
-    const c = enemyScaling(ctx(BOSS_TIME + 300, 300));
-    const d = enemyScaling(ctx(BOSS_TIME + 300));
+    const c = enemyScaling(ctx(900, 300));
+    const d = enemyScaling(ctx(900));
     expect(a.hp).toBeCloseTo(1);
     expect(b.hp).toBeGreaterThan(3);
     expect(c.hp).toBeGreaterThan(d.hp * 1.5);
@@ -137,36 +139,71 @@ describe('simulação da run', () => {
     }
   });
 
-  it('chefe final aparece e pode ser derrotado', () => {
+  it('cada fase: cronômetro de 10, 9 e 8 min, com minichefes e enxames nos marcos do tempo restante', () => {
+    expect(STAGES.map((s) => s.duration)).toEqual([600, 540, 480]);
+    STAGES.forEach((s, k) => {
+      const minis = s.events.filter((e) => e.type === 'miniboss').map((e) => s.duration - e.at);
+      const hordes = s.events.filter((e) => e.type === 'horde').map((e) => s.duration - e.at);
+      expect(minis.sort((a, b) => b - a)).toEqual([...RUN.minibossAt[k]]);
+      expect(hordes.sort((a, b) => b - a)).toEqual([...RUN.hordeAt[k]]);
+      // nada de chefe por horário: o chefe da fase vem do portal
+      expect(s.events.some((e) => e.type === 'boss')).toBe(false);
+    });
+    // fase 1: 1º minichefe aos 3:00 de jogo, enxames aos 4:00 e 7:00, 2º minichefe aos 8:00
+    expect(STAGES[0].events.map((e) => [e.at, e.type])).toEqual([[180, 'miniboss'], [240, 'horde'], [420, 'horde'], [480, 'miniboss']]);
+  });
+
+  it('o 1º minichefe surge aos 3:00 da fase 1', () => {
+    const w = new World({ seed: 21, character: CHARACTER_BY_ID.kael });
+    w.godMode = true;
+    w.time = 179;
+    simulate(w, 2, 0.2);
+    expect(w.bosses.some((b) => b.kind === 'miniboss')).toBe(true);
+  });
+
+  it('portal invoca o chefe; derrotá-lo abre a passagem e o cronômetro cai para poucos segundos', () => {
     const w = new World({ seed: 11, character: CHARACTER_BY_ID.kael });
     w.godMode = true;
-    w.time = BOSS_TIME - 1;
-    w.spawner.eventIdx = EVENTS.findIndex((e) => e.type === 'boss');
-    simulate(w, 2);
+    const pt = w.terrain.portal!;
+    expect(Math.hypot(pt.x, pt.z)).toBeGreaterThanOrEqual(RUN.portalDist[0] - 1);
+    w.time = 100; // antes do 1º minichefe (3:00)
+    w.player.x = pt.x + 1;
+    w.player.z = pt.z;
+    w.player.y = w.terrain.height(pt.x + 1, pt.z);
+    w.step({ ...EMPTY_INPUT, interact: true }, TICK);
+    expect(w.portalState).toBe('boss');
     expect(w.bosses.some((b) => b.kind === 'boss')).toBe(true);
-    const b = w.bosses[0].idx;
-    w.enemies.hp[b] = 1;
-    // Parado (o bot de `simulate` pula+dá dash e, no mapa grande, sai voando com o embalo).
-    for (let k = 0; k < 6000 && !w.won; k++) {
+    w.enemies.hp[w.bosses.find((b) => b.kind === 'boss')!.idx] = 1;
+    for (let k = 0; k < 6000 && w.portalState !== 'open'; k++) {
       if (w.state === 'levelup' || w.state === 'shrine') w.choose(0);
       w.step(EMPTY_INPUT, TICK);
     }
-    expect(w.won).toBe(true);
-    expect(w.state).toBe('victory');
-    expect(w.hasNextStage).toBe(true);
+    expect(w.portalState).toBe('open');
+    expect(w.state).toBe('playing');
+    expect(w.remaining).toBeLessThanOrEqual(RUN.afterBossSec + 0.01);
+    expect(w.actsCleared).toBe(1);
+    // o tempo pulado não dispara os minichefes e enxames que ficaram para trás
+    w.step(EMPTY_INPUT, TICK);
+    expect(w.bosses.some((b) => b.kind !== 'boss')).toBe(false);
   });
 
-  it('vencer o Ato I leva ao Ato II com mapa e inimigos novos, mantendo a build', () => {
+  it('atravessar o portal aberto leva à próxima fase, com mapa e inimigos novos, mantendo a build', () => {
     const w = new World({ seed: 12, character: CHARACTER_BY_ID.kael });
     w.godMode = true;
     w.applyOption({ type: 'weaponUp', id: 'arcane_bolt', rarity: 0 });
     const oldTerrain = w.terrain;
-    w.state = 'victory';
     w.advanceStage();
+    expect(w.stage).toBe(1); // portal fechado: não atravessa
+    w.portalState = 'open';
+    const pt = w.terrain.portal!;
+    w.player.x = pt.x;
+    w.player.z = pt.z + 1;
+    w.step({ ...EMPTY_INPUT, interact: true }, TICK);
     expect(w.stage).toBe(2);
-    expect(w.state).toBe('playing');
+    expect(w.portalState).toBe('idle');
     expect(w.terrain).not.toBe(oldTerrain);
-    expect(w.terrain.stage).toBe(2);
+    expect(w.terrain.abyss).toBe(true);
+    expect(w.remaining).toBeCloseTo(RUN.stageSec[1], 0);
     expect(w.player.weapons[0].level).toBe(2);
     simulate(w, 30, 0.3);
     const ids = new Set<string>();
@@ -174,9 +211,71 @@ describe('simulação da run', () => {
     expect([...ids].some((id) => ENEMIES.find((e) => e.id === id)!.category === 'infernal')).toBe(true);
   });
 
-  it('continuar no modo infinito liga o escalonamento infinito', () => {
+  it('cronômetro zerado: começa o Enxame Final, com assombrações a partir de +1 min', () => {
     const w = new World({ seed: 13, character: CHARACTER_BY_ID.kael });
-    w.time = BOSS_TIME + 10;
+    w.godMode = true;
+    w.time = RUN.stageSec[0] - 1;
+    w.spawner.eventIdx = w.stageDef.events.length;
+    simulate(w, 2, 0.2);
+    expect(w.endless).toBe(true);
+    expect(w.remaining).toBeLessThan(0);
+    const shade = ENEMIES.findIndex((e) => e.id === 'shade');
+    const count = () => { let n = 0; for (let i = 0; i < w.enemies.s.count; i++) if (w.enemies.s.alive[i] && w.enemies.type[i] === shade) n++; return n; };
+    const before = count();
+    w.time = RUN.stageSec[0] + RUN.hauntAtSec[0] + 1;
+    simulate(w, 5, 0.2);
+    expect(count()).toBeGreaterThan(before);
+    // escalonamento infinito ligado
+    expect(w.scalingCtx().endlessSec).toBeGreaterThan(60);
+  });
+
+  it('última fase: o portal leva à arena; o chefe final fica protegido até os altares; derrotá-lo vence', () => {
+    const w = new World({ seed: 14, character: CHARACTER_BY_ID.kael });
+    w.godMode = true;
+    for (let s = 1; s < 3; s++) {
+      w.portalState = 'open';
+      w.advanceStage();
+    }
+    expect(w.stage).toBe(3);
+    expect(w.stageDef.finalArena).toBe(true);
+    w.usePortal();
+    expect(w.arena).toBe(true);
+    expect(w.terrain.layout).toBe('arena');
+    expect(w.remaining).toBeCloseTo(RUN.arenaSec, 0);
+    const boss = w.bosses.find((b) => b.kind === 'boss')!;
+    expect(ENEMIES[w.enemies.type[boss.idx]].id).toBe('crowned_reaper');
+    // cai abaixo de 66%: protegido, surgem os altares
+    w.enemies.hp[boss.idx] = w.enemies.maxHp[boss.idx] * 0.6;
+    w.step(EMPTY_INPUT, TICK);
+    expect(w.bossWarded).toBe(true);
+    expect(w.altars.length).toBe(RUN.altars);
+    // tomar os altares (ficar dentro de cada um)
+    for (const a of [...w.altars]) {
+      w.player.x = w.player.px = a.x;
+      w.player.z = w.player.pz = a.z;
+      for (let k = 0; k < Math.ceil(RUN.altarSec * 60) + 2; k++) {
+        if (w.state === 'levelup' || w.state === 'shrine') w.choose(0);
+        w.player.x = a.x;
+        w.player.z = a.z;
+        w.step(EMPTY_INPUT, TICK);
+      }
+    }
+    expect(w.bossWarded).toBe(false);
+    expect(w.enemies.immuneT[boss.idx]).toBe(0);
+    // golpe final
+    boss.phase = 2; // já passou pela última proteção
+    w.enemies.hp[boss.idx] = 1;
+    for (let k = 0; k < 6000 && !w.won; k++) {
+      if (w.state === 'levelup' || w.state === 'shrine') w.choose(0);
+      w.step(EMPTY_INPUT, TICK);
+    }
+    expect(w.won).toBe(true);
+    expect(w.state).toBe('victory');
+  });
+
+  it('continuar depois da vitória liga o Enxame Final', () => {
+    const w = new World({ seed: 13, character: CHARACTER_BY_ID.kael });
+    w.time = 100;
     w.state = 'victory';
     w.continueEndless();
     expect(w.endless).toBe(true);

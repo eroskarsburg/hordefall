@@ -1,5 +1,5 @@
 import { VFX } from '../content/vfx';
-import { BOSS_SCALE_SHARE, CHAMPION, COMBAT, DIRECTOR_XP_DAMPING, DROPS, ELITE, ELITE_SPAWN, ENEMY_SPEED } from '../content/balance';
+import { BOSS_DMG_RAMP, BOSS_SCALE_SHARE, CHAMPION, COMBAT, DIRECTOR_XP_DAMPING, DROPS, ELITE, ELITE_SPAWN, ENEMY_SPEED, NIGHTMARE, TTK_TARGET, expectedDps } from '../content/balance';
 import { adaptiveFor, bossPowerMult, eliteChance, enemyArmor, mitigate, onAffixDeath, rollAffixes } from './scaling';
 import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
 import { enemyScaling } from '../content/waves';
@@ -36,11 +36,18 @@ export function spawnEnemy(w: World, defIdx: number, x: number, z: number, elite
   // Elites, campeões, vilões e chefes: vida-base (calibrada para o TTK alvo de um jogador na linha)
   // × Índice de Poder limitado — quem está muito acima da linha enfrenta chefes proporcionais.
   let hp = def.hp * (isBoss ? 1 + (sc.hp / adaptiveFor(w, 'hp') - 1) * BOSS_SCALE_SHARE : sc.hp / adaptiveFor(w, 'hp')) * eliteHp;
-  if (isBoss || lvl) hp *= bossPowerMult(w) * (lvl === 2 ? CHAMPION.hpMult : 1);
+  if (isBoss) {
+    // Chefes e vilões: vida pelo TTK alvo no minuto em que surgem (linha de poder), × Índice de
+    // Poder limitado. Assim o minichefe dos 3 min cai rápido e o da fase 3 continua desafiando.
+    const kind = def.behavior === 'boss' ? 'boss' : 'mini';
+    const pm = w.powerMinutes();
+    hp = TTK_TARGET[kind] * expectedDps(pm) * TTK_TARGET.focusShare[kind] * (1 + w.nightmare * NIGHTMARE.hp) * bossPowerMult(w);
+  } else if (lvl) hp *= bossPowerMult(w) * (lvl === 2 ? CHAMPION.hpMult : 1);
   else hp *= adaptiveFor(w, 'hp');
   e.maxHp[i] = e.hp[i] = hp;
-  // Chefes/vilões também escalam o dano pela metade: o perigo vem dos padrões, não de números.
-  e.dmg[i] = def.damage * (isBoss ? 1 + (sc.dmg - 1) * BOSS_SCALE_SHARE : sc.dmg) * (lvl ? ELITE.dmg : 1) * (lvl === 2 ? CHAMPION.dmgMult : 1);
+  // Chefes/vilões: o dano sobe com o tempo (rampa) e metade do escalonamento comum.
+  const bossRamp = Math.min(BOSS_DMG_RAMP.max, BOSS_DMG_RAMP.base + BOSS_DMG_RAMP.perMin * w.powerMinutes());
+  e.dmg[i] = def.damage * (isBoss ? bossRamp * (1 + (sc.dmg - 1) * BOSS_SCALE_SHARE) : sc.dmg) * (lvl ? ELITE.dmg : 1) * (lvl === 2 ? CHAMPION.dmgMult : 1);
   // velocidade cresce pouco com o tempo e tem teto
   const spT = Math.min(ENEMY_SPEED.cap, 1 + ENEMY_SPEED.perMin * w.powerMinutes());
   e.speed[i] = def.speed * (lvl ? ELITE.speed : 1) * (isBoss ? 1 : spT) * w.rng.range(0.92, 1.08);

@@ -76,6 +76,8 @@ svg.ic { display: block; }
 .top-center { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); text-align: center; transform-origin: top center; }
 .act-label { font: 700 12px var(--title); letter-spacing: 4px; color: var(--muted); text-transform: uppercase; }
 #timer { font: 800 36px var(--title); letter-spacing: 3px; text-shadow: 0 0 12px rgba(0, 0, 0, 0.9), 0 3px 0 #000; }
+#timer.hurry { color: #ffb74d; }
+#timer.overtime { color: #ff1744; text-shadow: 0 0 16px rgba(255, 23, 68, 0.7), 0 3px 0 #000; }
 #status { font: 800 15px var(--title); color: #ff5252; letter-spacing: 2px; text-shadow: 0 0 10px #8b0000; animation: pulseTxt 1.2s infinite alternate; }
 #warn { font: 900 16px var(--title); color: #ffd180; letter-spacing: 3px; animation: pulseTxt 0.35s infinite alternate; text-shadow: 0 0 12px #ff6d00; }
 @keyframes pulseTxt { to { opacity: 0.55; } }

@@ -103,6 +103,9 @@ export const ENEMIES: EnemyDef[] = [
     hp: 18000, speed: 3.4, damage: 34, radius: 3.4, xp: 900, behavior: 'boss', shape: 'witch', color: 0x8a1a08, glow: 0xffab00, scale: 4.6, kbResist: 1 },
   { id: 'devourer', name: 'O Devorador do Eclipse', category: 'boss', lore: 'A boca que engoliu a lua. Quando ela cair, a noite acaba.',
     hp: 16000, speed: 3.4, damage: 32, radius: 3.2, xp: 600, behavior: 'boss', shape: 'boss', color: 0x3a0f3f, glow: 0xff1744, scale: 4.5, kbResist: 1 },
+  // Ato III: chefe final, na arena (fica protegido entre as fases até os altares caírem)
+  { id: 'crowned_reaper', name: 'O Ceifador Coroado', category: 'boss', lore: 'Ceifou os três reinos. Guardou a coroa do último rei para quem chegasse até ele.',
+    hp: 26000, speed: 3.8, damage: 38, radius: 2.6, xp: 1500, behavior: 'boss', shape: 'reaper', color: 0x1a1024, glow: 0xb388ff, scale: 4.6, kbResist: 1 },
 ];
 
 export const ENEMY_INDEX: Record<string, number> = Object.fromEntries(ENEMIES.map((e, i) => [e.id, i]));

@@ -2,7 +2,7 @@
 
 ![CI](https://github.com/eroskarsburg/hordefall/actions/workflows/ci.yml/badge.svg) ![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)
 
-Roguelite **survivors-like de terror em 3D** que roda no navegador. A lua foi engolida e os mortos acordaram: você atravessa um cemitério noturno com uma lanterna e sobrevive a ondas cada vez maiores. As armas atacam sozinhas; você cuida do movimento, da coleta de almas, da habilidade do herói e das escolhas de upgrade. A run dura cerca de 15 minutos e termina com **O Devorador do Eclipse**. Depois dele vem a noite eterna (modo infinito), onde o Ceifador vem buscar você.
+Roguelite **survivors-like de terror em 3D** que roda no navegador. A lua foi engolida e os mortos acordaram: você atravessa um cemitério noturno com uma lanterna e sobrevive a ondas cada vez maiores. As armas atacam sozinhas; você cuida do movimento, da coleta de almas, da habilidade do herói e das escolhas de upgrade. A run tem **três fases com cronômetro regressivo (10, 9 e 8 min)**. Cada uma esconde um **portal**: ative-o quando quiser para invocar o chefe da fase. Derrotá-lo abre a passagem para a próxima. Se o cronômetro zerar, começa o **Enxame Final**, que não acaba nunca. O portal da última fase leva à arena do **Ceifador Coroado**.
 
 Plano de melhorias e estado do balanceamento: [docs/PLANO-DE-MELHORIAS.md](docs/PLANO-DE-MELHORIAS.md).
 
@@ -51,11 +51,12 @@ Cada push em `main` publica o jogo no GitHub Pages pelo workflow `.github/workfl
 - **18 tomos passivos**, todos no mesmo sistema de modificadores. Ícones vetoriais próprios para tudo.
 - **Raridades** (Comum, Raro, Épico, Lendário) multiplicam o ganho do upgrade. A sorte desloca as chances.
 - **25 criaturas em 8 categorias** (Mortos-Vivos, Espectros, Bestas, Aberrações, Ocultistas, Demônios, Vilões e Chefe), com **Bestiário** ilustrado no menu. **Elites** dropam baús.
-- **Vilões** com kits de ataque próprios: O Carniceiro, A Noiva Pálida, A Bruxa do Pântano, O Coveiro Rubro (10:00) e O Ceifador (20:00, modo infinito). O **chefe final** (15:00) tem 3 fases.
+- **Ritmo das fases**: minichefes com 7:00 e 2:00 restantes (6:30 e 3:00 na fase 3) e enxames com 6:00 e 3:00 restantes (5:30 e 4:00). No Enxame Final, assombrações chegam a +1, +6 e +12 min e a essência é multiplicada até 8×. Valores em `RUN` (`src/content/balance.ts`).
+- **Vilões** com kits de ataque próprios: O Carniceiro, A Noiva Pálida, A Bruxa do Pântano, O Coveiro Rubro e O Ceifador, nos covis e como minichefes das fases. O **chefe final** tem 3 fases; em cada troca de fase fica protegido até você tomar os altares da arena (10 min de prazo).
 - **Mapa procedural ~3x maior** por seed, com 4 biomas (cemitério, floresta morta, pântano, ruínas), 7 tipos de obstáculo, **3 covis de vilão**, 48 baús de 5 tipos (caixote, ferro, relicário dourado, baú de sangue e **mímico**), fogueiras que curam, altares de sangue e 20 santuários.
 - **Eventos**: lua de sangue, névoa densa, túmulos que se abrem, enxames de morcegos e ratos, cercos, debandadas, brasas infernais e elites.
 - **Diretor de dificuldade**: alivia quando sua vida está baixa e aperta quando você está sobrando.
-- **Ato II — O Abismo de Cinzas**: ao matar a Devoradora (15:00), um portal leva a um segundo mapa com lava, céu em brasa, 10 inimigos novos, 3 vilões e a chefe **Mãe das Cinzas**. A dificuldade continua a curva do Ato I.
+- **Ato II — O Abismo de Cinzas** (9 min): mapa com lava, céu em brasa, 10 inimigos novos e a chefe **Mãe das Cinzas**. **Ato III — A Catedral Afogada** (8 min): o pior dos dois atos juntos; o portal leva à arena final. A dificuldade continua a curva do ato anterior.
 - **27 itens em 5 raridades** (Comum → Lendário) com gatilhos (ao acertar, ao matar, ao pular, ao critar, ao sofrer dano), limite de cópias por raridade, vindos de baús e do **Mercador Encapuzado** (compre com ouro, reroll de ofertas).
 - **Tomos malditos**: bônus forte com custo (Fúria, Frenesi, Gula, Sacrifício, Vidro).
 - **Anti-`parado mata tudo`**: diretor por saturação (mais inimigos quando a tela esvazia), **Mãos da Cova** (ficar parado atrai mãos que agarram) e **Embalo** (correr dá até +20% de dano).
@@ -113,8 +114,8 @@ Stats efetivos de arma (`src/game/weaponStats.ts`):
 | `?god` | invulnerável |
 | `?stress=600` | mantém 600 inimigos vivos (com god mode) para medir performance |
 | `?debug` | abre o overlay F3 |
-| `?dev` | habilita o painel de balanceamento (F4): +nível, ouro, itens, spawn, vilão, ir ao chefe, Ato II |
-| `?act2` | começa direto no Ato II |
+| `?dev` | habilita o painel de balanceamento (F4): +nível, ouro, itens, spawn, vilão, ir ao portal, Enxame Final, próxima fase |
+| `?act2` / `?act3` / `?arena` | começa direto no Ato II, no Ato III ou na arena final |
 | `?weapons=arcane_storm,soul_swamp` | começa com essas armas (até 6) no nível máximo |
 | `?nightmare=3` | começa no nível de pesadelo 3 |
 

@@ -1,5 +1,5 @@
 import { Rng } from '../core/rng';
-import { MERCHANT, SITES } from '../content/balance';
+import { MERCHANT, RUN, SITES } from '../content/balance';
 import type { UpgradeOption } from './upgrades';
 
 /** Mapa com ~3x a área do original (lado 400 → 690). */
@@ -74,7 +74,7 @@ export interface Lair {
 export type Biome = 'cemetery' | 'forest' | 'swamp' | 'ruins';
 
 /** Vilões que guardam covis, por ato. */
-export const LAIR_VILLAINS: Record<number, string[]> = { 1: ['butcher', 'bride', 'witch'], 2: ['flayed_lord', 'cinder_witch', 'reaper'] };
+export const LAIR_VILLAINS: Record<number, string[]> = { 1: ['butcher', 'bride', 'witch'], 2: ['flayed_lord', 'cinder_witch', 'reaper'], 3: ['butcher', 'witch', 'reaper'] };
 /** Altura da superfície da água/lava. */
 export const LIQUID_Y = -3.4;
 
@@ -129,22 +129,28 @@ export class Terrain {
   private readonly gridCols: number;
   private readonly biomeNoise: ValueNoise;
 
-  /** 1 = cemitério; 2 = abismo de cinzas (lava no lugar do pântano, mais montanhas). */
+  /** Fase: 1 = cemitério; 2 = abismo de cinzas (lava no lugar do pântano, mais montanhas); 3 = catedral. */
   readonly stage: number;
+  /** Abismo de cinzas: lava nas baixadas. */
+  readonly abyss: boolean;
+  /** Portal do chefe (null na pista de movimento e na arena). */
+  portal: { x: number; z: number } | null = null;
 
-  constructor(rng: Rng, stage = 1, readonly layout: 'run' | 'movetest' = 'run') {
+  constructor(rng: Rng, stage = 1, readonly layout: 'run' | 'movetest' | 'arena' = 'run') {
     this.stage = stage;
-    const abyss = stage >= 2;
+    this.abyss = stage === 2 && layout === 'run';
+    const abyss = this.abyss;
     const noise = new ValueNoise(rng);
     this.biomeNoise = new ValueNoise(rng);
     const ridgeNoise = new ValueNoise(rng);
     this.gridCols = Math.ceil((MAP_HALF * 2) / this.gridCell);
     this.grid = Array.from({ length: this.gridCols * this.gridCols }, () => []);
 
-    if (layout === 'movetest') {
+    if (layout !== 'run') {
+      const fn = layout === 'arena' ? arenaHeight : moveTestHeight;
       this.heights = new Float32Array(this.n * this.n);
       for (let iz = 0; iz < this.n; iz++)
-        for (let ix = 0; ix < this.n; ix++) this.heights[iz * this.n + ix] = moveTestHeight(ix - MAP_HALF, iz - MAP_HALF);
+        for (let ix = 0; ix < this.n; ix++) this.heights[iz * this.n + ix] = fn(ix - MAP_HALF, iz - MAP_HALF);
       return;
     }
 
@@ -214,7 +220,7 @@ export class Terrain {
       if (Math.hypot(x, z) < 14 + r) return false;
       // nada em encosta íngreme (nem no meio do penhasco), nem dentro da lava (Ato II)
       if (this.slopeAt(x, z) > 0.75) return false;
-      if (this.stage >= 2 && this.swampness(x, z) > 0.25) return false;
+      if (this.abyss && this.swampness(x, z) > 0.25) return false;
       for (const t of taken) if (Math.abs(t.x - x) < t.r + r + 1.5 && Math.hypot(t.x - x, t.z - z) < t.r + r + 1.5) return false;
       return true;
     };
@@ -244,7 +250,7 @@ export class Terrain {
 
     // Covis de vilões: longe do centro e entre si.
     const lairAngle = rng.range(0, Math.PI * 2);
-    const lairs = LAIR_VILLAINS[Math.min(2, stage)];
+    const lairs = LAIR_VILLAINS[Math.min(3, stage)];
     lairs.forEach((v, k) => {
       const a = lairAngle + (k / lairs.length) * Math.PI * 2 + rng.range(-0.3, 0.3);
       const d = rng.range(170, PLAY_HALF - 40);
@@ -253,6 +259,19 @@ export class Terrain {
       taken.push({ x, z, r: 12 });
       this.lairs.push({ x, z, villain: v, state: 0 });
     });
+
+    // Portal do chefe: num ponto plano, longe do início, em direção aleatória.
+    for (let k = 0; k < 60 && !this.portal; k++) {
+      const a = rng.range(0, Math.PI * 2);
+      const d = rng.range(RUN.portalDist[0], RUN.portalDist[1]);
+      const x = Math.cos(a) * d;
+      const z = Math.sin(a) * d;
+      if (free(x, z, 7) && this.slopeAt(x, z) < 0.3) {
+        taken.push({ x, z, r: 9 });
+        this.portal = { x, z };
+      }
+    }
+    if (!this.portal) this.portal = { x: RUN.portalDist[0], z: 0 };
 
     const shrineKinds: ShrineKind[] = [
       ...Array<ShrineKind>(9).fill('power'), ...Array<ShrineKind>(5).fill('greed'), ...Array<ShrineKind>(6).fill('curse'),
@@ -308,7 +327,7 @@ export class Terrain {
 
   /** Lava (Ato II): baixadas do 'pântano' viram rios de magma. */
   isLava(x: number, z: number): boolean {
-    return this.stage >= 2 && this.height(x, z) < LIQUID_Y - 0.05;
+    return this.abyss && this.height(x, z) < LIQUID_Y - 0.05;
   }
 
   /** 0..1: quanto o ponto é pântano. */
@@ -318,7 +337,7 @@ export class Terrain {
   }
 
   biomeAt(x: number, z: number): Biome {
-    if (this.layout === 'movetest') return 'cemetery';
+    if (this.layout !== 'run') return this.layout === 'arena' ? 'ruins' : 'cemetery';
     if (Math.hypot(x, z) < 45) return 'cemetery';
     const a = this.biomeNoise.sample(x / 110 + 7, z / 110 + 3);
     if (a < -0.25) return 'swamp';
@@ -469,4 +488,10 @@ export function moveTestHeight(x: number, z: number): number {
   // borda alta que fecha a área
   h += smoothstep(PLAY_HALF - 45, MAP_HALF, Math.max(Math.abs(x), Math.abs(z))) * 38;
   return h;
+}
+
+/** Arena do chefe final: disco plano cercado por um paredão (não dá para fugir da luta). */
+export function arenaHeight(x: number, z: number): number {
+  const d = Math.hypot(x, z);
+  return smoothstep(RUN.arenaRadius, RUN.arenaRadius + 6, d) * 14 + smoothstep(RUN.arenaRadius + 6, RUN.arenaRadius + 40, d) * 24;
 }

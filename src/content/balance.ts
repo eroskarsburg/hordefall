@@ -27,8 +27,50 @@
 export const POWER_LINE = { P0: 9, K: 2.15 } as const;
 export const expectedDps = (m: number) => POWER_LINE.P0 * Math.pow(1 + Math.max(0, m), POWER_LINE.K);
 
-/** Cada ato continua a linha de poder de onde o anterior parou (Ato II começa no 'minuto 15'). */
-export const ACT_POWER_OFFSET_SEC = 900;
+// ---------------------------------------------------------------------------
+// RITMO DA RUN (fases, cronômetro, portal, Enxame Final)
+// ---------------------------------------------------------------------------
+
+/**
+ * Estrutura da run (ver docs/REFERENCIA-MOVIMENTO.md, seção "Ritmo das fases"):
+ * - 3 fases com cronômetro regressivo; os marcos de cada fase são contados no tempo RESTANTE.
+ * - O portal do chefe fica num ponto do mapa e pode ser ativado a qualquer momento. Derrotar o
+ *   chefe abre a passagem para a próxima fase e o cronômetro cai para `afterBossSec`.
+ * - No zero começa o Enxame Final: sem fim, cada vez mais forte; a essência ganha bônus.
+ * - O portal da última fase leva à arena do chefe final, com prazo próprio.
+ */
+export const RUN = {
+  /** Duração (s) de cada fase. */
+  stageSec: [600, 540, 480],
+  /** Marcos por fase (s RESTANTES): minichefes e enxames. */
+  minibossAt: [[420, 120], [420, 120], [390, 180]],
+  hordeAt: [[360, 180], [360, 180], [330, 240]],
+  /** Enxame: inimigos de uma vez e taxa extra por alguns segundos. */
+  horde: { count: 40, rateMult: 1.8, sec: 15 },
+  /** Prazo da arena final (s). */
+  arenaSec: 600,
+  /** Ao derrotar o chefe da fase, o cronômetro vai para isto (se tiver mais): fôlego para o portal. */
+  afterBossSec: 10,
+  /** Enxame Final: assombrações entram a +1, +6 e +12 min (cada marco mais forte). */
+  hauntAtSec: [60, 360, 720],
+  /** Assombrações por segundo e chance de elite em cada marco. */
+  hauntRate: [1.2, 2.4, 4],
+  hauntElite: [0, 0.2, 1],
+  /** Essência no Enxame Final: × (1 + porMinuto·min), até o teto. */
+  overtimeEssencePerMin: 1,
+  overtimeEssenceCap: 8,
+  /** Portal: distância do início (m) e raio de interação. */
+  portalDist: [110, 200] as [number, number],
+  portalRadius: 5,
+  /** Arena final: raio jogável e altares que quebram a proteção do chefe em cada fase. */
+  arenaRadius: 52,
+  altars: 3,
+  altarRadius: 3.5,
+  altarSec: 3,
+} as const;
+
+/** Segundos de linha de poder já vividos antes da fase `n` (1-based): cada fase continua a curva. */
+export const powerOffsetForStage = (n: number) => RUN.stageSec.slice(0, Math.max(0, n - 1)).reduce((a, b) => a + b, 0);
 
 /**
  * Pressão desejada: razão entre a vida de inimigos que entra por segundo e P(m).
@@ -36,7 +78,7 @@ export const ACT_POWER_OFFSET_SEC = 900;
  * Interpolada linearmente entre os pontos (minuto, pressão).
  */
 export const PRESSURE_CURVE: [number, number][] = [
-  [0, 0.45], [3, 0.55], [5, 0.62], [8, 0.92], [11, 1.2], [15, 1.45], [20, 1.6], [30, 1.8],
+  [0, 0.45], [3, 0.5], [5, 0.55], [8, 0.72], [11, 0.95], [15, 1.25], [20, 1.5], [30, 1.8],
 ];
 
 export function pressureAt(m: number): number {
@@ -99,6 +141,8 @@ export const SPAWN = {
   leashDist: 85,
   /** Spawn enquanto um chefe está vivo. */
   bossAliveRate: 0.55,
+  /** Arena final: horda rala (o foco é o chefe), até o prazo acabar. */
+  arenaRate: 0.5,
   /** Cada maldição aceita: +taxa e +teto. */
   cursePerStack: { rate: 0.15, maxAlive: 0.1 },
 } as const;
@@ -442,10 +486,17 @@ export const ADAPTIVE = {
 
 /** TTK alvo (s) por categoria, usado para a vida de elites, campeões/vilões e chefes. */
 export const TTK_TARGET = {
-  elite: 4.5, mini: 30, boss: 90,
+  /** Minichefes e vilões caem em ~15 s (o 1º chega aos 3 min); o chefe da fase em ~60 s. */
+  elite: 4.5, mini: 15, boss: 60,
   /** Fração do DPS total que costuma cair num alvo único (o resto vai para a horda). */
   focusShare: { elite: 0.3, mini: 0.45, boss: 0.55 },
 } as const;
+
+/**
+ * Dano de chefes e vilões cresce com os minutos na linha de poder: o minichefe dos 3 min
+ * ensina o padrão sem matar de uma vez; os da fase 2 em diante batem cheio.
+ */
+export const BOSS_DMG_RAMP = { base: 0.35, perMin: 0.065, max: 1.4 } as const;
 
 /** Velocidade dos inimigos cresce pouco com o tempo e tem teto. */
 export const ENEMY_SPEED = { perMin: 0.008, cap: 1.2 } as const;
@@ -497,7 +548,7 @@ export const AFFIXES = {
 } as const;
 
 /** Campeões (minichefes) periódicos: um elite de 2 afixos com vida de minichefe. */
-export const CHAMPION = { firstAtSec: 300, everySec: 240, scale: 1.25, hpMult: 2.5, dmgMult: 1.1 } as const;
+export const CHAMPION = { enabled: false, firstAtSec: 300, everySec: 240, scale: 1.25, hpMult: 2.5, dmgMult: 1.1 } as const;
 
 /**
  * Soft caps (retorno decrescente): acima de `knee`, v → knee + (max − knee)·(1 − e^(−(v − knee)/(max − knee))).

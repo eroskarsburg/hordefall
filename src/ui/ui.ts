@@ -517,15 +517,12 @@ export class UI {
   }
 
   victory(w: World): void {
-    const next = w.hasNextStage;
-    this.show('victory', `<div class="panel narrow"><h1 class="logo" style="font-size:52px">${next ? 'A LUA RETORNA' : 'O FOGO SE APAGA'}</h1>
-      <p class="tagline">${next
-        ? 'O Devorador caiu. Mas o chão do cemitério racha… algo arde lá embaixo. Você mantém tudo o que conquistou.'
-        : 'A Mãe das Cinzas caiu. Você atravessou a noite inteira. A horda, porém, nunca dorme.'}</p>
+    void w;
+    this.show('victory', `<div class="panel narrow"><h1 class="logo" style="font-size:52px">A NOITE ACABOU</h1>
+      <p class="tagline">O Ceifador Coroado caiu. Você atravessou os três reinos. A horda, porém, nunca dorme.</p>
       <div class="row">
-        ${next ? `<button class="btn primary" data-a="nextstage">Descer ao Ato II — O Abismo de Cinzas</button>` : ''}
-        <button class="btn ${next ? '' : 'primary'}" data-a="endless">Noite eterna (infinito)</button>
-        <button class="btn" data-a="endvictory">Encerrar run</button></div></div>`);
+        <button class="btn" data-a="endless">Noite eterna (Enxame Final)</button>
+        <button class="btn primary" data-a="endvictory">Encerrar run</button></div></div>`);
   }
 
   results(d: ResultData): void {
@@ -649,8 +646,12 @@ export class UI {
     }
     document.querySelector('.xpbar')?.classList.toggle('full', xpFrac > 0.92);
 
-    this.set('timer', 'text', fmtTime(w.time));
-    this.set('act', 'text', w.stage > 1 ? w.stageDef.name : '');
+    // Cronômetro regressivo da fase; no Enxame Final, conta o tempo extra em vermelho.
+    const rem = w.remaining;
+    this.set('timer', 'text', rem >= 0 ? fmtTime(Math.ceil(rem)) : `+${fmtTime(-rem)}`);
+    $('timer').classList.toggle('overtime', rem < 0);
+    $('timer').classList.toggle('hurry', rem >= 0 && rem <= 30);
+    this.set('act', 'text', w.arena ? 'Arena do Ceifador Coroado' : w.endless ? 'ENXAME FINAL' : w.stageDef.name);
 
     // Vida: barra principal + barra "atrasada" + cura + escudo
     this.set('hpFill', 'height', `${(hpFrac * 100).toFixed(1)}%`);
@@ -746,6 +747,14 @@ export class UI {
         ? `Fogueira: recuperando vida… (${Math.round(s.charge / 0.6 * 100)}%)`
         : s.kind === 'merchant' ? '[E] Mercador Encapuzado — trocar ouro por itens'
           : `[E] Altar de Sangue — sacrifique ${Math.round(p.stats.get('maxHp') * 0.25)} de vida por uma bênção`;
+    } else if (w.nearPortal) {
+      prompt = w.portalState === 'open'
+        ? `[E] Atravessar o portal — ${w.hasNextStage ? 'próxima fase' : 'fim'}`
+        : w.stageDef.finalArena ? '[E] Portal — descer à arena do chefe final' : '[E] Portal — invocar o chefe da fase';
+    } else if (w.bossWarded) {
+      const a = w.altars.find((x) => !x.done && Math.hypot(x.x - p.x, x.z - p.z) < 3.5);
+      const left = w.altars.filter((x) => !x.done).length;
+      prompt = a ? `Tomando o altar… ${Math.round((a.charge / 3) * 100)}%` : `O chefe está protegido: tome os altares (${left} restantes)`;
     } else if (w.activeShrine >= 0) {
       const s = w.terrain.shrines[w.activeShrine];
       const name = { power: 'Santuário do Poder', greed: 'Santuário da Ganância', curse: 'Santuário Maldito' }[s.kind];
@@ -865,6 +874,28 @@ export class UI {
       }
       ctx.fillStyle = '#ff1744';
       ctx.fillText('☠', x, y);
+    }
+    // portal (sempre visível, preso à borda quando longe) e altares da arena
+    const portal = w.terrain.portal;
+    if (portal) {
+      let x = toX(portal.x);
+      let y = toY(portal.z);
+      const dx = x - S / 2;
+      const dy = y - S / 2;
+      const d = Math.hypot(dx, dy);
+      if (d > S / 2 - 10) {
+        x = S / 2 + (dx / d) * (S / 2 - 10);
+        y = S / 2 + (dy / d) * (S / 2 - 10);
+      }
+      ctx.fillStyle = w.portalState === 'open' ? '#69f0ae' : '#b388ff';
+      ctx.fillText('⛩', x, y);
+    }
+    for (const a of w.altars) {
+      if (a.done) continue;
+      ctx.fillStyle = '#b388ff';
+      ctx.beginPath();
+      ctx.arc(toX(a.x), toY(a.z), 5, 0, Math.PI * 2);
+      ctx.fill();
     }
     for (const b of w.bosses) {
       if (!e.s.alive[b.idx]) continue;
