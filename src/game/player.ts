@@ -1,5 +1,5 @@
 import { StatSheet } from '../core/stats';
-import { PLAYER } from '../content/balance';
+import { JUMP_GRAVITY, JUMP_VELOCITY, PLAYER } from '../content/balance';
 import { silverDagger, useAbility } from './abilities';
 import { onItemJump } from './items';
 import type { CharacterDef } from '../content/types';
@@ -15,6 +15,8 @@ export interface InputFrame {
   jumpHeld: boolean;
   dash: boolean;
   dashHeld: boolean;
+  /** Tecla de deslizar segurada (segurar o dash também desliza). */
+  slideHeld: boolean;
   interact: boolean;
   /** Habilidade ativa do herói. */
   ability: boolean;
@@ -24,15 +26,13 @@ export interface InputFrame {
 }
 
 export const EMPTY_INPUT: InputFrame = {
-  mx: 0, mz: 0, jump: false, jumpHeld: false, dash: false, dashHeld: false, interact: false, ability: false, aimX: 0, aimZ: 1,
+  mx: 0, mz: 0, jump: false, jumpHeld: false, dash: false, dashHeld: false, slideHeld: false, interact: false, ability: false, aimX: 0, aimZ: 1,
 };
 
 export const PLAYER_RADIUS = 0.6;
 // Física (valores em content/balance.ts → PLAYER)
-const GRAVITY = PLAYER.gravity;
-const JUMP_V = PLAYER.jumpV;
-const GROUND_RESPONSE = PLAYER.groundResponse;
-const AIR_ACCEL = PLAYER.airAccel;
+const GRAVITY = JUMP_GRAVITY;
+const JUMP_V = JUMP_VELOCITY;
 /** Inclinação (subida/unidade) a partir da qual a encosta vira parede (~49°). */
 export const CLIFF_GRADE = PLAYER.cliffGrade;
 const UPHILL_SLOW_FROM = PLAYER.uphillSlowFrom;
@@ -67,6 +67,14 @@ export class Player {
   iframes = 0;
   jumpBuffer = 0;
   coyote = 0;
+  /** Tempo no chão desde o último pouso (s). Começa alto: o primeiro pulo não espera a trava. */
+  groundT = 99;
+  /** Pulos encadeados seguidos (pouso → pulo dentro de PLAYER.chainWindow). */
+  chain = 0;
+  /** Velocidade vertical no último pouso (para a câmera). */
+  landVy = 0;
+  /** O próximo deslize ganha o impulso de entrada (rearma ao soltar a tecla). */
+  slideArmed = true;
   hurtFlash = 0;
   weapons: WeaponInst[] = [];
   passives: OwnedPassive[] = [];
@@ -82,6 +90,24 @@ export class Player {
 
   get speed2d(): number {
     return Math.hypot(this.vx, this.vz);
+  }
+
+  get moveState(): 'chão' | 'ar' | 'deslize' {
+    return !this.onGround ? 'ar' : this.sliding ? 'deslize' : 'chão';
+  }
+}
+
+/** Aproxima a velocidade horizontal de (tx, tz) com aceleração linear máxima `a`·dt. */
+function approach(p: Player, tx: number, tz: number, a: number): void {
+  const dx = tx - p.vx;
+  const dz = tz - p.vz;
+  const d = Math.hypot(dx, dz);
+  if (d <= a) {
+    p.vx = tx;
+    p.vz = tz;
+  } else {
+    p.vx += (dx / d) * a;
+    p.vz += (dz / d) * a;
   }
 }
 
@@ -109,7 +135,8 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
     mz /= ml;
   }
 
-  if (input.jump) p.jumpBuffer = 0.14;
+  if (input.jump) p.jumpBuffer = PLAYER.jumpBuffer;
+  if (p.onGround) p.groundT += dt;
 
   if (input.dash && p.dashCd <= 0) {
     let dx = mx;
@@ -128,51 +155,116 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
     w.fx.sfx('dash');
   }
 
-  // Pulo (com buffer e coyote time). Pular no tick do pouso preserva o momentum (bhop).
-  if (p.jumpBuffer > 0 && (p.onGround || p.coyote > 0)) {
+  // Pulo: só depois da trava pós-pouso (no chão) ou dentro do coyote time (saiu da borda).
+  // O buffer é mais curto que a trava, então apertar ainda no ar não encadeia sozinho.
+  const canJump = (p.onGround && p.groundT >= PLAYER.jumpLockout) || (!p.onGround && p.coyote > 0);
+  if (p.jumpBuffer > 0 && canJump) {
+    p.chain = p.onGround && p.groundT <= PLAYER.chainWindow && p.chain > 0 ? p.chain + 1 : 1;
+    // impulso perpendicular ao terreno: na descida o pulo lança para frente
+    if (p.onGround) {
+      const gx = t.gradX(p.x, p.z);
+      const gz = t.gradZ(p.x, p.z);
+      const nl = Math.hypot(gx, gz, 1);
+      p.vx -= (gx / nl) * JUMP_V * PLAYER.slopeJump;
+      p.vz -= (gz / nl) * JUMP_V * PLAYER.slopeJump;
+    }
+    p.vx *= 1 + PLAYER.jumpBoost;
+    p.vz *= 1 + PLAYER.jumpBoost;
     p.vy = JUMP_V;
     p.onGround = false;
     p.coyote = 0;
     p.jumpBuffer = 0;
-    const s = p.speed2d;
-    if (s > spd * 0.5) {
-      const boost = Math.min(1.05, (spd * 2.4) / s);
-      p.vx *= boost;
-      p.vz *= boost;
-    }
     w.fx.sfx('jump');
     onItemJump(w);
   }
+  if (p.onGround && p.groundT > PLAYER.chainWindow) p.chain = 0;
 
-  p.sliding = p.onGround && input.dashHeld && p.dashT <= 0 && p.speed2d > spd * 0.5;
+  const slideKey = input.slideHeld || input.dashHeld;
+  if (!slideKey) p.slideArmed = true;
+  const wasSliding = p.sliding;
+  p.sliding = p.onGround && slideKey && p.dashT <= 0 && p.speed2d > spd * (wasSliding ? PLAYER.slideMinSpeed : 0.5);
+  if (p.sliding && p.slideArmed) {
+    // impulso de entrada: só uma vez por aperto (deslize encadeado no pulo não ganha de novo)
+    p.slideArmed = false;
+    const s = p.speed2d;
+    const target = spd * PLAYER.slideBoost;
+    if (s < target) {
+      p.vx *= target / s;
+      p.vz *= target / s;
+    }
+  }
 
   if (p.dashT > 0) {
     // mantém a velocidade do dash
   } else if (p.onGround) {
     if (p.sliding) {
-      const gx = t.gradX(p.x, p.z);
-      const gz = t.gradZ(p.x, p.z);
-      p.vx -= gx * 30 * dt;
-      p.vz -= gz * 30 * dt;
-      const drag = 1 - 0.5 * dt;
-      p.vx *= drag;
-      p.vz *= drag;
-      p.vx += mx * 6 * dt;
-      p.vz += mz * 6 * dt;
+      // perda linear no plano; o declive acelera (ou freia na subida)
+      let s = p.speed2d;
+      let ux = p.vx / s;
+      let uz = p.vz / s;
+      s = Math.max(0, s - spd * PLAYER.slideDecay * dt);
+      const along = -(t.gradX(p.x, p.z) * ux + t.gradZ(p.x, p.z) * uz);
+      s = Math.max(0, s + along * PLAYER.slideSlopeAccel * dt);
+      // virar deslizando: gira devagar e perde velocidade
+      if (mx * mx + mz * mz > 0.01) {
+        const da = Math.atan2(ux * mz - uz * mx, ux * mx + uz * mz);
+        const turn = Math.sign(da) * Math.min(Math.abs(da), PLAYER.slideTurnRate * dt);
+        const c = Math.cos(turn);
+        const sn = Math.sin(turn);
+        const nx = ux * c - uz * sn;
+        uz = ux * sn + uz * c;
+        ux = nx;
+        s *= 1 - PLAYER.slideTurnLoss * Math.abs(turn);
+      }
+      p.vx = ux * s;
+      p.vz = uz * s;
     } else {
-      const k = 1 - Math.exp(-GROUND_RESPONSE * dt);
-      p.vx += (mx * spd - p.vx) * k;
-      p.vz += (mz * spd - p.vz) * k;
+      // aceleração linear até a corrida; acima dela o atrito tira o excedente
+      const s = p.speed2d;
+      const a = (s > spd ? PLAYER.groundDecel : mx * mx + mz * mz > 0.01 ? PLAYER.groundAccel : PLAYER.groundDecel) * spd * dt;
+      approach(p, mx * spd, mz * spd, a);
+    }
+  } else if (mx * mx + mz * mz > 0.01) {
+    const wl = Math.hypot(mx, mz);
+    const wx = mx / wl;
+    const wz = mz / wl;
+    const wish = spd * Math.min(1, wl);
+    let s = p.speed2d;
+    // Ar 1: perto da direção desejada (girar a câmera), a trajetória acompanha o giro e cada
+    // radiano acompanhado soma velocidade. Acima da corrida, um arrasto proporcional ao excedente
+    // equilibra o ganho: cada taxa de giro tem sua velocidade de equilíbrio.
+    if (s > 0.1) {
+      const ux = p.vx / s;
+      const uz = p.vz / s;
+      const da = Math.atan2(ux * wz - uz * wx, ux * wx + uz * wz);
+      if (Math.abs(da) <= PLAYER.airSteerMaxAngle) {
+        const turn = Math.sign(da) * Math.min(Math.abs(da), PLAYER.airTurnRate * dt);
+        const c = Math.cos(turn);
+        const sn = Math.sin(turn);
+        s += PLAYER.airTurnGain * spd * Math.abs(turn);
+        // o arrasto só age enquanto a trajetória gira: em linha reta a velocidade se mantém
+        const over = s / spd;
+        const turning = Math.min(1, Math.abs(turn) / dt / PLAYER.airDragFullAt);
+        if (over > 1) s = Math.max(spd, s - PLAYER.airDrag * (over - 1) * turning * spd * dt);
+        p.vx = (ux * c - uz * sn) * s;
+        p.vz = (ux * sn + uz * c) * s;
+      }
+    }
+    // Ar 2: aceleração na direção desejada só até a projeção da velocidade nela chegar à corrida
+    // (inverter freia, strafe lateral parado ganha um pouco).
+    const add = wish - (p.vx * wx + p.vz * wz);
+    if (add > 0) {
+      const a = Math.min(add, PLAYER.airAccel * wish * dt);
+      p.vx += wx * a;
+      p.vz += wz * a;
     }
   } else {
-    // Ar: mantém momentum, controle leve sem ultrapassar a velocidade atual.
-    const before = Math.max(p.speed2d, spd);
-    p.vx += mx * AIR_ACCEL * dt;
-    p.vz += mz * AIR_ACCEL * dt;
-    const after = p.speed2d;
-    if (after > before) {
-      p.vx *= before / after;
-      p.vz *= before / after;
+    // sem input no ar: freia
+    const s = p.speed2d;
+    if (s > 0) {
+      const k = Math.max(0, s - PLAYER.airIdleDecel * spd * dt) / s;
+      p.vx *= k;
+      p.vz *= k;
     }
   }
 
@@ -241,7 +333,7 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
       p.vy = 0;
     } else {
       p.onGround = false;
-      p.coyote = 0.1;
+      p.coyote = PLAYER.coyoteTime;
     }
   }
   if (!p.onGround) {
@@ -249,8 +341,10 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
     p.y += p.vy * dt;
     if (p.y <= h) {
       p.y = h;
+      p.landVy = p.vy;
       p.vy = 0;
       p.onGround = true;
+      p.groundT = 0;
     }
   }
 

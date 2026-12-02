@@ -42,6 +42,8 @@ export interface RunConfig {
   /** Nível de pesadelo (0 = normal). */
   nightmare?: number;
   fx?: FxSink;
+  /** Pista de movimento: mapa plano com rampas, sem inimigos nem progressão. */
+  movetest?: boolean;
 }
 
 export const TICK = 1 / 60;
@@ -165,6 +167,8 @@ export class World {
   gemCombo = 0;
   gemComboT = 0;
   godMode = false;
+  /** Pista de movimento (`?movetest`): só o jogador é simulado. */
+  movetest = false;
   manualAim = false;
   aimX = 0;
   aimZ = 1;
@@ -179,7 +183,8 @@ export class World {
     this.rng = new Rng(cfg.seed);
     this.fx = cfg.fx ?? NOOP_FX;
     this.nightmare = Math.max(0, Math.min(NIGHTMARE.max, cfg.nightmare ?? 0));
-    this.terrain = new Terrain(new Rng(cfg.seed ^ 0x5bd1e995), 1);
+    this.movetest = !!cfg.movetest;
+    this.terrain = new Terrain(new Rng(cfg.seed ^ 0x5bd1e995), 1, this.movetest ? 'movetest' : 'run');
     const stats = new StatSheet({ ...BASE_STATS });
     stats.add(cfg.character.mods);
     if (cfg.metaMods) stats.add(cfg.metaMods);
@@ -220,6 +225,7 @@ export class World {
     if (this.fogT > 0) this.fogT -= dt;
 
     this.timed('player', () => updatePlayer(this, input, dt));
+    if (this.movetest) return;
     this.timed('hash', () => {
       const e = this.enemies;
       this.hash.build(e.s.count, e.x, e.z, e.s.alive);
@@ -698,7 +704,8 @@ export class World {
   chestCost(kind: ChestKind = 'iron'): number {
     const k = CHEST.kindMult[kind];
     if (!k) return 0;
-    const base = (CHEST.base + this.chestsOpened * CHEST.perOpen) * (1 + this.time / CHEST.doubleEverySec);
+    const n = this.chestsOpened;
+    const base = CHEST.base + n * CHEST.perOpen + n * n * CHEST.perOpenSq;
     return Math.round(base * k);
   }
 
@@ -754,7 +761,8 @@ export class World {
     }
 
     p.gold -= cost;
-    if (!c.free) this.chestsOpened++;
+    // só baús pagos com ouro encarecem os próximos
+    if (cost > 0) this.chestsOpened++;
     this.fx.sfx('chest');
     this.fx.burst(c.x, y + 1, c.z, c.kind === 'gold' ? 0xffd54f : c.kind === 'blood' ? 0xff1744 : 0xd7ccc8, 30, 8);
 
