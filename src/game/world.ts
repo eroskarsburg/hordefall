@@ -1,16 +1,16 @@
 import { adaptiveFor, updatePowerIndex } from './scaling';
-import { CHAMPION, POWER_INDEX } from '../content/balance';
+import { CHAMPION, POWER_INDEX, RUN, powerOffsetForStage } from '../content/balance';
 import { Rng } from '../core/rng';
 import { SpatialHash } from '../core/spatial';
 import { StatSheet, BASE_STATS, computeStat, scaleModifier, type Modifier, type StatId } from '../core/stats';
 import type { RunSummary } from '../content/achievements';
-import { ACT_POWER_OFFSET_SEC, CHEST, LEVELUP_HOLD_SEC, LAVA, MERCHANT, NIGHTMARE, SITES, STILLNESS, UPGRADE_POOL } from '../content/balance';
+import { CHEST, LEVELUP_HOLD_SEC, LAVA, MERCHANT, NIGHTMARE, SITES, STILLNESS, UPGRADE_POOL } from '../content/balance';
 import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
 import { ITEM_BY_ID } from '../content/items';
 import { PASSIVE_BY_ID } from '../content/passives';
 import { LAST_STAGE, stageDef, type StageDef } from '../content/stages';
 import type { CharacterDef, RelicId, WeaponStats } from '../content/types';
-import { BOSS_TIME, xpForLevel, type ScalingCtx } from '../content/waves';
+import { xpForLevel, type ScalingCtx } from '../content/waves';
 import { WEAPON_BY_ID } from '../content/weapons';
 import { updateBosses, type BossKind, type BossState } from './bosses';
 import { blastAround, damagePlayer, hitEnemy, spawnEnemy } from './combat';
@@ -20,7 +20,7 @@ import { NOOP_FX, type FxSink } from './fx';
 import { ITEM_SLOT, addItem, availableItems, updateItems } from './items';
 import { Player, updatePlayer, type InputFrame } from './player';
 import { Spawner } from './spawner';
-import { AreaStore, ENEMY_CAP, EnemyStore, PickupStore, ProjStore } from './stores';
+import { AreaStore, ENEMY_CAP, EnemyStore, PU_XP, PickupStore, ProjStore } from './stores';
 import { MAP_HALF, Terrain, type ChestKind } from './terrain';
 import {
   MAX_PASSIVES, MAX_WEAPONS, RARITY_MULT, RARITY_NAMES, STAT_LABELS, describeOption, rollItem, rollOptions, rollShrineBuffs,
@@ -66,7 +66,7 @@ export class World {
   readonly bosses: BossState[] = [];
   private readonly seed: number;
 
-  /** Segundos desde o início do ATO atual. */
+  /** Segundos desde o início da fase atual (o cronômetro mostra `duration − time`). */
   time = 0;
   /** Segundos de atos anteriores (para o resumo). */
   totalTime = 0;
@@ -82,8 +82,20 @@ export class World {
   private levelHold = -1;
   options: UpgradeOption[] = [];
   readonly banished = new Set<string>();
+  /** Enxame Final (o cronômetro da fase zerou): a horda cresce sem fim. */
   endless = false;
   private endlessStart = 0;
+  /** Portal do chefe: esperando, chefe invocado ou passagem aberta para a próxima fase. */
+  portalState: 'idle' | 'boss' | 'open' = 'idle';
+  nearPortal = false;
+  /** Na arena do chefe final. */
+  arena = false;
+  /** Altares da arena: o chefe final fica protegido até todos caírem. */
+  altars: { x: number; z: number; charge: number; done: boolean }[] = [];
+  bossWarded = false;
+  /** Enxame em curso: segundos restantes de taxa extra. */
+  hordeT = 0;
+  private swarmWarned = false;
   won = false;
   minibossKilled = false;
   evolutions = 0;
@@ -208,6 +220,14 @@ export class World {
   step(input: InputFrame, dt = TICK): void {
     if (this.state !== 'playing') return;
     this.time += dt;
+    if (!this.movetest) {
+      if (!this.endless && this.time >= this.duration) this.startFinalSwarm();
+      else if (!this.endless && !this.swarmWarned && this.remaining <= 30) {
+        this.swarmWarned = true;
+        this.fx.toast('30 segundos para o Enxame Final.', 'warn');
+      }
+    }
+    this.hordeT -= dt;
     this.aimX = input.aimX;
     this.aimZ = input.aimZ;
     this.gemComboT -= dt;
@@ -434,18 +454,48 @@ export class World {
       endlessSec: this.endlessSec(),
       waves: this.stageDef.waves,
       hpMult: this.stageDef.hpMult * (1 + this.nightmare * NIGHTMARE.hp) * adaptiveFor(this, 'hp'),
-      powerOffsetSec: (this.stage - 1) * ACT_POWER_OFFSET_SEC,
+      powerOffsetSec: this.powerOffsetSec,
       dmgMult: this.stageDef.dmgMult * (1 + this.nightmare * NIGHTMARE.dmg) * adaptiveFor(this, 'dmg'),
     };
   }
 
-  /** Minutos na linha de poder (atos seguintes continuam a curva). */
+  /** Segundos de linha de poder vividos antes desta fase (a arena vem depois da última). */
+  get powerOffsetSec(): number {
+    return this.arena ? powerOffsetForStage(this.stage + 1) : this.stageDef.powerOffsetSec;
+  }
+
+  /** Minutos na linha de poder (fases seguintes continuam a curva). */
   powerMinutes(): number {
-    return (this.time + (this.stage - 1) * ACT_POWER_OFFSET_SEC) / 60;
+    return (this.time + this.powerOffsetSec) / 60;
   }
 
   endlessSec(): number {
     return this.endless ? Math.max(0, this.time - this.endlessStart) : 0;
+  }
+
+  /** Duração do cronômetro da fase atual (ou da arena final). */
+  get duration(): number {
+    return this.arena ? RUN.arenaSec : this.stageDef.duration;
+  }
+
+  /** Segundos restantes no cronômetro (negativo durante o Enxame Final). */
+  get remaining(): number {
+    return this.duration - this.time;
+  }
+
+  /** O cronômetro zerou: começa o Enxame Final. */
+  private startFinalSwarm(): void {
+    this.endless = true;
+    this.endlessStart = this.duration;
+    this.fx.toast('O ENXAME FINAL COMEÇOU. Ele não para.', 'boss');
+    this.fx.sfx('boss');
+    this.fx.shake(1.2);
+  }
+
+  /** Toda a XP do chão vem até o jogador (chefe derrotado). */
+  magnetAll(): void {
+    const g = this.pickups;
+    for (let k = 0; k < g.s.count; k++) if (g.s.alive[k] && g.type[k] === PU_XP) g.attract[k] = 1;
   }
 
   // ---------------- Progressão ----------------
@@ -856,13 +906,34 @@ export class World {
       } else if (d < 3.4 && this.nearChest < 0) this.nearSite = i;
     }
 
+    const portal = this.terrain.portal;
+    this.nearPortal = !!portal && this.portalState !== 'boss' && Math.hypot(portal.x - p.x, portal.z - p.z) < RUN.portalRadius;
+
     if (input.interact) {
       if (this.nearChest >= 0) this.openChest(this.nearChest);
       else if (this.nearSite >= 0) {
         const kind = sites[this.nearSite].kind;
         if (kind === 'altar') this.useAltar(this.nearSite);
         else if (kind === 'merchant') this.openMerchant(this.nearSite);
+      } else if (this.nearPortal) this.usePortal();
+    }
+
+    // Arena: altares que quebram a proteção do chefe final (ficar dentro carrega).
+    if (this.bossWarded) {
+      let left = 0;
+      for (const a of this.altars) {
+        if (a.done) continue;
+        if (Math.hypot(a.x - p.x, a.z - p.z) < RUN.altarRadius) {
+          a.charge += dt;
+          if (a.charge >= RUN.altarSec) {
+            a.done = true;
+            this.fx.sfx('shrine');
+            this.fx.burst(a.x, this.terrain.height(a.x, a.z) + 1, a.z, 0xb388ff, 40, 9);
+          }
+        } else a.charge = Math.max(0, a.charge - dt * 0.5);
+        if (!a.done) left++;
       }
+      if (left === 0) this.unwardBoss();
     }
 
     // Covis: o vilão acorda quando você chega perto.
@@ -931,24 +1002,103 @@ export class World {
     if (k >= 0) this.bosses.splice(k, 1);
   }
 
+  /**
+   * Chefe derrotado. Na arena, é o fim da campanha (vitória). Numa fase, a passagem para a
+   * próxima abre no portal, toda a XP vem até o jogador e o cronômetro cai para poucos segundos.
+   */
   onBossDefeated(): void {
-    if (this.endless) return;
+    this.magnetAll();
     this.actsCleared = Math.max(this.actsCleared, this.stage);
-    this.won = true;
-    this.state = 'victory';
-    this.fx.toast(this.stage >= LAST_STAGE ? 'A MÃE DAS CINZAS CAIU! O FOGO SE APAGA!' : 'O DEVORADOR CAIU! A LUA RETORNA!', 'boss');
+    if (this.arena) {
+      this.won = true;
+      this.bossWarded = false;
+      this.altars = [];
+      this.state = 'victory';
+      this.fx.toast('O CEIFADOR COROADO CAIU! A NOITE ACABOU.', 'boss');
+      return;
+    }
+    this.portalState = 'open';
+    if (!this.endless && this.time < this.duration - RUN.afterBossSec) {
+      // o tempo que sobrava se perde: os marcos que ficaram para trás não acontecem mais
+      this.time = this.duration - RUN.afterBossSec;
+      const evs = this.stageDef.events;
+      while (this.spawner.eventIdx < evs.length && evs[this.spawner.eventIdx].at <= this.time) this.spawner.eventIdx++;
+    }
+    this.fx.toast(`${ENEMIES[ENEMY_INDEX[this.stageDef.bossId]].name.toUpperCase()} CAIU!`, 'boss');
+    this.fx.toast(this.hasNextStage ? 'O portal se abriu. Entre antes do Enxame Final!' : 'O portal se abriu.', 'warn');
   }
 
-  /** Há um próximo ato? */
+  /** Há uma próxima fase? */
   get hasNextStage(): boolean {
     return this.stage < LAST_STAGE;
+  }
+
+  /** Portal: invoca o chefe da fase, leva à arena final ou atravessa para a próxima fase. */
+  usePortal(): void {
+    const portal = this.terrain.portal;
+    if (!portal || this.state !== 'playing') return;
+    if (this.portalState === 'idle') {
+      if (this.stageDef.finalArena) {
+        this.enterArena();
+        return;
+      }
+      this.portalState = 'boss';
+      const idx = ENEMY_INDEX[this.stageDef.bossId];
+      const a = this.rng.range(0, Math.PI * 2);
+      this.spawner.spawnVillain(this, idx, portal.x + Math.sin(a) * 9, portal.z + Math.cos(a) * 9);
+      this.fx.toast(`${ENEMIES[idx].name.toUpperCase()} ATRAVESSA O PORTAL!`, 'boss');
+    } else if (this.portalState === 'open' && this.hasNextStage) this.advanceStage();
+  }
+
+  /** Arena do chefe final: mapa pequeno e fechado, cronômetro próprio, sem eventos. */
+  enterArena(): void {
+    this.totalTime += this.time;
+    this.time = 0;
+    this.arena = true;
+    this.endless = false;
+    this.swarmWarned = false;
+    this.portalState = 'boss';
+    this.stageVersion++;
+    this.terrain = new Terrain(new Rng(this.seed ^ 0xa5e1a), this.stage, 'arena');
+    this.resetMap();
+    const p = this.player;
+    p.x = p.px = 0;
+    p.z = p.pz = RUN.arenaRadius * 0.6;
+    p.y = p.py = this.terrain.height(p.x, p.z);
+    const idx = ENEMY_INDEX[this.stageDef.bossId];
+    this.spawner.spawnVillain(this, idx, 0, -RUN.arenaRadius * 0.4);
+    this.fx.toast('A ARENA DO CEIFADOR COROADO', 'boss');
+    this.fx.toast(`Derrote-o em ${Math.round(RUN.arenaSec / 60)} minutos.`, 'warn');
+  }
+
+  /** O chefe final muda de fase: fica protegido e surgem altares na arena. */
+  wardBoss(i: number): void {
+    if (!this.arena || this.bossWarded) return;
+    this.bossWarded = true;
+    this.enemies.immuneT[i] = 1e9;
+    const a0 = this.rng.range(0, Math.PI * 2);
+    const r = RUN.arenaRadius * 0.65;
+    this.altars = Array.from({ length: RUN.altars }, (_, k) => {
+      const a = a0 + (k / RUN.altars) * Math.PI * 2;
+      return { x: Math.sin(a) * r, z: Math.cos(a) * r, charge: 0, done: false };
+    });
+    this.fx.toast('Ele se protege com a coroa! Tome os altares.', 'boss');
+    this.fx.sfx('bell');
+  }
+
+  private unwardBoss(): void {
+    this.bossWarded = false;
+    this.altars = [];
+    for (const b of this.bosses) if (b.kind === 'boss') this.enemies.immuneT[b.idx] = 0;
+    this.fx.toast('A proteção caiu! Ataque!', 'good');
+    this.fx.shake(1);
   }
 
   continueEndless(): void {
     if (this.state === 'victory') {
       this.state = 'playing';
       this.endless = true;
-      this.endlessStart = Math.max(this.time, BOSS_TIME);
+      this.endlessStart = Math.min(this.time, this.duration);
       this.fx.toast('Noite eterna: a horda não para de crescer.', 'warn');
     }
   }
@@ -959,14 +1109,29 @@ export class World {
    * mantêm a dificuldade acima do Ato I).
    */
   advanceStage(): void {
-    if (this.state !== 'victory' || !this.hasNextStage) return;
+    if (this.portalState !== 'open' || !this.hasNextStage) return;
     this.totalTime += this.time;
     this.time = 0;
     this.stage++;
     this.championT = CHAMPION.firstAtSec;
     this.stageDef = stageDef(this.stage);
     this.stageVersion++;
+    this.endless = false;
+    this.swarmWarned = false;
+    this.portalState = 'idle';
     this.terrain = new Terrain(new Rng(this.seed ^ (0x9e3779b9 * this.stage)), this.stage);
+    this.resetMap();
+    const p = this.player;
+    p.x = p.px = 0;
+    p.z = p.pz = 0;
+    p.y = p.py = this.terrain.height(0, 0);
+    this.fx.toast(this.stageDef.name.toUpperCase(), 'boss');
+    this.fx.toast(this.stageDef.subtitle, 'warn');
+    this.fx.sfx('boss');
+  }
+
+  /** Limpa o mapa para uma fase nova (inimigos, projéteis, coletáveis, eventos) e cura o jogador. */
+  private resetMap(): void {
     this.enemies.s.clear();
     this.proj.s.clear();
     this.pickups.s.clear();
@@ -978,17 +1143,14 @@ export class World {
     this.stillT = 0;
     this.trailN = 0;
     this.chestsOpened = Math.floor(this.chestsOpened / 2);
+    this.hordeT = 0;
+    this.bossWarded = false;
+    this.altars = [];
     const p = this.player;
-    p.x = p.px = 0;
-    p.z = p.pz = 0;
-    p.y = p.py = this.terrain.height(0, 0);
     p.vx = p.vz = p.vy = 0;
     p.hp = p.stats.get('maxHp');
     p.iframes = 2;
     this.state = 'playing';
-    this.fx.toast(this.stageDef.name.toUpperCase(), 'boss');
-    this.fx.toast(this.stageDef.subtitle, 'warn');
-    this.fx.sfx('boss');
   }
 
   // ---------------- Resultado ----------------
@@ -997,6 +1159,7 @@ export class World {
     return {
       character: this.player.char.id,
       seconds: this.totalTime + this.time,
+      overtimeSec: this.endlessSec(),
       kills: this.player.kills,
       level: this.player.level,
       gold: this.player.gold,

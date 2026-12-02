@@ -8,7 +8,7 @@ import { Sfx } from './audio/sfx';
 import { Input } from './core/input';
 import { scaleModifier, type Modifier } from './core/stats';
 import { ACHIEVEMENTS } from './content/achievements';
-import { ESSENCE, NIGHTMARE } from './content/balance';
+import { ESSENCE, NIGHTMARE, RUN } from './content/balance';
 import { CHARACTERS, CHARACTER_BY_ID } from './content/characters';
 import { ENEMIES } from './content/enemies';
 import { ITEMS } from './content/items';
@@ -319,12 +319,15 @@ function startRun(charId: string): void {
       });
     }
   }
-  if (params.has('act2')) {
-    world.state = 'victory';
+  // ?act2 / ?act3 / ?arena: começa direto numa fase (testar conteúdo)
+  const jump = params.has('arena') ? 4 : params.has('act3') ? 3 : params.has('act2') ? 2 : 1;
+  while (world.stage < Math.min(3, jump)) {
+    world.portalState = 'open';
     world.advanceStage();
   }
+  if (jump === 4) world.enterArena();
   renderer.attach(world);
-  shownStage = world.stage;
+  shownStage = world.stageVersion;
   overlay.clear();
   ui.clearToasts();
   ui.hideScreens();
@@ -385,7 +388,9 @@ function endRun(): void {
   const s = world.summary();
   // Essência (fórmula em balance.ts → ESSENCE)
   const raw = Math.min(s.gold, ESSENCE.goldCap) * ESSENCE.perGold + s.kills / ESSENCE.killsPer + (s.seconds / 60) * ESSENCE.perMinute;
-  const essence = Math.floor(raw * (s.won ? ESSENCE.winMult : 1) * (1 + Math.max(0, s.acts - 1) * ESSENCE.perAct) * (1 + s.nightmare * NIGHTMARE.essence));
+  // Enxame Final: quanto mais tempo sobrevivendo depois do zero, mais essência (com teto)
+  const overtime = Math.min(RUN.overtimeEssenceCap, 1 + (s.overtimeSec / 60) * RUN.overtimeEssencePerMin);
+  const essence = Math.floor(raw * overtime * (s.won ? ESSENCE.winMult : 1) * (1 + Math.max(0, s.acts - 1) * ESSENCE.perAct) * (1 + s.nightmare * NIGHTMARE.essence));
   let bonus = 0;
   const newAch: string[] = [];
   for (const a of ACHIEVEMENTS) {
@@ -494,15 +499,21 @@ function buildDev(): void {
       w.spawner.spawnVillain(w, ENEMIES.indexOf(d), x, z);
     }],
     ['+60 s', (w) => skipTo(w, w.time + 60)],
-    ['Ir ao chefe', (w) => skipTo(w, 895)],
+    ['Ir ao portal', (w) => {
+      const pt = w.terrain.portal;
+      if (pt) { w.player.x = w.player.px = pt.x + 3; w.player.z = w.player.pz = pt.z; w.player.y = w.player.py = w.terrain.height(pt.x + 3, pt.z); }
+    }],
+    ['Enxame Final', (w) => skipTo(w, w.duration - 3)],
     ['God mode', (w) => (w.godMode = !w.godMode)],
     ['Matar todos', (w) => {
       const e = w.enemies;
       for (let i = 0; i < e.s.count; i++) if (e.s.alive[i]) e.hp[i] = 0.001;
     }],
-    ['Ato II', (w) => {
-      w.state = 'victory';
-      w.advanceStage();
+    ['Próxima fase', (w) => {
+      if (w.hasNextStage) {
+        w.portalState = 'open';
+        w.advanceStage();
+      } else if (!w.arena) w.enterArena();
     }],
   ];
   devEl.innerHTML = `<h4>DEV (F4) — balanceamento</h4><div class="grid2">${acts.map(([n], i) => `<button data-i="${i}">${n}</button>`).join('')}</div><pre id="devText"></pre>`;
@@ -673,8 +684,8 @@ function frame(now: number): void {
     }
 
     // Troca de ato: reconstrói o mapa e a atmosfera
-    if (w.stage !== shownStage) {
-      shownStage = w.stage;
+    if (w.stageVersion !== shownStage) {
+      shownStage = w.stageVersion;
       renderer.attach(w);
       overlay.clear();
     }

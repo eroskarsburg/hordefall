@@ -277,4 +277,30 @@ Medido com `scripts/movebench.playwright.js`: o Playwright aperta as teclas de v
 - **8 e 9: ganho em giros lentos.** O modelo linear (ganho por radiano − arrasto proporcional ao excedente) não reproduz ao mesmo tempo o patamar de 2,26× a 60°/s e a subida rápida a 30–60°/s. Escolhi acertar os patamares, porque são eles que definem a velocidade de cruzeiro. Se a subida parecer lenta jogando, aumente `airTurnGain` e `airDrag` na mesma proporção: o patamar fica no lugar e a subida acelera.
 - **16: câmera.** Na referência, a câmera fica a ~5 m do personagem. No Hordefall, a horda chega por todos os lados e precisa ser vista de longe, então a câmera ficou a 9 m (o herói ocupa 12% da tela), mais perto que os 14 m de antes. A roda do mouse continua ajustando de 7 a 26 m.
 - **Coyote time:** a referência não foi medida. Mantive 0,1 s e o teste automatizado garante que ele funciona.
-- **Progressão:** o preço do baú segue a forma medida (sobe por compra, não com o tempo). Curva de XP, ritmo de spawn e minichefes continuam com os valores próprios do Hordefall; a referência tem minichefes aos 3 e 8 min, o Hordefall tem vilões em covis e campeões a cada 4 min.
+- **Progressão:** o preço do baú segue a forma medida (sobe por compra, não com o tempo). O ritmo das fases (cronômetro, minichefes, enxames, portal, Enxame Final e arena) está na seção "Ritmo das fases" abaixo.
+
+## Ritmo das fases (estrutura da run)
+
+Fontes: guias G5 e G6–G8 (só observação; o único dado creditado a datamining, os multiplicadores por tier, foi descartado) e as três gravações de 2026-12-01, revistas com um quadro a cada 5 s.
+
+| # | Item | Referência | Fonte | Hordefall |
+|---|---|---|---|---|
+| F1 | Duração das fases | 10, 9 e 8 min, com cronômetro regressivo | G5, G7; gravações (9:59 → …) | `RUN.stageSec` = 600, 540 e 480 s; Ato III novo |
+| F2 | Fases por run | Tier 1 = 1 fase, Tier 2 = 2, Tier 3 = 3 fases + chefe final | G5; menu na gravação 1 ("Stages: 2" na Tier 2) | run única equivalente à Tier 3: 3 fases + arena |
+| F3 | 1º minichefe | 7:00 restantes (6:30 na fase 3) | G5, G6; **gravações: barra aos 6:55 e 6:56** | `RUN.minibossAt` |
+| F4 | 1º enxame | 6:00 restantes (5:30 na fase 3) | G5, G6; **gravação 1: aviso aos 5:57** | evento `horde` |
+| F5 | 2º enxame | 3:00 restantes (4:00 na fase 3) | G5, G6; **gravação 3: tela lotada de 2:50 a 2:30** | evento `horde` |
+| F6 | 2º minichefe | 2:00 restantes (3:00 na fase 3) | G5, G7; **gravação 3: barra aos 1:58** | `RUN.minibossAt` |
+| F7 | O cronômetro não para nos menus (nível, baú, mercador) | tempo decorrido + restante ≈ 10:00 em toda a gravação | gravações 1 e 3 | já era assim (tempo de simulação) |
+| F8 | Portal do chefe | arco num ponto aleatório do mapa; objetivo "encontre o portal" desde o início; pode ser ativado a qualquer momento | G7, G8; HUD das gravações | `terrain.portal` a 110–200 m do início; [E] invoca o chefe |
+| F9 | Chefe derrotado | toda a XP vem até o jogador; o tempo restante vira ~10 s de folga; a passagem para a próxima fase abre no portal | G5, G8 | `onBossDefeated`: ímã, cronômetro em 0:10, eventos pulados descartados |
+| F10 | Cronômetro em 0 | Enxame Final sem fim, cada vez mais forte; marcos a +1, +6 e +12 min; bônus de moeda até 8× | G5, G6, G7 | `endless` + assombrações em `RUN.hauntAtSec`; essência × até 8 |
+| F11 | Última fase | o portal leva à arena do chefe final, com 10 min de prazo; o chefe tem 3 fases e altares a capturar | G5, G7 | arena circular; o chefe fica imune até tomar 3 altares em cada troca de fase |
+| F12 | Spawn ao longo da fase | o número de inimigos não sobe sozinho; inimigos mais fortes entram com o tempo | G5, G7 | mantida a rampa própria do Hordefall (taxa por segmento), com pressão aliviada entre 3 e 11 min |
+| F13 | Minichefe dos 3 min é fraco | barras de 700 e 1.605 de vida, caindo em ~15 s | gravações 1 e 2 | vida pelo TTK-alvo (15 s) × DPS esperado no minuto; dano com rampa |
+
+Não implementei: perder armas e tomos na 1ª fase da luta final (G7) e a seleção de tier no menu. As gravações não chegaram ao portal nem ao zero do cronômetro, então F8–F11 vêm só dos guias.
+
+- G6: [Megabonk Timer Explained — megabonk.org](https://megabonk.org/guides/mechanics/timer/): linha do tempo de uma fase.
+- G7: [EXPLAINING THE MECHANICS OF THIS GAME — guia Steam (k1rey)](https://steamcommunity.com/sharedfiles/filedetails/?id=3588811651): observação.
+- G8: [Megabonk Boss Portal — megabonk.org](https://megabonk.org/guides/mechanics/boss-portal/): portal do chefe e portal da próxima fase.

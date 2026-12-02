@@ -1,8 +1,31 @@
 import type { World } from '../src/game/world';
 import { AR_TELEGRAPH } from '../src/game/stores';
 
-/** Bot de simulação: kite em círculo, desvia de telegrafias, busca gemas e (opcionalmente) baús. */
-export function bot(w: World, chests = true): { mx: number; mz: number } {
+/**
+ * Objetivo do ritmo de fases: altares (chefe final protegido), o portal aberto, ou o portal
+ * fechado quando faltam ~2 min (hora de chamar o chefe). null = só sobreviver.
+ */
+export function objective(w: World): { x: number; z: number } | null {
+  const p = w.player;
+  if (w.bossWarded) {
+    let best: { x: number; z: number } | null = null;
+    let bd = 1e9;
+    for (const a of w.altars) {
+      if (a.done) continue;
+      const d = (a.x - p.x) ** 2 + (a.z - p.z) ** 2;
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  }
+  const pt = w.terrain.portal;
+  if (!pt) return null;
+  if (w.portalState === 'open' && w.hasNextStage) return pt;
+  if (w.portalState === 'idle' && w.remaining < 140) return pt;
+  return null;
+}
+
+/** Bot de simulação: kite em círculo, desvia de telegrafias, busca gemas, baús e (se houver) um objetivo. */
+export function bot(w: World, chests = true, goal: { x: number; z: number } | null = null): { mx: number; mz: number } {
   const p = w.player;
   const e = w.enemies;
   let ax = 0, az = 0;
@@ -39,9 +62,19 @@ export function bot(w: World, chests = true): { mx: number; mz: number } {
     }
     if (best >= 0) { const ch = w.terrain.chests[best]; const q = Math.sqrt(bd) || 1; ax += ((ch.x - p.x) / q) * 1.2; az += ((ch.z - p.z) / q) * 1.2; }
   }
+  if (goal) {
+    // o objetivo pesa mais que o kite; telegrafias (somadas acima, peso 4) ainda desviam
+    const gx = goal.x - p.x;
+    const gz = goal.z - p.z;
+    const gl = Math.hypot(gx, gz) || 1;
+    ax += (gx / gl) * 3;
+    az += (gz / gl) * 3;
+  }
   const l = Math.hypot(ax, az) || 1;
-  let mx = ax / l + (-az / l) * 0.8 - p.x * 0.004;
-  let mz = az / l + (ax / l) * 0.8 - p.z * 0.004;
+  const orbit = goal ? 0.25 : 0.8;
+  const home = goal ? 0 : 0.004;
+  let mx = ax / l + (-az / l) * orbit - p.x * home;
+  let mz = az / l + (ax / l) * orbit - p.z * home;
   let m = Math.hypot(mx, mz) || 1;
   mx /= m; mz /= m;
   for (let tries = 0; tries < 6; tries++) {

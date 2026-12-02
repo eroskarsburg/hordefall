@@ -1,6 +1,8 @@
 export interface RunSummary {
   character: string;
   seconds: number;
+  /** Segundos vividos no Enxame Final (multiplica a essência). */
+  overtimeSec: number;
   kills: number;
   level: number;
   gold: number;
@@ -39,7 +41,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'villain', name: 'Caçador de Lendas', desc: 'Derrote um vilão (Carniceiro, Noiva ou Bruxa). Desbloqueia Ezra.', essence: 70, check: (r) => r.villains - (r.minibossKilled ? 1 : 0) > 0 },
   { id: 'villains_3', name: 'Pesadelo dos Pesadelos', desc: 'Derrote 3 vilões numa run.', essence: 120, check: (r) => r.villains >= 3 },
   { id: 'win', name: 'A Lua Retorna', desc: 'Derrote o Devorador do Eclipse. Desbloqueia Morgana.', essence: 200, check: (r) => r.won },
-  { id: 'reaper', name: 'Enganei a Morte', desc: 'Derrote o Ceifador no modo infinito.', essence: 300, check: (r) => r.reaperKilled },
+  { id: 'reaper', name: 'Enganei a Morte', desc: 'Derrote o Ceifador.', essence: 300, check: (r) => r.reaperKilled },
   { id: 'act2', name: 'O Fogo Se Apaga', desc: 'Derrote a Mãe das Cinzas no Ato II.', essence: 400, check: (r) => r.acts >= 2 },
   { id: 'abyss', name: 'Descida', desc: 'Chegue ao Ato II.', essence: 120, check: (r) => r.stage >= 2 },
   { id: 'nightmare1', name: 'Pesadelo', desc: 'Vença o Ato I no Pesadelo 1 ou maior.', essence: 150, check: (r) => r.won && r.nightmare >= 1 },

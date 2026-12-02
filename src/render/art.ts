@@ -38,6 +38,7 @@ export const ENEMY_ART: Record<string, EnemyArt> = {
   bride: { model: 'q/witch.glb', clip: WALK, height: 1.9, tint: 0xf0f0ff },
   witch: { model: 'q/witch.glb', clip: WALK, height: 1.9, tint: 0xa0d090 },
   reaper: { model: 'kk/Skeleton_Mage.glb', clip: /^Walking_A$/, height: 1.9, tint: 0x504858 },
+  crowned_reaper: { model: 'kk/Skeleton_Mage.glb', clip: /^Walking_A$/, height: 1.9, tint: 0x8a70c0 },
   devourer: { model: 'q/dragon_evolved.glb', clip: FLY, height: 1.6, tint: 0x8060a0, animRate: 0.6 },
 
   // ---- Ato II: tons de carvão, brasa e carne viva ----

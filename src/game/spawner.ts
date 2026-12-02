@@ -1,9 +1,9 @@
 import { VFX } from '../content/vfx';
 import { weightedIndex } from '../core/rng';
 import { affixLabel, adaptiveFor } from './scaling';
-import { BOSS_WARNING_SEC, CHAMPION, DIRECTOR, ENDLESS, NIGHTMARE, SPAWN, STILLNESS } from '../content/balance';
+import { BOSS_WARNING_SEC, CHAMPION, DIRECTOR, ENDLESS, NIGHTMARE, RUN, SPAWN, STILLNESS } from '../content/balance';
 import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
-import { REAPER_TIME, segmentAt } from '../content/waves';
+import { segmentAt } from '../content/waves';
 import type { WaveEvent } from '../content/types';
 import { spawnArea, spawnEnemy } from './combat';
 import { AR_TELEGRAPH, AS_HANDS, AS_METEOR, ENEMY_CAP } from './stores';
@@ -11,6 +11,7 @@ import { PLAY_HALF } from './terrain';
 import type { World } from './world';
 
 const tmp = { x: 0, z: 0 };
+const NO_EVENTS: WaveEvent[] = [];
 
 /** Ondas por tempo, eventos programados do ato, diretor de dificuldade e Mãos da Cova. */
 export class Spawner {
@@ -20,8 +21,8 @@ export class Spawner {
   private directorT = 0;
   meteors = 0;
   private meteorT = 0;
-  private endlessT = 30;
-  private reaperSent = false;
+  private hauntAcc = 0;
+  private hauntTier = 0;
   private warnedIdx = -1;
   private handsT = 0;
   private clearT = 0;
@@ -30,7 +31,8 @@ export class Spawner {
 
   update(w: World, dt: number): void {
     const t = w.time;
-    const events = w.stageDef.events;
+    // a arena final não tem eventos: é só o chefe (e uma horda rala)
+    const events = w.arena ? NO_EVENTS : w.stageDef.events;
     while (this.eventIdx < events.length && t >= events[this.eventIdx].at) this.runEvent(w, events[this.eventIdx++]);
 
     // Aviso antecipado dos grandes inimigos: sino + mensagem alguns segundos antes.
@@ -43,21 +45,32 @@ export class Spawner {
         w.bossWarning = BOSS_WARNING_SEC;
         w.fx.toast(ev.type === 'boss' ? 'O chão treme. Algo enorme se aproxima…' : 'Um sino distante toca. Algo vem atrás de você…', 'warn');
         w.fx.sfx('bell');
+      } else if (ev.type === 'horde') {
+        this.warnedIdx = k;
+        w.fx.toast('O chão vibra… um enxame se aproxima.', 'warn');
+        w.fx.sfx('bell');
       }
     }
 
+    // Enxame Final: além da horda que acelera, assombrações em marcos (+1, +6, +12 min), cada
+    // marco com mais delas e mais elites. Não param até o jogador cair (ou atravessar o portal).
     if (w.endless) {
-      this.endlessT -= dt;
-      if (this.endlessT <= 0) {
-        this.endlessT = ENDLESS.eventEvery;
-        const pool = w.stageDef.waves[w.stageDef.waves.length - 1].mix.map((m) => m.id);
-        this.runEvent(w, { at: t, type: 'elite', enemy: w.rng.pick(pool), count: 3, message: 'Elites do vazio!' });
-        this.runEvent(w, { at: t, type: 'ring', enemy: w.rng.pick(pool), count: 34, message: '' });
-        if (w.rng.next() < 0.35) this.runEvent(w, { at: t, type: 'bloodmoon', duration: 40, message: 'O céu sangra outra vez…' });
+      const es = w.endlessSec();
+      let tier = 0;
+      while (tier < RUN.hauntAtSec.length && es >= RUN.hauntAtSec[tier]) tier++;
+      if (tier > this.hauntTier) {
+        this.hauntTier = tier;
+        w.fx.toast(tier === 1 ? 'As assombrações chegaram.' : tier === 2 ? 'As assombrações ficam mais fortes!' : 'ASSOMBRAÇÕES RUBRAS!', 'boss');
+        w.fx.sfx('bell');
       }
-      if (!this.reaperSent && w.totalTime + t >= REAPER_TIME) {
-        this.reaperSent = true;
-        this.runEvent(w, { at: t, type: 'villain', enemy: 'reaper', message: 'O CEIFADOR VEIO BUSCAR VOCÊ.' });
+      if (tier > 0) {
+        this.hauntAcc += RUN.hauntRate[tier - 1] * dt;
+        const ghost = ENEMY_INDEX[w.stage === 2 ? 'ember_wraith' : 'shade'];
+        while (this.hauntAcc >= 1) {
+          this.hauntAcc -= 1;
+          const [x, z] = this.ringPos(w, SPAWN.ringMin * 0.8, SPAWN.ringMax * 0.8);
+          spawnEnemy(w, ghost, x, z, w.rng.next() < RUN.hauntElite[tier - 1]);
+        }
       }
     }
 
@@ -83,7 +96,7 @@ export class Spawner {
 
     const seg = segmentAt(t / 60, w.stageDef.waves);
     // Campeões (minichefes) periódicos: elite de 2 afixos com vida de minichefe
-    if (t >= w.championT && w.bosses.length === 0) {
+    if (CHAMPION.enabled && t >= w.championT && w.bosses.length === 0) {
       w.championT = t + CHAMPION.everySec;
       const mix = seg.mix;
       const heavy = mix.reduce((a, b) => (ENEMIES[ENEMY_INDEX[b.id]].hp > ENEMIES[ENEMY_INDEX[a.id]].hp ? b : a));
@@ -98,6 +111,8 @@ export class Spawner {
     let rate = seg.rate * this.director * adaptiveFor(w, 'rate') * (1 + w.curse * SPAWN.cursePerStack.rate) * (w.bloodMoon > 0 ? 1.4 : 1) * (1 + w.nightmare * NIGHTMARE.rate);
     if (w.endless) rate *= 1 + w.endlessSec() / ENDLESS.rateRampSec;
     if (w.bosses.length > 0) rate *= SPAWN.bossAliveRate;
+    if (w.hordeT > 0) rate *= RUN.horde.rateMult;
+    if (w.arena && !w.endless) rate *= SPAWN.arenaRate;
     let maxAlive = Math.min(ENEMY_CAP - 80, Math.floor(seg.maxAlive * (1 + w.curse * SPAWN.cursePerStack.maxAlive)));
     if (this.stressTarget > 0) {
       maxAlive = Math.min(ENEMY_CAP - 80, this.stressTarget);
@@ -207,6 +222,19 @@ export class Spawner {
           const [x, z] = this.ringPos(w, 38, 46, a + w.rng.range(-0.35, 0.35));
           spawnEnemy(w, idx, x, z);
         }
+        break;
+      }
+      case 'horde': {
+        // enxame: chega de todos os lados de uma vez e a taxa de spawn sobe por alguns segundos
+        const a0 = w.rng.range(0, Math.PI * 2);
+        for (let k = 0; k < count; k++) {
+          const a = a0 + (k % 4) * (Math.PI / 2) + w.rng.range(-0.4, 0.4);
+          const [x, z] = this.ringPos(w, 30, 42, a);
+          spawnEnemy(w, idx, x, z);
+        }
+        w.hordeT = RUN.horde.sec;
+        w.fx.sfx('growl');
+        w.fx.shake(0.6);
         break;
       }
       case 'elite':

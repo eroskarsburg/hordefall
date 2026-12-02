@@ -191,6 +191,11 @@ export class GameRenderer {
   private shrines: { group: THREE.Group; crystal: THREE.Mesh; fill: THREE.Mesh; used: boolean }[] = [];
   private sites: { group: THREE.Group; anim: THREE.Mesh; kind: 'campfire' | 'altar' | 'merchant'; used: boolean }[] = [];
   private lairs: { group: THREE.Group; beam: THREE.Mesh; ring: THREE.Mesh; state: number }[] = [];
+  /** Portal do chefe: arco, redemoinho e coluna de luz (cor muda com o estado). */
+  private portalView: { swirl: THREE.Mesh; beam: THREE.Mesh; ring: THREE.Mesh } | null = null;
+  /** Altares da arena final (recriados a cada fase protegida do chefe). */
+  private altarViews: { group: THREE.Group; crystal: THREE.Mesh }[] = [];
+  private altarSrc: unknown = null;
   private readonly camTarget = new THREE.Vector3();
   private readonly tmpV = new THREE.Vector3();
   private time = 0;
@@ -437,6 +442,9 @@ export class GameRenderer {
     this.shrines = [];
     this.sites = [];
     this.lairs = [];
+    this.portalView = null;
+    this.altarViews = [];
+    this.altarSrc = null;
     this.buildTerrain(world.terrain);
     this.staticInst = [];
     this.staticGroup.traverse((o) => {
@@ -460,7 +468,7 @@ export class GameRenderer {
     const tileSeg = TERRAIN_SEG / tiles;
     const c = new THREE.Color();
     // Tons por bioma (multiplicam a textura): leves, a textura faz o detalhe.
-    const abyss = t.stage >= 2;
+    const abyss = t.abyss;
     const BIOME: Record<string, THREE.Color> = abyss
       ? { cemetery: new THREE.Color(0.75, 0.55, 0.5), forest: new THREE.Color(0.6, 0.42, 0.36), swamp: new THREE.Color(0.55, 0.3, 0.22), ruins: new THREE.Color(0.62, 0.5, 0.5) }
       : { cemetery: new THREE.Color(0.78, 0.82, 0.72), forest: new THREE.Color(0.8, 0.72, 0.6), swamp: new THREE.Color(0.62, 0.78, 0.62), ruins: new THREE.Color(0.82, 0.78, 0.8) };
@@ -575,6 +583,22 @@ export class GameRenderer {
         this.sites.push({ group: m.group, anim: m.orb, kind: 'altar', used: false });
       }
     }
+    if (t.portal) {
+      const g = new THREE.Group();
+      g.position.set(t.portal.x, t.height(t.portal.x, t.portal.z), t.portal.z);
+      g.rotation.y = Math.atan2(-t.portal.x, -t.portal.z);
+      g.add(this.propInstance('hw/arch.gltf', 6.5, 'height'));
+      const add = (c: number, o: number) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+      const swirl = new THREE.Mesh(new THREE.CircleGeometry(2.4, 40), add(0xb388ff, 0.55));
+      swirl.position.y = 2.7;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(4.6, 5.1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xb388ff, transparent: true, opacity: 0.6, depthWrite: false }));
+      ring.position.y = 0.15;
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 80, 16, 1, true), add(0xb388ff, 0.16));
+      beam.position.y = 40;
+      g.add(swirl, ring, beam);
+      this.staticGroup.add(g);
+      this.portalView = { swirl, beam, ring };
+    }
     for (const l of t.lairs) {
       const m = lairModel(LAIR_COLORS[l.villain] ?? 0xff1744);
       m.group.position.set(l.x, t.height(l.x, l.z), l.z);
@@ -675,7 +699,7 @@ export class GameRenderer {
 
     // cogumelos luminosos (pântano e floresta)
     const mushGeo = new THREE.ConeGeometry(0.22, 0.25, 6).translate(0, 0.15, 0);
-    const abyss = t.stage >= 2;
+    const abyss = t.abyss;
     const mush = new THREE.InstancedMesh(mushGeo, new THREE.MeshBasicMaterial({ color: abyss ? 0xff6d00 : 0x64ffda }), 1200);
     let nm = 0;
     for (let i = 0; i < 4000 && nm < 1200; i++) {
@@ -1267,6 +1291,15 @@ export class GameRenderer {
         m.anim.scale.setScalar(1 + Math.sin(this.time * 5) * 0.1);
       }
     }
+    if (this.portalView) {
+      const v = this.portalView;
+      const col = w.portalState === 'open' ? 0x69f0ae : w.portalState === 'boss' ? 0xff1744 : 0xb388ff;
+      for (const m of [v.swirl, v.beam, v.ring]) (m.material as THREE.MeshBasicMaterial).color.setHex(col);
+      v.swirl.rotation.z = this.time * (w.portalState === 'open' ? 4 : 1.5);
+      v.swirl.scale.setScalar(1 + Math.sin(this.time * 3) * 0.06);
+      (v.beam.material as THREE.MeshBasicMaterial).opacity = (w.portalState === 'open' ? 0.3 : 0.14) + Math.sin(this.time * 2) * 0.04;
+    }
+    this.syncAltars(w);
     for (let i = 0; i < this.lairs.length; i++) {
       const l = t.lairs[i];
       const m = this.lairs[i];
@@ -1280,6 +1313,27 @@ export class GameRenderer {
       if (l.state === 0) (m.beam.material as THREE.MeshBasicMaterial).opacity = 0.1 + Math.sin(this.time * 1.5 + i) * 0.04;
       else if (l.state === 1) (m.beam.material as THREE.MeshBasicMaterial).opacity = 0.22 + Math.sin(this.time * 8) * 0.08;
     }
+  }
+
+  /** Altares da arena: um modelo por altar; somem quando tomados. */
+  private syncAltars(w: World): void {
+    if (this.altarSrc !== w.altars) {
+      for (const a of this.altarViews) this.staticGroup.remove(a.group);
+      this.altarViews = w.altars.map((a) => {
+        const m = shrineModel(0xb388ff);
+        m.group.position.set(a.x, w.terrain.height(a.x, a.z), a.z);
+        this.staticGroup.add(m.group);
+        return { group: m.group, crystal: m.crystal };
+      });
+      this.altarSrc = w.altars;
+    }
+    w.altars.forEach((a, k) => {
+      const v = this.altarViews[k];
+      if (!v) return;
+      v.group.visible = !a.done;
+      v.crystal.rotation.y = this.time * (1 + a.charge * 2);
+      v.crystal.scale.setScalar(1 + a.charge * 0.25);
+    });
   }
 
   /** Impacto de telegrafia / golpe do céu (a área já foi liberada na simulação). */
