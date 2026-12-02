@@ -403,6 +403,7 @@ export class UI {
     if (tab === 'video') {
       body = `${select('quality', 'Qualidade gráfica', [['low', 'Baixa (sem lanterna, sem bloom)'], ['medium', 'Média'], ['high', 'Alta (sombras)']])}
         ${range('renderScale', 'Resolução interna', 0.5, 1, 0.05)}
+        ${check('autoRes', 'Resolução automática (baixa quando o jogo pesa)')}
         ${check('fullscreen', 'Tela cheia')}
         ${select('fpsCap', 'Limite de FPS', [[0, 'Sincronizado com a tela (V-Sync)'], [30, '30'], [60, '60'], [120, '120'], [144, '144']])}
         ${range('brightness', 'Brilho', 0.6, 1.6, 0.05)}

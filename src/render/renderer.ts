@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MeshoptSimplifier } from 'meshoptimizer';
 import { ENEMIES, isBossLike } from '../content/enemies';
 import { ENEMY_CAP, PICKUP_CAP, PU_GOLD, PU_HEART, PU_MAGNET, PU_XP } from '../game/stores';
 import { LIQUID_Y, MAP_HALF, OB_GRAVE, PLAY_HALF, type Terrain } from '../game/terrain';
@@ -16,7 +17,7 @@ import { addRimLight } from './rim';
 import { CELL } from './vfxAtlas';
 import { VFX, WEAPON_VFX, type SpellFx } from '../content/vfx';
 import type { AreaView } from './vfxStyles';
-import { InstanceBatch, hexToRgb } from './instancing';
+import { InstanceBatch, StaticInstances, hexToRgb } from './instancing';
 import { altarModel, campfireModel, lairModel, shrineModel } from './models';
 import { stageDef } from '../content/stages';
 import { ENEMY_ART, OBSTACLE_ART, DECOR_ART } from './art';
@@ -105,6 +106,15 @@ export type Quality = 'low' | 'medium' | 'high';
 const SKY = new THREE.Color(0x0b0a14);
 const FOG_NEAR = 30;
 const FOG_FAR = 135;
+/** Terreno: segmentos por lado do mapa (1,5 m cada) e blocos por lado. */
+const TERRAIN_SEG = 460;
+const TERRAIN_TILES = 10;
+/** Com sombras, instâncias a até esta distância do jogador ficam mesmo fora da tela (projetam sombra nela). */
+const SHADOW_KEEP_NEAR = 30;
+/** Inimigos além desta distância da câmera usam a malha simplificada (LOD), por qualidade. */
+const ENEMY_LOD_DIST: Record<Quality, number> = { high: 30, medium: 16, low: 0 };
+/** Fração de triângulos mantida no LOD dos inimigos. */
+const ENEMY_LOD_RATIO = 0.25;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const TAU = Math.PI * 2;
 
@@ -140,7 +150,19 @@ export class GameRenderer {
   private world: World | null = null;
   private staticGroup = new THREE.Group();
   /** Visual de cada tipo de inimigo: batches[grupo][quadro da animação]. */
-  private enemyVis: { frames: number; cycle: number; rate: number; batches: InstanceBatch[][]; glow: boolean[] }[] = [];
+  private enemyVis: {
+    frames: number; cycle: number; rate: number; batches: InstanceBatch[][]; glow: boolean[];
+    /** Lotes da malha simplificada (mesmos quadros); null enquanto não fica pronto. */
+    lod: InstanceBatch[][] | null;
+    /** Raio da esfera envolvente (escala 1), para o descarte por visão. */
+    bound: number;
+  }[] = [];
+  private readonly frustum = new THREE.Frustum();
+  private terrainTiles: THREE.Mesh[] = [];
+  /** Lotes estáticos (obstáculos e decoração) com descarte por instância. */
+  private staticInst: StaticInstances[] = [];
+  private readonly projView = new THREE.Matrix4();
+  private readonly cullSphere = new THREE.Sphere();
   assets: Assets | null = null;
   private hero: HeroRig | null = null;
   private readonly eliteRings: InstanceBatch;
@@ -248,6 +270,8 @@ export class GameRenderer {
 
   /** Escala de resolução interna (0,5–1): multiplica a densidade de pixels. */
   renderScale = 1;
+  /** Escala da resolução dinâmica (1 = cheia), ajustada pelo tempo de quadro em main.ts. */
+  private dynScale = 1;
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private bloomAmt = 0;
@@ -285,8 +309,7 @@ export class GameRenderer {
 
   setQuality(q: Quality): void {
     this.quality = q;
-    const pr = Math.min(window.devicePixelRatio, q === 'high' ? 2 : q === 'medium' ? 1.25 : 0.8) * this.renderScale;
-    this.renderer.setPixelRatio(pr);
+    this.applyPixelRatio();
     this.renderer.shadowMap.enabled = q === 'high';
     this.moonLight.castShadow = q === 'high';
     this.blob.visible = q !== 'high';
@@ -297,6 +320,24 @@ export class GameRenderer {
       if (m) m.needsUpdate = true;
     });
     this.resize();
+  }
+
+  private applyPixelRatio(): void {
+    const q = this.quality;
+    const pr = Math.min(window.devicePixelRatio, q === 'high' ? 2 : q === 'medium' ? 1.25 : 0.8) * this.renderScale * this.dynScale;
+    this.renderer.setPixelRatio(pr);
+  }
+
+  /** Resolução dinâmica: muda só a escala de pixels (sem recompilar materiais). */
+  setDynamicScale(s: number): void {
+    if (Math.abs(s - this.dynScale) < 0.01) return;
+    this.dynScale = s;
+    this.applyPixelRatio();
+    this.resize();
+  }
+
+  get dynamicScale(): number {
+    return this.dynScale;
   }
 
   resize(): void {
@@ -321,7 +362,7 @@ export class GameRenderer {
     this.assets = a;
     this.menu = new MenuScene(a);
     this.menu.resize(window.innerWidth, window.innerHeight);
-    for (const v of this.enemyVis) for (const g of v.batches) for (const b of g) this.scene.remove(b.mesh);
+    for (const v of this.enemyVis) for (const g of [...v.batches, ...(v.lod ?? [])]) for (const b of g) this.scene.remove(b.mesh);
     this.enemyVis = ENEMIES.map((d) => {
       const art = ENEMY_ART[d.id] ?? ENEMY_ART.ghoul;
       const baked = a.bake(art.model, { ...art, frames: art.clip ? 8 : 1 });
@@ -336,8 +377,45 @@ export class GameRenderer {
           return b;
         });
       });
-      return { frames: baked.groups[0].frames.length, cycle: baked.cycle, rate: art.animRate ?? 1, batches, glow: baked.groups.map((g) => g.glow) };
+      return {
+        frames: baked.groups[0].frames.length, cycle: baked.cycle, rate: art.animRate ?? 1, batches, glow: baked.groups.map((g) => g.glow),
+        lod: null, bound: Math.max(baked.height, baked.radius * 2),
+      };
     });
+    void this.buildEnemyLods();
+  }
+
+  /**
+   * LOD dos inimigos: simplifica o índice do quadro 0 (todos os quadros têm a mesma topologia)
+   * e reaproveita os vértices de cada quadro. Roda depois do carregamento, sem travar o menu.
+   */
+  private async buildEnemyLods(): Promise<void> {
+    await MeshoptSimplifier.ready;
+    for (const vis of this.enemyVis) {
+      if (vis.batches[0].length === 0 || vis.batches[0][0].cap <= 8) continue; // chefes: poucos e perto
+      const lod = vis.batches.map((frames) => {
+        const g0 = frames[0].mesh.geometry;
+        const idx = new Uint32Array(g0.index!.array);
+        const pos = g0.attributes.position.array as Float32Array;
+        const target = Math.floor((idx.length * ENEMY_LOD_RATIO) / 3) * 3;
+        const [out] = MeshoptSimplifier.simplify(idx, pos, 3, target, 0.03);
+        // sem ganho real: usa a malha cheia
+        if (out.length > idx.length * 0.7) return frames;
+        const lodIndex = new THREE.BufferAttribute(out, 1);
+        return frames.map((full) => {
+          const src = full.mesh.geometry;
+          const geo = new THREE.BufferGeometry();
+          for (const [name, attr] of Object.entries(src.attributes)) geo.setAttribute(name, attr);
+          geo.setIndex(lodIndex);
+          geo.boundingSphere = src.boundingSphere;
+          const b = new InstanceBatch(geo, full.mesh.material as THREE.Material, full.cap);
+          b.mesh.castShadow = full.mesh.castShadow;
+          this.scene.add(b.mesh);
+          return b;
+        });
+      });
+      vis.lod = lod;
+    }
   }
 
   // ---------------- Montagem da cena por run ----------------
@@ -359,6 +437,10 @@ export class GameRenderer {
     this.sites = [];
     this.lairs = [];
     this.buildTerrain(world.terrain);
+    this.staticInst = [];
+    this.staticGroup.traverse((o) => {
+      if ((o as THREE.InstancedMesh).isInstancedMesh) this.staticInst.push(new StaticInstances(o as THREE.InstancedMesh));
+    });
     if (this.player) this.scene.remove(this.player);
     this.hero = makeHero(this.assets!, world.player.char.id);
     this.player = this.hero.root;
@@ -370,11 +452,11 @@ export class GameRenderer {
 
   private buildTerrain(t: Terrain): void {
     const a = this.assets!;
-    const seg = 460;
-    const geo = new THREE.PlaneGeometry(MAP_HALF * 2, MAP_HALF * 2, seg, seg).rotateX(-Math.PI / 2);
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    const colors = new Float32Array(pos.count * 3);
-    const splat = new Float32Array(pos.count * 3);
+    // Terreno em blocos: o Three descarta os que estão fora da câmera, e os além da névoa somem
+    // em updateTerrainCull. As normais vêm do mapa de altura, então não há emenda entre blocos.
+    const tiles = TERRAIN_TILES;
+    const tileSize = (MAP_HALF * 2) / tiles;
+    const tileSeg = TERRAIN_SEG / tiles;
     const c = new THREE.Color();
     // Tons por bioma (multiplicam a textura): leves, a textura faz o detalhe.
     const abyss = t.stage >= 2;
@@ -382,36 +464,56 @@ export class GameRenderer {
       ? { cemetery: new THREE.Color(0.75, 0.55, 0.5), forest: new THREE.Color(0.6, 0.42, 0.36), swamp: new THREE.Color(0.55, 0.3, 0.22), ruins: new THREE.Color(0.62, 0.5, 0.5) }
       : { cemetery: new THREE.Color(0.78, 0.82, 0.72), forest: new THREE.Color(0.8, 0.72, 0.6), swamp: new THREE.Color(0.62, 0.78, 0.62), ruins: new THREE.Color(0.82, 0.78, 0.8) };
     const edge = new THREE.Color(0.35, 0.22, 0.24);
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const h = t.height(x, z);
-      pos.setY(i, h);
-      const slope = t.slopeAt(x, z);
-      const biome = t.biomeAt(x, z);
-      c.copy(BIOME[biome]);
-      const border = Math.max(Math.abs(x), Math.abs(z));
-      if (border > PLAY_HALF - 10) c.lerp(edge, Math.min(1, (border - PLAY_HALF + 10) / 30));
-      const speck = 0.88 + ((i * 2654435761) % 1000) / 1000 * 0.24;
-      colors[i * 3] = c.r * speck;
-      colors[i * 3 + 1] = c.g * speck;
-      colors[i * 3 + 2] = c.b * speck;
-      // splat: rocha (encostas e cumes), lama (pântano/baixadas), cinza (ruínas e manchas)
-      const rock = Math.min(1, Math.max(0, (slope - 0.45) * 2.2) + Math.max(0, (h - 18) / 10));
-      const mud = Math.min(1, t.swampness(x, z) * 1.3 + Math.max(0, (-2 - h) / 3));
-      const blotch = Math.sin(x * 0.05 + 3) * Math.sin(z * 0.06 - 1);
-      const ash = abyss ? 0.85 : Math.min(1, (biome === 'ruins' ? 0.7 : 0) + Math.max(0, (blotch - 0.6) * 2.5));
-      splat[i * 3] = rock;
-      splat[i * 3 + 1] = mud;
-      splat[i * 3 + 2] = ash;
+    const mat = makeTerrainMaterial(a, abyss);
+    this.terrainTiles = [];
+    for (let tz = 0; tz < tiles; tz++) {
+      for (let tx = 0; tx < tiles; tx++) {
+        const ox = -MAP_HALF + (tx + 0.5) * tileSize;
+        const oz = -MAP_HALF + (tz + 0.5) * tileSize;
+        const geo = new THREE.PlaneGeometry(tileSize, tileSize, tileSeg, tileSeg).rotateX(-Math.PI / 2).translate(ox, 0, oz);
+        const pos = geo.attributes.position as THREE.BufferAttribute;
+        const nrm = geo.attributes.normal as THREE.BufferAttribute;
+        const colors = new Float32Array(pos.count * 3);
+        const splat = new Float32Array(pos.count * 3);
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i);
+          const z = pos.getZ(i);
+          const h = t.height(x, z);
+          pos.setY(i, h);
+          const gx = t.gradX(x, z);
+          const gz = t.gradZ(x, z);
+          const nl = Math.hypot(gx, 1, gz);
+          nrm.setXYZ(i, -gx / nl, 1 / nl, -gz / nl);
+          const slope = Math.hypot(gx, gz);
+          const biome = t.biomeAt(x, z);
+          c.copy(BIOME[biome]);
+          const border = Math.max(Math.abs(x), Math.abs(z));
+          if (border > PLAY_HALF - 10) c.lerp(edge, Math.min(1, (border - PLAY_HALF + 10) / 30));
+          // índice global do vértice (o mesmo nas bordas de blocos vizinhos): sem emenda de cor
+          const gi = Math.round((z + MAP_HALF) / (tileSize / tileSeg)) * (TERRAIN_SEG + 1) + Math.round((x + MAP_HALF) / (tileSize / tileSeg));
+          const speck = 0.88 + ((gi * 2654435761) % 1000) / 1000 * 0.24;
+          colors[i * 3] = c.r * speck;
+          colors[i * 3 + 1] = c.g * speck;
+          colors[i * 3 + 2] = c.b * speck;
+          // splat: rocha (encostas e cumes), lama (pântano/baixadas), cinza (ruínas e manchas)
+          const rock = Math.min(1, Math.max(0, (slope - 0.45) * 2.2) + Math.max(0, (h - 18) / 10));
+          const mud = Math.min(1, t.swampness(x, z) * 1.3 + Math.max(0, (-2 - h) / 3));
+          const blotch = Math.sin(x * 0.05 + 3) * Math.sin(z * 0.06 - 1);
+          const ash = abyss ? 0.85 : Math.min(1, (biome === 'ruins' ? 0.7 : 0) + Math.max(0, (blotch - 0.6) * 2.5));
+          splat[i * 3] = rock;
+          splat[i * 3 + 1] = mud;
+          splat[i * 3 + 2] = ash;
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        geo.setAttribute('splat', new THREE.BufferAttribute(splat, 3));
+        geo.computeBoundingSphere();
+        const ground = new THREE.Mesh(geo, mat);
+        ground.receiveShadow = true;
+        ground.renderOrder = -20;
+        this.staticGroup.add(ground);
+        this.terrainTiles.push(ground);
+      }
     }
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.setAttribute('splat', new THREE.BufferAttribute(splat, 3));
-    geo.computeVertexNormals();
-    const ground = new THREE.Mesh(geo, makeTerrainMaterial(a, abyss));
-    ground.receiveShadow = true;
-    ground.renderOrder = -20;
-    this.staticGroup.add(ground);
 
     // Ato I: água parada do pântano (reflete a lua). Ato II: rios de lava que brilham no escuro.
     const water = new THREE.Mesh(
@@ -833,6 +935,7 @@ export class GameRenderer {
     }
     this.camera.position.set(cx, cy, cz);
     this.camera.lookAt(this.camTarget);
+    this.updateCulling(cx, cz, px, pz);
     this.sky.position.set(cx, 0, cz);
 
     this.moonLight.position.set(px - 30, py + 55, pz - 40);
@@ -880,10 +983,42 @@ export class GameRenderer {
     else this.renderer.render(this.scene, this.camera);
   }
 
+  /**
+   * Descarte do quadro: frustum da câmera (também usado pelos inimigos), blocos de terreno além do
+   * fim da névoa e instâncias estáticas fora da visão.
+   */
+  private updateCulling(cx: number, cz: number, px: number, pz: number): void {
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    this.projView.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.projView);
+    const reach = FOG_FAR + ((MAP_HALF * 2) / TERRAIN_TILES) * 0.75;
+    const r2 = reach * reach;
+    for (const tile of this.terrainTiles) {
+      const c = tile.geometry.boundingSphere!.center;
+      tile.visible = (c.x - cx) * (c.x - cx) + (c.z - cz) * (c.z - cz) < r2;
+    }
+    const keepNear = this.renderer.shadowMap.enabled ? SHADOW_KEEP_NEAR : 0;
+    for (const si of this.staticInst) si.cull(this.frustum, cx, cz, FOG_FAR + 5, px, pz, keepNear);
+  }
+
   private drawEnemies(w: World, alpha: number): void {
     const e = w.enemies;
-    for (const v of this.enemyVis) for (const g of v.batches) for (const b of g) b.begin();
+    for (const v of this.enemyVis) {
+      for (const g of v.batches) for (const b of g) b.begin();
+      if (v.lod) for (const g of v.lod) for (const b of g) b.begin();
+    }
     this.eliteRings.begin();
+    // Descarte por visão: só entra na fila quem está no campo da câmera e antes do fim da névoa.
+    // Com sombras, a margem cresce para quem está fora da tela ainda projetar sombra nela.
+    const cam = this.camera;
+    const margin = this.renderer.shadowMap.enabled ? 6 : 0.5;
+    const camX = cam.position.x;
+    const camY = cam.position.y;
+    const camZ = cam.position.z;
+    const far2 = (FOG_FAR + 10) * (FOG_FAR + 10);
+    const lod2 = ENEMY_LOD_DIST[this.quality] * ENEMY_LOD_DIST[this.quality];
+    const sph = this.cullSphere;
     for (let i = 0; i < e.s.count; i++) {
       if (!e.s.alive[i]) continue;
       const t = e.type[i];
@@ -891,6 +1026,15 @@ export class GameRenderer {
       const y = lerp(e.py[i], e.y[i], alpha);
       const z = lerp(e.pz[i], e.z[i], alpha);
       const s = e.scale[i];
+      const vis = this.enemyVis[t];
+      const d2 = (x - camX) * (x - camX) + (y - camY) * (y - camY) + (z - camZ) * (z - camZ);
+      if (d2 > far2) continue;
+      if (vis) {
+        const r = vis.bound * s * 0.6 + margin;
+        sph.center.set(x, y + vis.bound * s * 0.5, z);
+        sph.radius = r;
+        if (!this.frustum.intersectsSphere(sph)) continue;
+      }
       let r = 1;
       let g = 1;
       let bl = 1;
@@ -907,8 +1051,8 @@ export class GameRenderer {
           r *= 0.7; g *= 0.95; bl *= 1.6;
         }
       }
-      const vis = this.enemyVis[t];
       if (vis) {
+        const batches = vis.lod && d2 > lod2 ? vis.lod : vis.batches;
         // quadro da animação: fase própria + tempo; inimigos lentos (lentidão) animam mais devagar
         const k = (1 - e.slowAmt[i] * 0.7) * vis.rate;
         const f = Math.floor(((this.time * k) / vis.cycle + e.phase[i] / TAU) * vis.frames) % vis.frames;
@@ -916,8 +1060,8 @@ export class GameRenderer {
         for (let gi = 0; gi < vis.batches.length; gi++) {
           if (vis.glow[gi]) {
             const pulse = 1.2 + Math.sin(this.time * 6 + e.phase[i]) * 0.3;
-            vis.batches[gi][f].push(x, y, z, e.facing[i], s, s * breathe, s, pulse, pulse, pulse);
-          } else vis.batches[gi][f].push(x, y, z, e.facing[i], s, s * breathe, s, r, g, bl);
+            batches[gi][f].push(x, y, z, e.facing[i], s, s * breathe, s, pulse, pulse, pulse);
+          } else batches[gi][f].push(x, y, z, e.facing[i], s, s * breathe, s, r, g, bl);
         }
       }
       if (e.elite[i]) {
@@ -925,7 +1069,10 @@ export class GameRenderer {
         this.eliteRings.push(x, w.terrain.height(x, z) + 0.1, z, this.time, rr, 1, rr, 1, 0.2, 0.15);
       }
     }
-    for (const v of this.enemyVis) for (const g of v.batches) for (const b of g) b.end();
+    for (const v of this.enemyVis) {
+      for (const g of v.batches) for (const b of g) b.end();
+      if (v.lod) for (const g of v.lod) for (const b of g) if (!v.batches.includes(g)) b.end();
+    }
     this.eliteRings.end();
   }
 

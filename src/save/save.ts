@@ -25,6 +25,8 @@ export interface Options {
   invertY: boolean;
   shake: number;
   quality: 'low' | 'medium' | 'high';
+  /** Resolução dinâmica: baixa a resolução interna quando o quadro passa do orçamento. */
+  autoRes: boolean;
   damageNumbers: boolean;
   manualAim: boolean;
 }
@@ -58,7 +60,7 @@ const KEY = 'hordefall.save';
 export function defaultOptions(): Options {
   return {
     masterVolume: 0.7, sfxVolume: 0.8, musicVolume: 0.5, uiVolume: 0.7, sensitivity: 1, invertY: false, shake: 1,
-    quality: 'medium', damageNumbers: true, manualAim: false,
+    quality: 'medium', autoRes: true, damageNumbers: true, manualAim: false,
     renderScale: 1, fullscreen: false, fpsCap: 0, brightness: 1, bloom: 0.6, particles: 1,
     showFps: false, colorblind: 'off', uiScale: 1, reduceFlashes: false, keys: {},
   };

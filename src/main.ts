@@ -54,6 +54,8 @@ let ticksThisSecond = 0;
 let tps = 0;
 let heartT = 0;
 let lastResult: ResultData | null = null;
+/** Resolução dinâmica: média do tempo de quadro e segundos seguidos com folga. */
+const autoRes = { ema: 1 / 60, t: 0, calm: 0 };
 
 const fx: FxSink = {
   damage: (x, y, z, a, kind, e) => overlay.addFloat(x, y, z, a, kind, e),
@@ -527,6 +529,36 @@ function updateDev(w: World | null): void {
 
 // ---------------- Loop ----------------
 
+/**
+ * Resolução dinâmica: a cada segundo de jogo, se o quadro médio passa de ~22 ms (abaixo de
+ * ~45 FPS), a resolução interna cai 10% (até 55%); com 4 s seguidos de folga, sobe 5%.
+ * Com limite de FPS, o orçamento é o próprio limite.
+ */
+function updateAutoRes(dt: number): void {
+  const playing = !!world && mode === 'run' && world.state === 'playing';
+  if (!save.options.autoRes || !playing) {
+    if (!save.options.autoRes) renderer.setDynamicScale(1);
+    autoRes.t = 0;
+    return;
+  }
+  autoRes.ema += (dt - autoRes.ema) * 0.1;
+  autoRes.t += dt;
+  if (autoRes.t < 1) return;
+  autoRes.t = 0;
+  const cap = save.options.fpsCap;
+  const budget = cap > 0 ? 1.15 / cap : 1 / 45;
+  const s = renderer.dynamicScale;
+  if (autoRes.ema > budget) {
+    autoRes.calm = 0;
+    renderer.setDynamicScale(Math.max(0.55, s - 0.1));
+  } else if (autoRes.ema < budget * 0.75 && s < 1) {
+    if (++autoRes.calm >= 4) {
+      autoRes.calm = 0;
+      renderer.setDynamicScale(Math.min(1, s + 0.05));
+    }
+  } else autoRes.calm = 0;
+}
+
 const frameInput: InputFrame = { ...EMPTY_INPUT };
 
 function buildInput(): InputFrame {
@@ -592,6 +624,7 @@ function frame(now: number): void {
   if (cap > 0 && now - last < 1000 / cap - 1) return;
   const realDt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  updateAutoRes(realDt);
   input.pollGamepad();
   const [mdx, mdy, wheel] = input.consumeMouse();
 

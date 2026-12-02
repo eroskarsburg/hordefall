@@ -17,6 +17,7 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
+    "meshoptimizer": "^1.1.1",
     "three": "^0.187.0"
   },
   "devDependencies": {
