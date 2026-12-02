@@ -228,23 +228,53 @@ Valores próprios do Hordefall em `src/content/balance.ts` (`PLAYER`, `CAMERA`, 
 
 | Hipótese | Implementação | Valor inicial |
 |---|---|---|
-| R2, R3 | Aceleração e parada lineares; acima da corrida o atrito tira o excedente | 4×corrida/s (0,25 s) |
-| J1, J2, J3 | Parábola simétrica derivada de altura e tempo no ar | 2,0 m, 0,95 s |
-| B1b | Cada pulo multiplica a velocidade horizontal | +5% |
-| B2, J5 | Trava pós-pouso + buffer mais curto que a trava (apertar no ar não vale) | 0,15 s e 0,10 s |
+| R2, R3 | Aceleração e parada lineares; acima da corrida o atrito tira o excedente | 3,4×corrida/s (0,29 s) |
+| J1, J2, J3 | Parábola simétrica derivada de altura e tempo no ar | 1,9 m, 1,08 s |
+| B1b, B6 | Cada pulo a partir da corrida multiplica a velocidade horizontal; pular de dentro do deslize não ganha | +5% |
+| B2, J5 | Trava pós-pouso + buffer mais curto que a trava (apertar no ar não vale) | 0,15 s e 0,08 s |
 | J4 | Coyote time | 0,10 s (não medido) |
 | J6 | Impulso do pulo segue em parte a normal do terreno | 60% |
 | S1, S2 | Deslize: entrada leva a ≥ 1,35× a corrida, perda linear que continua abaixo da corrida | 0,5×corrida/s |
 | B6 | Deslize segurado nos pousos não recebe o impulso de novo e só perde a parte linear | — |
-| S3 | Declive acelera o deslize | 40 m/s² por unidade de inclinação |
+| S3 | Declive acelera o deslize | 62 m/s² por unidade de inclinação |
 | S4 | Virar deslizando gira devagar e perde velocidade | 1,8 rad/s, 30%/rad |
-| B3b, B5b | No ar, perto da direção desejada a trajetória acompanha o giro (até 2,6 rad/s) e ganha 0,65×corrida por radiano; arrasto ao girar, proporcional ao excedente, dá um equilíbrio por taxa de giro | simulação: 60°/s → ~2,3×, 120°/s → ~3,5×, 240°/s instável |
+| B3b, B5b | No ar, perto da direção desejada a trajetória acompanha o giro (até 2,6 rad/s) e ganha 1,05×corrida por radiano; arrasto ao girar, proporcional ao excedente (enfraquece acima de 60°/s), dá um equilíbrio por taxa de giro | ver Etapa 3 |
 | S6, S6b | Fora desse ângulo, aceleração tipo strafe até a projeção chegar à corrida | 2,6×/s: S zera em ~0,37 s; só A: 1,0 → 1,5× em 0,4 s |
 | S6c | Sem input no ar, freia | 1,9×corrida/s |
 | B5 | Teto de segurança | 4,5× a corrida |
-| C3, C4, C5 | FOV base 62°, abre +7° por múltiplo da corrida acima de 1× (máx. +16°); vertical segue mais devagar (6/s) e afunda no pouso | — |
+| C2, C3, C4, C5 | Distância 9 m (roda do mouse: 7–26), FOV base 70°, abre +7° por múltiplo da corrida acima de 1× (máx. +16°); vertical segue mais devagar (6/s) e afunda no pouso | — |
 | P5, P6 | Baú: `14 + 19k + 0,4k²` por baú **comprado**; o tempo não encarece; grátis e de sangue não contam | — |
 
 A tecla de deslizar é `C` (ou segurar o dash, `Shift`). `Ctrl` foi evitado porque, no navegador, `Ctrl+W` fecha a aba.
 
 Pista: `?movetest` tem plano, cinco rampas ao norte (inclinação 0,15 a 1,0, sobem 8 m e terminam em borda para testar o coyote time) e duas ladeiras longas ao sul (0,2 e 0,35) para o deslize em descida. Painel no canto direito: velocidade, pico, estado, pulos encadeados e altura.
+
+## Etapa 3: checklist de diferenças (Hordefall `?movetest` × referência)
+
+Medido com `scripts/movebench.playwright.js`: o Playwright aperta as teclas de verdade na pista, gira a câmera a uma taxa constante e registra cada tick da simulação. As velocidades estão em múltiplos da corrida (referência: 1× = 10,6 SPD). Depois da 1ª rodada, os ajustes da coluna "Ajuste" foram aplicados em `balance.ts`; a coluna "Hordefall" é a rodada final.
+
+| # | Item | Referência | Hordefall (1ª rodada) | Ajuste | Hordefall (final) | Estado |
+|---|---|---|---|---|---|---|
+| 1 | Arranque 0 → corrida | ~0,3 s, linear | 0,23 s | `groundAccel` 4 → 3,4 | 0,28 s | ✅ |
+| 2 | Parada ao soltar | ~0,3 s, linear | 0,23 s | `groundDecel` 4 → 3,4 | 0,28 s | ✅ |
+| 3 | Tempo no ar, pulo parado | 1,10–1,13 s, simétrico | 0,93 s | `jumpAirTime` 0,95 → 1,08; `jumpHeight` 2,0 → 1,9 | 1,05 s (sobe 0,52 s), 1,84 m | ✅ |
+| 4 | Bunny hop reto | 1,05× estável, 0,12–0,15 s no chão | 1,05×, 0,15 s | — | 1,05×, 0,15 s | ✅ |
+| 5 | Trava após o pouso | +44 ms descartado; +87 ms guardado, sai em ~150 ms; +163 ms sai na hora | +50 ms já guardado | `jumpBuffer` 0,10 → 0,08 | +17 e +50 ms descartados; +100 e +133 ms saem em 150 ms; +167 ms sai em 183 ms (1 tick de entrada) | ✅ |
+| 6 | Deslize no plano | +35%, −0,51×/s, continua abaixo da corrida | +34%, −0,50×/s, 0,35× após 2 s | — | igual | ✅ |
+| 7 | Slide-hop reto | perde ~0,075× por pouso | **quase não perdia**: o +5% do pulo compensava o atrito | sem +5% ao pular de dentro do deslize | 1,30 → 1,23 → 1,17 → 1,10 (−0,07× por pouso) | ✅ |
+| 8 | Giro 30°/s | +0,31×/s | +0,08×/s, platô 1,68× | ganho por radiano 0,65 → 1,05; arrasto 0,45 → 0,75, enfraquece acima de 60°/s | +0,07×/s no 1º s, platô 1,64× | ⚠️ ganho lento |
+| 9 | Giro 60°/s | +0,75×/s, platô ~2,26× | +0,27×/s, platô 2,35× | idem | +0,28×/s no 1º s, platô 2,3× | ⚠️ platô certo, subida mais lenta |
+| 10 | Giro 120°/s | +1,4×/s, pico 4,1× | +0,66×/s, platô 3,7× | idem | +1,15×/s, chega ao teto 4,5× | ✅ |
+| 11 | Giro 240°/s | instável (ganha e perde) | instável | — | instável | ✅ |
+| 12 | Só S no ar | zera em ~0,35 s | ~0,4 s | — | ~0,4 s | ✅ |
+| 13 | Só A no ar | 1,09 → 1,42 em 0,4 s | 1,05 → 1,54 | janela de ganho 0,9 → 0,75 rad | 1,05 → 1,45 | ✅ |
+| 14 | Nada no ar | −1,9×/s | −1,9×/s | — | −1,9×/s | ✅ |
+| 15 | Deslize em ladeira | +1,9×/s, pico ~4,1× | +1,05×/s, pico 3,8× | `slideSlopeAccel` 40 → 62 | +1,9×/s, pico 4,5× (teto) | ✅ |
+| 16 | Herói na tela | ~17–20% da altura (FOV 85) | 9% (14 m, FOV 62°) | distância 14 → 9 m, FOV 62° → 70° | 12% | ⚠️ de propósito |
+
+**O que ficou diferente, e por quê**
+
+- **8 e 9: ganho em giros lentos.** O modelo linear (ganho por radiano − arrasto proporcional ao excedente) não reproduz ao mesmo tempo o patamar de 2,26× a 60°/s e a subida rápida a 30–60°/s. Escolhi acertar os patamares, porque são eles que definem a velocidade de cruzeiro. Se a subida parecer lenta jogando, aumente `airTurnGain` e `airDrag` na mesma proporção: o patamar fica no lugar e a subida acelera.
+- **16: câmera.** Na referência, a câmera fica a ~5 m do personagem. No Hordefall, a horda chega por todos os lados e precisa ser vista de longe, então a câmera ficou a 9 m (o herói ocupa 12% da tela), mais perto que os 14 m de antes. A roda do mouse continua ajustando de 7 a 26 m.
+- **Coyote time:** a referência não foi medida. Mantive 0,1 s e o teste automatizado garante que ele funciona.
+- **Progressão:** o preço do baú segue a forma medida (sobe por compra, não com o tempo). Curva de XP, ritmo de spawn e minichefes continuam com os valores próprios do Hordefall; a referência tem minichefes aos 3 e 8 min, o Hordefall tem vilões em covis e campeões a cada 4 min.

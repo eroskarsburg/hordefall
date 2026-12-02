@@ -118,7 +118,7 @@ export class GameRenderer {
   readonly camera = new THREE.PerspectiveCamera(CAMERA.fovBase, 1, 0.1, 900);
   yaw = 0;
   pitch = 0.42;
-  dist = 14;
+  dist: number = CAMERA.distance;
   private shakeT = 0;
   shakeScale = 1;
   private readonly moonLight: THREE.DirectionalLight;

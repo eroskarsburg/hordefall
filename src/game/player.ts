@@ -168,8 +168,10 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
       p.vx -= (gx / nl) * JUMP_V * PLAYER.slopeJump;
       p.vz -= (gz / nl) * JUMP_V * PLAYER.slopeJump;
     }
-    p.vx *= 1 + PLAYER.jumpBoost;
-    p.vz *= 1 + PLAYER.jumpBoost;
+    if (!p.sliding) {
+      p.vx *= 1 + PLAYER.jumpBoost;
+      p.vz *= 1 + PLAYER.jumpBoost;
+    }
     p.vy = JUMP_V;
     p.onGround = false;
     p.coyote = 0;
@@ -244,7 +246,8 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
         s += PLAYER.airTurnGain * spd * Math.abs(turn);
         // o arrasto só age enquanto a trajetória gira: em linha reta a velocidade se mantém
         const over = s / spd;
-        const turning = Math.min(1, Math.abs(turn) / dt / PLAYER.airDragFullAt);
+        const rate = Math.abs(turn) / dt;
+        const turning = Math.min(1, rate / PLAYER.airDragFullAt, PLAYER.airDragFadeFrom / Math.max(rate, 1e-6));
         if (over > 1) s = Math.max(spd, s - PLAYER.airDrag * (over - 1) * turning * spd * dt);
         p.vx = (ux * c - uz * sn) * s;
         p.vz = (ux * sn + uz * c) * s;

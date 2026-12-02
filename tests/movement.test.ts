@@ -125,7 +125,7 @@ describe('movimento: bunny hop', () => {
     expect(w.player.onGround).toBe(false);
   });
 
-  it('deslizar nos pousos preserva quase toda a velocidade; sem deslizar o excedente some', () => {
+  it('deslizar nos pousos preserva quase toda a velocidade; sem deslizar o atrito come o excedente', () => {
     const hops = (slide: boolean) => {
       const w = track();
       const spd = w.player.stats.get('moveSpeed');
@@ -137,7 +137,8 @@ describe('movimento: bunny hop', () => {
     const a = hops(true);
     const b = hops(false);
     expect(a.v[2]).toBeGreaterThan(a.spd * 1.7);
-    expect(b.v[2]).toBeLessThan(b.spd * 1.2);
+    // sem deslizar, cada pouso perde ~trava × groundDecel do excedente
+    expect(b.v[2]).toBeLessThan(a.v[2] - b.spd * 0.4);
   });
 });
 
