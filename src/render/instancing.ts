@@ -71,3 +71,81 @@ export class InstanceBatch {
 export function hexToRgb(hex: number): [number, number, number] {
   return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
 }
+
+/**
+ * Lote estático com descarte por instância: guarda uma cópia das matrizes e, a cada quadro,
+ * envia à GPU só as instâncias dentro da visão (e antes do fim da névoa). Um InstancedMesh
+ * cobrindo o mapa inteiro tem esfera envolvente gigante e nunca é descartado pelo Three.
+ */
+export class StaticInstances {
+  private readonly mats: Float32Array;
+  private readonly cols: Float32Array | null;
+  /** x, y, z, raio de cada instância. */
+  private readonly spheres: Float32Array;
+  private readonly n: number;
+  private readonly sph = new THREE.Sphere();
+
+  constructor(readonly mesh: THREE.InstancedMesh) {
+    this.n = mesh.count;
+    this.mats = (mesh.instanceMatrix.array as Float32Array).slice(0, this.n * 16);
+    this.cols = mesh.instanceColor ? (mesh.instanceColor.array as Float32Array).slice(0, this.n * 3) : null;
+    const geo = mesh.geometry;
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    const gs = geo.boundingSphere!;
+    this.spheres = new Float32Array(this.n * 4);
+    const m = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < this.n; i++) {
+      m.fromArray(this.mats, i * 16);
+      v.copy(gs.center).applyMatrix4(m);
+      this.spheres[i * 4] = v.x;
+      this.spheres[i * 4 + 1] = v.y;
+      this.spheres[i * 4 + 2] = v.z;
+      this.spheres[i * 4 + 3] = gs.radius * m.getMaxScaleOnAxis();
+    }
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  }
+
+  /**
+   * Mantém as instâncias na visão, mais as que estão a até `keepNear` de (px, pz) — com sombras,
+   * quem está fora da tela ainda projeta sombra nela.
+   */
+  cull(frustum: THREE.Frustum, cx: number, cz: number, far: number, px: number, pz: number, keepNear: number): void {
+    const dst = this.mesh.instanceMatrix.array as Float32Array;
+    const dcol = this.mesh.instanceColor ? (this.mesh.instanceColor.array as Float32Array) : null;
+    const s = this.spheres;
+    const sph = this.sph;
+    const far2 = far * far;
+    const near2 = keepNear * keepNear;
+    let k = 0;
+    for (let i = 0; i < this.n; i++) {
+      const x = s[i * 4];
+      const z = s[i * 4 + 2];
+      const r = s[i * 4 + 3];
+      const dc2 = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+      if (dc2 > far2 + r * r) continue;
+      const near = near2 > 0 && (x - px) * (x - px) + (z - pz) * (z - pz) < near2;
+      if (!near) {
+        sph.center.set(x, s[i * 4 + 1], z);
+        sph.radius = r;
+        if (!frustum.intersectsSphere(sph)) continue;
+      }
+      dst.set(this.mats.subarray(i * 16, i * 16 + 16), k * 16);
+      if (dcol && this.cols) dcol.set(this.cols.subarray(i * 3, i * 3 + 3), k * 3);
+      k++;
+    }
+    this.mesh.count = k;
+    this.mesh.visible = k > 0;
+    if (k > 0) {
+      this.mesh.instanceMatrix.clearUpdateRanges();
+      this.mesh.instanceMatrix.addUpdateRange(0, k * 16);
+      this.mesh.instanceMatrix.needsUpdate = true;
+      if (this.mesh.instanceColor) {
+        this.mesh.instanceColor.clearUpdateRanges();
+        this.mesh.instanceColor.addUpdateRange(0, k * 3);
+        this.mesh.instanceColor.needsUpdate = true;
+      }
+    }
+  }
+}
