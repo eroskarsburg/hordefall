@@ -539,3 +539,13 @@ body.no-flash.low-hp #vignette { animation: none; box-shadow: inset 0 0 120px 30
 .hero-tab .hero-img.locked { filter: brightness(0) drop-shadow(0 0 4px rgba(201, 162, 39, 0.5)) !important; }
 .hero-art { position: relative; }
 .hero-art::after { content: ''; position: absolute; left: 15%; right: 15%; bottom: 4%; height: 10%; background: radial-gradient(ellipse, rgba(0, 0, 0, 0.7), transparent 70%); pointer-events: none; }
+/* Tela de mapa (M): visão de cima com névoa */
+.map-panel { max-width: 760px; }
+.map-wrap { position: relative; width: min(640px, 66vh); margin: 34px auto 30px; aspect-ratio: 1; }
+.map-wrap canvas { width: 100%; height: 100%; display: block; border: 2px solid #8d7a5a; box-shadow: 0 0 0 4px #1a1410, 0 8px 30px rgba(0, 0, 0, 0.7); image-rendering: pixelated; }
+.map-wrap .cardinal { position: absolute; font: 800 20px var(--title); color: #e8dcc0; text-shadow: 0 2px 0 #000; }
+.map-wrap .cardinal.n { top: -26px; left: 50%; transform: translateX(-50%); }
+.map-wrap .cardinal.s { bottom: -26px; left: 50%; transform: translateX(-50%); }
+.map-wrap .cardinal.w { left: -24px; top: 50%; transform: translateY(-50%); }
+.map-wrap .cardinal.e { right: -24px; top: 50%; transform: translateY(-50%); }
+.map-legend i { display: inline-block; width: 10px; height: 10px; margin: 0 4px 0 12px; border-radius: 2px; vertical-align: middle; }

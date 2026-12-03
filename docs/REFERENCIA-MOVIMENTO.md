@@ -285,7 +285,7 @@ Fontes: guias G5 e G6–G8 (só observação; o único dado creditado a datamini
 
 | # | Item | Referência | Fonte | Hordefall |
 |---|---|---|---|---|
-| F1 | Duração das fases | 10, 9 e 8 min, com cronômetro regressivo | G5, G7; gravações (9:59 → …) | `RUN.stageSec` = 600, 540 e 480 s; Ato III novo |
+| F1 | Duração das fases | 10, 9 e 8 min, com cronômetro regressivo | G5, G7; gravações (9:59 → …) | **encurtado a pedido: 8, 7 e 6 min** (`RUN.stageSec`); marcos F3–F6 nas mesmas proporções do cronômetro (`RUN.minibossFrac`, `RUN.hordeFrac`); Ato III novo |
 | F2 | Fases por run | Tier 1 = 1 fase, Tier 2 = 2, Tier 3 = 3 fases + chefe final | G5; menu na gravação 1 ("Stages: 2" na Tier 2) | run única equivalente à Tier 3: 3 fases + arena |
 | F3 | 1º minichefe | 7:00 restantes (6:30 na fase 3) | G5, G6; **gravações: barra aos 6:55 e 6:56** | `RUN.minibossAt` |
 | F4 | 1º enxame | 6:00 restantes (5:30 na fase 3) | G5, G6; **gravação 1: aviso aos 5:57** | evento `horde` |
@@ -295,7 +295,7 @@ Fontes: guias G5 e G6–G8 (só observação; o único dado creditado a datamini
 | F8 | Portal do chefe | arco num ponto aleatório do mapa; objetivo "encontre o portal" desde o início; pode ser ativado a qualquer momento | G7, G8; HUD das gravações | `terrain.portal` a 110–200 m do início; [E] invoca o chefe |
 | F9 | Chefe derrotado | toda a XP vem até o jogador; o tempo restante vira ~10 s de folga; a passagem para a próxima fase abre no portal | G5, G8 | `onBossDefeated`: ímã, cronômetro em 0:10, eventos pulados descartados |
 | F10 | Cronômetro em 0 | Enxame Final sem fim, cada vez mais forte; marcos a +1, +6 e +12 min; bônus de moeda até 8× | G5, G6, G7 | `endless` + assombrações em `RUN.hauntAtSec`; essência × até 8 |
-| F11 | Última fase | o portal leva à arena do chefe final, com 10 min de prazo; o chefe tem 3 fases e altares a capturar | G5, G7 | arena circular; o chefe fica imune até tomar 3 altares em cada troca de fase |
+| F11 | Última fase | o portal leva à arena do chefe final, com 10 min de prazo (Hordefall: 8 min); o chefe tem 3 fases e altares a capturar | G5, G7 | arena circular; o chefe fica imune até tomar 3 altares em cada troca de fase |
 | F12 | Spawn ao longo da fase | o número de inimigos não sobe sozinho; inimigos mais fortes entram com o tempo | G5, G7 | mantida a rampa própria do Hordefall (taxa por segmento), com pressão aliviada entre 3 e 11 min |
 | F13 | Minichefe dos 3 min é fraco | barras de 700 e 1.605 de vida, caindo em ~15 s | gravações 1 e 2 | vida pelo TTK-alvo (15 s) × DPS esperado no minuto; dano com rampa |
 

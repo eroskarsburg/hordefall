@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { ENEMIES, isBossLike } from '../content/enemies';
 import { ENEMY_CAP, PICKUP_CAP, PU_GOLD, PU_HEART, PU_MAGNET, PU_XP } from '../game/stores';
-import { LIQUID_Y, MAP_HALF, OB_GRAVE, PLAY_HALF, type Terrain } from '../game/terrain';
+import { LIQUID_Y, MAP_HALF, OB_GRAVE, PLAY_HALF, byArea, type Terrain } from '../game/terrain';
 import { CONE_HALF, auraRadius, laserLength, orbitRadius } from '../game/weapons';
 import type { World } from '../game/world';
 import type { Bolts, SpriteFx } from './sprites';
@@ -108,7 +108,7 @@ const SKY = new THREE.Color(0x0b0a14);
 const FOG_NEAR = 30;
 const FOG_FAR = 135;
 /** Terreno: segmentos por lado do mapa (1,5 m cada) e blocos por lado. */
-const TERRAIN_SEG = 460;
+const TERRAIN_SEG = 320;
 const TERRAIN_TILES = 10;
 /** Com sombras, instâncias a até esta distância do jogador ficam mesmo fora da tela (projetam sombra nela). */
 const SHADOW_KEEP_NEAR = 30;
@@ -687,9 +687,10 @@ export class GameRenderer {
 
     // grama seca (instanciada, primitiva — muito numerosa)
     const tuftGeo = new THREE.ConeGeometry(0.06, 0.45, 3).translate(0, 0.22, 0);
-    const tufts = new THREE.InstancedMesh(tuftGeo, new THREE.MeshLambertMaterial({ color: 0x3a3a22 }), 9000);
+    const tuftMax = byArea(9000);
+    const tufts = new THREE.InstancedMesh(tuftGeo, new THREE.MeshLambertMaterial({ color: 0x3a3a22 }), tuftMax);
     let nt = 0;
-    for (let i = 0; i < 12000 && nt < 9000; i++) {
+    for (let i = 0; i < tuftMax * 1.4 && nt < tuftMax; i++) {
       const [x, z] = randPos();
       if (!flat(x, z) || t.swampness(x, z) > 0.6) continue;
       tufts.setMatrixAt(nt++, at(x, z, rnd(0.6, 1.6)));
@@ -700,9 +701,10 @@ export class GameRenderer {
     // cogumelos luminosos (pântano e floresta)
     const mushGeo = new THREE.ConeGeometry(0.22, 0.25, 6).translate(0, 0.15, 0);
     const abyss = t.abyss;
-    const mush = new THREE.InstancedMesh(mushGeo, new THREE.MeshBasicMaterial({ color: abyss ? 0xff6d00 : 0x64ffda }), 1200);
+    const mushMax = byArea(1200);
+    const mush = new THREE.InstancedMesh(mushGeo, new THREE.MeshBasicMaterial({ color: abyss ? 0xff6d00 : 0x64ffda }), mushMax);
     let nm = 0;
-    for (let i = 0; i < 4000 && nm < 1200; i++) {
+    for (let i = 0; i < mushMax * 3.4 && nm < mushMax; i++) {
       const [x, z] = randPos();
       const b = t.biomeAt(x, z);
       if (b !== 'swamp' && b !== 'forest') continue;
@@ -711,7 +713,8 @@ export class GameRenderer {
     mush.count = nm;
     this.staticGroup.add(mush);
 
-    const scatterModels = (paths: readonly string[], n: number, accept: (x: number, z: number) => boolean, scale: [number, number], glow?: (x: number, z: number, s: number) => void) => {
+    const scatterModels = (paths: readonly string[], nFull: number, accept: (x: number, z: number) => boolean, scale: [number, number], glow?: (x: number, z: number, s: number) => void) => {
+      const n = byArea(nFull);
       const buckets = paths.map(() => [] as THREE.Matrix4[]);
       for (let i = 0, placed = 0; i < n * 6 && placed < n; i++) {
         const [x, z] = randPos();
@@ -765,7 +768,7 @@ export class GameRenderer {
     const statues: THREE.Matrix4[] = [];
     const pillars: THREE.Matrix4[] = [];
     const rubble: THREE.Matrix4[] = [];
-    for (let i = 0, n = 0; i < 800 && n < 70; i++) {
+    for (let i = 0, n = 0; i < 800 && n < byArea(70); i++) {
       const [x, z] = randPos();
       if (!flat(x, z) || t.biomeAt(x, z) === 'swamp') continue;
       const s = rnd(1.1, 1.7);
@@ -785,7 +788,7 @@ export class GameRenderer {
     const chainMats: THREE.Matrix4[] = [];
     const perches: { x: number; y: number; z: number }[] = [];
     const postH = new THREE.Box3().setFromObject(this.assets!.get('hw/post_skull.gltf').scene).max.y;
-    for (let i = 0, n = 0; i < 600 && n < 60; i++) {
+    for (let i = 0, n = 0; i < 600 && n < byArea(60); i++) {
       const [x, z] = randPos();
       if (!flat(x, z)) continue;
       const s = rnd(1.1, 1.5);

@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { SpatialHash } from '../src/core/spatial';
 import { enemyScaling, xpForLevel, WAVES, segmentAt, segmentAvgHp } from '../src/content/waves';
-import { STAGES } from '../src/content/stages';
+import { STAGES, markSec } from '../src/content/stages';
 import { RUN } from '../src/content/balance';
 import { ENEMIES } from '../src/content/enemies';
 import { ITEM_INDEX } from '../src/content/items';
 import { addItem } from '../src/game/items';
 import { CHARACTER_BY_ID, CHARACTERS } from '../src/content/characters';
 import { World, TICK } from '../src/game/world';
+import { MAP_HALF } from '../src/game/terrain';
 import { EMPTY_INPUT, type InputFrame } from '../src/game/player';
 import { migrate, defaultSave } from '../src/save/save';
 
@@ -139,24 +140,24 @@ describe('simulação da run', () => {
     }
   });
 
-  it('cada fase: cronômetro de 10, 9 e 8 min, com minichefes e enxames nos marcos do tempo restante', () => {
-    expect(STAGES.map((s) => s.duration)).toEqual([600, 540, 480]);
+  it('cada fase: cronômetro de 8, 7 e 6 min, com minichefes e enxames nos marcos do tempo restante', () => {
+    expect(STAGES.map((s) => s.duration)).toEqual([480, 420, 360]);
     STAGES.forEach((s, k) => {
       const minis = s.events.filter((e) => e.type === 'miniboss').map((e) => s.duration - e.at);
       const hordes = s.events.filter((e) => e.type === 'horde').map((e) => s.duration - e.at);
-      expect(minis.sort((a, b) => b - a)).toEqual([...RUN.minibossAt[k]]);
-      expect(hordes.sort((a, b) => b - a)).toEqual([...RUN.hordeAt[k]]);
+      expect(minis.sort((a, b) => b - a)).toEqual(RUN.minibossFrac[k].map((f) => markSec(k + 1, f)));
+      expect(hordes.sort((a, b) => b - a)).toEqual(RUN.hordeFrac[k].map((f) => markSec(k + 1, f)));
       // nada de chefe por horário: o chefe da fase vem do portal
       expect(s.events.some((e) => e.type === 'boss')).toBe(false);
     });
-    // fase 1: 1º minichefe aos 3:00 de jogo, enxames aos 4:00 e 7:00, 2º minichefe aos 8:00
-    expect(STAGES[0].events.map((e) => [e.at, e.type])).toEqual([[180, 'miniboss'], [240, 'horde'], [420, 'horde'], [480, 'miniboss']]);
+    // fase 1 (8 min): 1º minichefe aos 2:24 de jogo, enxames aos 3:12 e 5:36, 2º minichefe aos 6:24
+    expect(STAGES[0].events.map((e) => [e.at, e.type])).toEqual([[144, 'miniboss'], [192, 'horde'], [336, 'horde'], [384, 'miniboss']]);
   });
 
-  it('o 1º minichefe surge aos 3:00 da fase 1', () => {
+  it('o 1º minichefe surge aos 2:24 da fase 1', () => {
     const w = new World({ seed: 21, character: CHARACTER_BY_ID.kael });
     w.godMode = true;
-    w.time = 179;
+    w.time = 143;
     simulate(w, 2, 0.2);
     expect(w.bosses.some((b) => b.kind === 'miniboss')).toBe(true);
   });
@@ -166,7 +167,7 @@ describe('simulação da run', () => {
     w.godMode = true;
     const pt = w.terrain.portal!;
     expect(Math.hypot(pt.x, pt.z)).toBeGreaterThanOrEqual(RUN.portalDist[0] - 1);
-    w.time = 100; // antes do 1º minichefe (3:00)
+    w.time = 100; // antes do 1º minichefe (2:24)
     w.player.x = pt.x + 1;
     w.player.z = pt.z;
     w.player.y = w.terrain.height(pt.x + 1, pt.z);
@@ -273,6 +274,21 @@ describe('simulação da run', () => {
     expect(w.state).toBe('victory');
   });
 
+  it('névoa do mapa: revela em volta do herói e zera ao trocar de fase', () => {
+    const w = new World({ seed: 31, character: CHARACTER_BY_ID.kael });
+    w.godMode = true;
+    simulate(w, 1, 0);
+    expect(w.isExplored(0, 0)).toBe(true);
+    expect(w.isExplored(MAP_HALF - 5, MAP_HALF - 5)).toBe(false);
+    w.player.x = 120;
+    w.player.z = -80;
+    simulate(w, 0.5, 0);
+    expect(w.isExplored(120, -80)).toBe(true);
+    w.portalState = 'open';
+    w.advanceStage();
+    expect(w.isExplored(120, -80)).toBe(false);
+  });
+
   it('continuar depois da vitória liga o Enxame Final', () => {
     const w = new World({ seed: 13, character: CHARACTER_BY_ID.kael });
     w.time = 100;
@@ -299,7 +315,7 @@ describe('simulação da run', () => {
   it('Mãos da Cova: ficar parado faz a terra atacar', () => {
     const w = new World({ seed: 15, character: CHARACTER_BY_ID.brann });
     w.godMode = true;
-    w.time = 150;
+    w.time = 125; // depois de STILLNESS.fromMin e antes do 1º minichefe (2:24)
     let hands = 0;
     for (let k = 0; k < 10 * 60; k++) {
       w.step(EMPTY_INPUT, TICK);
@@ -337,10 +353,11 @@ describe('simulação da run', () => {
     expect(w.evolutions).toBe(1);
   });
 
-  it('mapa tem ~3x a área, baús variados, covis e locais', () => {
+  it('mapa com metade da área anterior (densidade igual), baús variados, covis e locais', () => {
     const w = new World({ seed: 21, character: CHARACTER_BY_ID.kael });
     const t = w.terrain;
-    expect(t.obstacles.length).toBeGreaterThan(500);
+    expect(MAP_HALF * 2).toBeLessThan(500);
+    expect(t.obstacles.length).toBeGreaterThan(250);
     expect(t.lairs.length).toBe(3);
     expect(new Set(t.chests.map((c) => c.kind)).size).toBeGreaterThanOrEqual(4);
     expect(t.sites.some((s) => s.kind === 'campfire')).toBe(true);

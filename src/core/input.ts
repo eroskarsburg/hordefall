@@ -1,5 +1,5 @@
 export type Action =
-  | 'jump' | 'dash' | 'interact' | 'ability' | 'pause' | 'toggleAim' | 'debug'
+  | 'jump' | 'dash' | 'interact' | 'ability' | 'pause' | 'toggleAim' | 'debug' | 'map'
   | 'pick1' | 'pick2' | 'pick3' | 'reroll' | 'skip' | 'left' | 'right' | 'confirm';
 
 /** Ações remapeáveis (menu Configurações → Controles) e suas teclas padrão. */
@@ -21,7 +21,7 @@ export type BindId = keyof typeof BINDABLE;
 
 const KEY_ACTIONS: Record<string, Action> = {
   Space: 'jump', ShiftLeft: 'dash', ShiftRight: 'dash', KeyE: 'interact', KeyF: 'ability', KeyP: 'pause', Escape: 'pause',
-  KeyQ: 'toggleAim', F3: 'debug', Digit1: 'pick1', Digit2: 'pick2', Digit3: 'pick3', KeyR: 'reroll', KeyX: 'skip',
+  KeyQ: 'toggleAim', KeyM: 'map', F3: 'debug', Digit1: 'pick1', Digit2: 'pick2', Digit3: 'pick3', KeyR: 'reroll', KeyX: 'skip',
   ArrowLeft: 'left', ArrowRight: 'right', Enter: 'confirm',
 };
 

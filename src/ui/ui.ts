@@ -10,6 +10,7 @@ import type { EnemyCategory } from '../content/types';
 import { WEAPON_BY_ID } from '../content/weapons';
 import { PU_GOLD, PU_HEART, PU_MAGNET } from '../game/stores';
 import { MAP_HALF } from '../game/terrain';
+import { FOG } from '../content/balance';
 import { RARITY_COLORS, RARITY_NAMES, describeOption, type UpgradeOption } from '../game/upgrades';
 import { CHEST_NAMES, type World } from '../game/world';
 import { formatNum } from '../render/overlay';
@@ -26,6 +27,8 @@ export interface UIHandlers {
   setOption<K extends keyof Options>(key: K, value: Options[K]): void;
   resume(): void;
   quitRun(): void;
+  /** Abre a tela de mapa (pausa a run). */
+  openMap(): void;
   choose(i: number): void;
   reroll(): void;
   banish(i: number): void;
@@ -159,6 +162,7 @@ export class UI {
       case 'selchar': this.selChar = v; this.navCb?.(this.screen === 'gallery' ? 'gallery' : 'chars'); break;
       case 'bcat': this.bestiaryCat = v as EnemyCategory | 'all'; this.progressTab = 'bestiary'; this.navCb?.('progress'); break;
       case 'resume': this.h.resume(); break;
+      case 'map': this.h.openMap(); break;
       case 'quit': this.h.quitRun(); break;
       case 'choose': this.h.choose(+v); break;
       case 'reroll': this.h.reroll(); break;
@@ -463,8 +467,71 @@ export class UI {
         <table class="stats-table">${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table></div>
         <div><h3>Armas</h3>${weapons}${items ? `<h3>Itens</h3><div class="tip-items">${items}</div>` : ''}</div>
       </div>
-      <div class="row"><button class="btn primary" data-a="resume">Continuar</button><button class="btn" data-a="nav" data-v="pause-options">Opções</button><button class="btn" data-a="quit">Desistir</button></div>
+      <div class="row"><button class="btn primary" data-a="resume">Continuar</button><button class="btn" data-a="map">Mapa <kbd>M</kbd></button><button class="btn" data-a="nav" data-v="pause-options">Opções</button><button class="btn" data-a="quit">Desistir</button></div>
       <p class="hint">Clique em Continuar para recapturar o mouse.</p></div>`, true);
+  }
+
+  /**
+   * Tela de mapa: visão de cima, norte para cima, com névoa onde o herói ainda não passou.
+   * Mostra baús, santuários, locais, covis e o portal das áreas já vistas.
+   */
+  mapView(w: World): void {
+    const SIZE = 640;
+    this.show('map', `<div class="panel map-panel"><h2>Mapa <small class="act-small">${esc(w.arena ? 'Arena do Ceifador Coroado' : w.stageDef.name)}</small></h2>
+      <div class="map-wrap"><span class="cardinal n">N</span><span class="cardinal s">S</span><span class="cardinal w">O</span><span class="cardinal e">L</span>
+      <canvas id="bigmap" width="${SIZE}" height="${SIZE}"></canvas></div>
+      <p class="hint map-legend"><i style="background:#ffc94a"></i>baú <i style="background:#69f0ae"></i>santuário <i style="background:#ff7043"></i>local <i style="background:#ff1744"></i>portal / covil <i style="background:#40c4ff"></i>você</p>
+      <div class="row"><button class="btn primary" data-a="resume">Voltar <kbd>M</kbd></button></div></div>`, true);
+    const cv = document.getElementById('bigmap') as HTMLCanvasElement | null;
+    const ctx = cv?.getContext('2d');
+    if (!ctx) return;
+    const t = w.terrain;
+    const n = FOG.cells;
+    const cs = SIZE / n;
+    const toPx = (v: number) => ((v + MAP_HALF) / (MAP_HALF * 2)) * SIZE;
+    // névoa: preto com manchas fixas; áreas vistas em ardósia, mais clara no alto
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        const wx = -MAP_HALF + ((c + 0.5) / n) * MAP_HALF * 2;
+        const wz = -MAP_HALF + ((r + 0.5) / n) * MAP_HALF * 2;
+        if (w.explored[r * n + c]) {
+          const h = Math.max(-6, Math.min(30, t.height(wx, wz)));
+          const k = (h + 6) / 36;
+          ctx.fillStyle = t.isLava(wx, wz) ? '#5a1a0c' : `rgb(${Math.round(26 + k * 40)},${Math.round(30 + k * 42)},${Math.round(44 + k * 46)})`;
+        } else {
+          const g = 8 + ((((c * 73856093) ^ (r * 19349663)) >>> 0) % 14);
+          ctx.fillStyle = `rgb(${g},${g},${g})`;
+        }
+        ctx.fillRect(c * cs, r * cs, cs + 0.5, cs + 0.5);
+      }
+    }
+    const seen = (x: number, z: number) => w.isExplored(x, z);
+    const diamond = (x: number, z: number, s: number, col: string) => {
+      const px = toPx(x), py = toPx(z);
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(px, py - s); ctx.lineTo(px + s, py); ctx.lineTo(px, py + s); ctx.lineTo(px - s, py);
+      ctx.closePath();
+      ctx.fill();
+    };
+    for (const c of t.chests) if (!c.opened && seen(c.x, c.z)) { ctx.fillStyle = '#ffc94a'; ctx.fillRect(toPx(c.x) - 4, toPx(c.z) - 3, 8, 6); }
+    for (const s of t.shrines) if (!s.used && seen(s.x, s.z)) diamond(s.x, s.z, 6, s.kind === 'curse' ? '#b71c1c' : '#69f0ae');
+    for (const s of t.sites) if (!s.used && seen(s.x, s.z)) { ctx.fillStyle = s.kind === 'merchant' ? '#b388ff' : '#ff7043'; ctx.beginPath(); ctx.arc(toPx(s.x), toPx(s.z), 4, 0, Math.PI * 2); ctx.fill(); }
+    ctx.font = '16px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const l of t.lairs) if (l.state !== 2 && seen(l.x, l.z)) { ctx.fillStyle = '#ff1744'; ctx.fillText('☠', toPx(l.x), toPx(l.z)); }
+    if (t.portal && seen(t.portal.x, t.portal.z)) diamond(t.portal.x, t.portal.z, 9, w.portalState === 'open' ? '#69f0ae' : '#ff1744');
+    for (const a of w.altars) if (!a.done) diamond(a.x, a.z, 7, '#b388ff');
+    // herói: seta azul na direção em que se move
+    const p = w.player;
+    const px = toPx(p.x), py = toPx(p.z);
+    const f = p.facing;
+    ctx.fillStyle = '#40c4ff';
+    ctx.beginPath();
+    ctx.moveTo(px + Math.sin(f) * 11, py + Math.cos(f) * 11);
+    ctx.lineTo(px + Math.sin(f + 2.5) * 8, py + Math.cos(f + 2.5) * 8);
+    ctx.lineTo(px + Math.sin(f - 2.5) * 8, py + Math.cos(f - 2.5) * 8);
+    ctx.closePath();
+    ctx.fill();
   }
 
   levelUp(w: World): void {
