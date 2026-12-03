@@ -1,5 +1,5 @@
 import { adaptiveFor, updatePowerIndex } from './scaling';
-import { CHAMPION, POWER_INDEX, RUN, powerOffsetForStage } from '../content/balance';
+import { CHAMPION, FOG, POWER_INDEX, RUN, powerOffsetForStage } from '../content/balance';
 import { Rng } from '../core/rng';
 import { SpatialHash } from '../core/spatial';
 import { StatSheet, BASE_STATS, computeStat, scaleModifier, type Modifier, type StatId } from '../core/stats';
@@ -93,6 +93,9 @@ export class World {
   /** Altares da arena: o chefe final fica protegido até todos caírem. */
   altars: { x: number; z: number; charge: number; done: boolean }[] = [];
   bossWarded = false;
+  /** Névoa do mapa: 1 = célula já vista (FOG.cells × FOG.cells sobre o mapa). Zera a cada fase. */
+  readonly explored = new Uint8Array(FOG.cells * FOG.cells);
+  private exploreT = 0;
   /** Enxame em curso: segundos restantes de taxa extra. */
   hordeT = 0;
   private swarmWarned = false;
@@ -287,6 +290,11 @@ export class World {
   /** DPS recente (diretor), detecção de jogador parado (Mãos da Cova) e lava. */
   private updateTracking(dt: number): void {
     const p = this.player;
+    this.exploreT -= dt;
+    if (this.exploreT <= 0) {
+      this.exploreT = FOG.everySec;
+      this.reveal(p.x, p.z);
+    }
     this.dpsT += dt;
     if (this.dpsT >= 1) {
       // média móvel exponencial com janela de ~8 s
@@ -490,6 +498,33 @@ export class World {
     this.fx.toast('O ENXAME FINAL COMEÇOU. Ele não para.', 'boss');
     this.fx.sfx('boss');
     this.fx.shake(1.2);
+  }
+
+  /** Marca como vistas as células da névoa num raio em volta de (x, z). */
+  reveal(x: number, z: number): void {
+    const n = FOG.cells;
+    const cell = (MAP_HALF * 2) / n;
+    const r = FOG.revealRadius;
+    const c0 = Math.max(0, Math.floor((x - r + MAP_HALF) / cell));
+    const c1 = Math.min(n - 1, Math.floor((x + r + MAP_HALF) / cell));
+    const r0 = Math.max(0, Math.floor((z - r + MAP_HALF) / cell));
+    const r1 = Math.min(n - 1, Math.floor((z + r + MAP_HALF) / cell));
+    for (let rz = r0; rz <= r1; rz++) {
+      for (let cx = c0; cx <= c1; cx++) {
+        const px = -MAP_HALF + (cx + 0.5) * cell;
+        const pz = -MAP_HALF + (rz + 0.5) * cell;
+        if ((px - x) * (px - x) + (pz - z) * (pz - z) <= r * r) this.explored[rz * n + cx] = 1;
+      }
+    }
+  }
+
+  /** A célula da névoa que contém (x, z) já foi vista? */
+  isExplored(x: number, z: number): boolean {
+    const n = FOG.cells;
+    const cell = (MAP_HALF * 2) / n;
+    const cx = Math.floor((x + MAP_HALF) / cell);
+    const cz = Math.floor((z + MAP_HALF) / cell);
+    return cx >= 0 && cz >= 0 && cx < n && cz < n && this.explored[cz * n + cx] === 1;
   }
 
   /** Toda a XP do chão vem até o jogador (chefe derrotado). */
@@ -1132,6 +1167,7 @@ export class World {
 
   /** Limpa o mapa para uma fase nova (inimigos, projéteis, coletáveis, eventos) e cura o jogador. */
   private resetMap(): void {
+    this.explored.fill(0);
     this.enemies.s.clear();
     this.proj.s.clear();
     this.pickups.s.clear();

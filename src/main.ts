@@ -116,6 +116,11 @@ const ui = new UI({
   },
   setOption: (key, value) => setOption(key, value),
   resume: () => resume(),
+  openMap: () => {
+    if (!world) return;
+    if (mode === 'run') pause();
+    if (mode === 'paused') ui.mapView(world);
+  },
   quitRun: () => endRun(),
   choose: (i) => {
     world?.choose(i);
@@ -659,6 +664,11 @@ function frame(now: number): void {
       renderer.rotate(mdx * sens + input.padLookX * realDt * 2.6 * save.options.sensitivity, (save.options.invertY ? -1 : 1) * (mdy * sens + input.padLookY * realDt * 1.8 * save.options.sensitivity));
       if (wheel) renderer.zoom(wheel * 0.08);
       if (input.take('pause')) pause();
+      if (input.take('map')) {
+        // estamos em 'playing': pause() sempre abre a pausa, e o mapa a substitui
+        pause();
+        ui.mapView(w);
+      }
     }
 
     if (w.state === 'playing' && mode === 'run') {
@@ -716,6 +726,7 @@ function frame(now: number): void {
     if (moveHud && mode === 'run') moveHud.update(w, realDt);
   } else if (mode === 'paused') {
     if (input.take('pause')) resume();
+    if (input.take('map')) resume();
     if (input.take('confirm')) resume();
   }
 

@@ -32,18 +32,21 @@ export interface StageDef {
   palette: { sky: number; skyEvent: number; hemiSky: number; hemiGround: number; moon: number; moonDisc: number; fogNear: number; fogFar: number };
 }
 
+/** Segundos RESTANTES de um marco: fração do cronômetro da fase, arredondada. */
+export const markSec = (stage: number, frac: number) => Math.round(RUN.stageSec[stage - 1] * frac);
+
 /**
- * Linha do tempo de uma fase: dois minichefes e dois enxames, em segundos RESTANTES do
- * cronômetro (RUN.minibossAt / RUN.hordeAt), convertidos em tempo decorrido.
+ * Linha do tempo de uma fase: dois minichefes e dois enxames, em fração do cronômetro
+ * RESTANTE (RUN.minibossFrac / RUN.hordeFrac), convertidos em tempo decorrido.
  */
 function timeline(stage: number, minis: [string, string], miniMsgs: [string, string], horde: [string, string]): WaveEvent[] {
   const k = stage - 1;
   const dur = RUN.stageSec[k];
   const evs: WaveEvent[] = [
-    { at: dur - RUN.minibossAt[k][0], type: 'miniboss', enemy: minis[0], count: 1, message: miniMsgs[0] },
-    { at: dur - RUN.minibossAt[k][1], type: 'miniboss', enemy: minis[1], count: 1, message: miniMsgs[1] },
-    { at: dur - RUN.hordeAt[k][0], type: 'horde', enemy: horde[0], count: RUN.horde.count, message: 'ENXAME A CAMINHO!' },
-    { at: dur - RUN.hordeAt[k][1], type: 'horde', enemy: horde[1], count: RUN.horde.count, message: 'OUTRO ENXAME!' },
+    { at: dur - markSec(stage, RUN.minibossFrac[k][0]), type: 'miniboss', enemy: minis[0], count: 1, message: miniMsgs[0] },
+    { at: dur - markSec(stage, RUN.minibossFrac[k][1]), type: 'miniboss', enemy: minis[1], count: 1, message: miniMsgs[1] },
+    { at: dur - markSec(stage, RUN.hordeFrac[k][0]), type: 'horde', enemy: horde[0], count: RUN.horde.count, message: 'ENXAME A CAMINHO!' },
+    { at: dur - markSec(stage, RUN.hordeFrac[k][1]), type: 'horde', enemy: horde[1], count: RUN.horde.count, message: 'OUTRO ENXAME!' },
   ];
   return evs.sort((a, b) => a.at - b.at);
 }

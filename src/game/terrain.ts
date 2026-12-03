@@ -2,9 +2,16 @@ import { Rng } from '../core/rng';
 import { MERCHANT, RUN, SITES } from '../content/balance';
 import type { UpgradeOption } from './upgrades';
 
-/** Mapa com ~3x a área do original (lado 400 → 690). */
-export const MAP_HALF = 345;
-export const PLAY_HALF = 335;
+/**
+ * Área do mapa em relação à versão anterior (lado 690 m): 0,5 = metade da área (lado ~488 m).
+ * As quantidades de obstáculos, baús, santuários e decoração seguem o mesmo fator, então a
+ * densidade do mapa não muda.
+ */
+export const MAP_AREA_SCALE = 0.5;
+export const MAP_HALF = Math.round(345 * Math.sqrt(MAP_AREA_SCALE));
+export const PLAY_HALF = MAP_HALF - 10;
+/** Quantidade proporcional à área (mínimo 1). */
+export const byArea = (n: number) => Math.max(1, Math.round(n * MAP_AREA_SCALE));
 
 export const OB_ROCK = 0;
 export const OB_TREE = 1;
@@ -155,7 +162,7 @@ export class Terrain {
     }
 
     // Platôs: topo plano, penhasco em volta e UMA rampa de acesso (o resto só no pulo).
-    for (let i = 0; i < (abyss ? 22 : 16); i++) {
+    for (let i = 0; i < byArea(abyss ? 22 : 16); i++) {
       const a = rng.range(0, Math.PI * 2);
       const d = rng.range(70, PLAY_HALF - 45);
       this.plateaus.push({
@@ -253,7 +260,7 @@ export class Terrain {
     const lairs = LAIR_VILLAINS[Math.min(3, stage)];
     lairs.forEach((v, k) => {
       const a = lairAngle + (k / lairs.length) * Math.PI * 2 + rng.range(-0.3, 0.3);
-      const d = rng.range(170, PLAY_HALF - 40);
+      const d = rng.range(PLAY_HALF * 0.55, PLAY_HALF - 40);
       const x = Math.cos(a) * d;
       const z = Math.sin(a) * d;
       taken.push({ x, z, r: 12 });
@@ -274,21 +281,21 @@ export class Terrain {
     if (!this.portal) this.portal = { x: RUN.portalDist[0], z: 0 };
 
     const shrineKinds: ShrineKind[] = [
-      ...Array<ShrineKind>(9).fill('power'), ...Array<ShrineKind>(5).fill('greed'), ...Array<ShrineKind>(6).fill('curse'),
+      ...Array<ShrineKind>(byArea(9)).fill('power'), ...Array<ShrineKind>(byArea(5)).fill('greed'), ...Array<ShrineKind>(byArea(6)).fill('curse'),
     ];
     for (const kind of shrineKinds) {
       const p = place(5);
       if (p) this.shrines.push({ ...p, r: 3.5, kind, charge: 0, used: false });
     }
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < byArea(10); i++) {
       const p = place(3, 30, 30);
       if (p) this.sites.push({ ...p, kind: 'campfire', used: false, charge: SITES.campfireCharge });
     }
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < byArea(8); i++) {
       const p = place(3, 30, 40);
       if (p) this.sites.push({ ...p, kind: 'altar', used: false, charge: 0 });
     }
-    for (let i = 0; i < MERCHANT.count; i++) {
+    for (let i = 0; i < byArea(MERCHANT.count); i++) {
       const p = place(3, 30, 35);
       if (p) this.sites.push({ ...p, kind: 'merchant', used: false, charge: 0 });
     }
@@ -297,12 +304,12 @@ export class Terrain {
       const r = rng.next();
       return r < 0.34 ? 'wood' : r < 0.68 ? 'iron' : r < 0.8 ? 'gold' : r < 0.9 ? 'blood' : 'mimic';
     };
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < byArea(48); i++) {
       const p = place(2);
       if (p) this.chests.push({ ...p, cost: 0, opened: false, free: false, kind: i < 4 ? 'wood' : chestRoll() });
     }
 
-    for (let i = 0; i < 1300; i++) {
+    for (let i = 0; i < byArea(1300); i++) {
       const x = rng.range(-PLAY_HALF + 8, PLAY_HALF - 8);
       const z = rng.range(-PLAY_HALF + 8, PLAY_HALF - 8);
       const biome = this.biomeAt(x, z);
@@ -465,8 +472,8 @@ export const MOVETEST = {
   plateauLen: 24,
   /** Ladeiras ao sul: sobem de z = slopeStartZ até o topo, com inclinação `grade`. */
   slopes: [{ x: -40, grade: 0.2 }, { x: 40, grade: 0.35 }],
-  slopeStartZ: 50,
-  slopeHeight: 36,
+  slopeStartZ: 30,
+  slopeHeight: 30,
   slopeHalfWidth: 14,
 } as const;
 

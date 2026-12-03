@@ -87,7 +87,7 @@ export const WAVES_ACT2: WaveSegment[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// ATO III — A Catedral Afogada (8 min): o pior dos dois atos anteriores, juntos
+// ATO III — A Catedral Afogada (6 min): o pior dos dois atos anteriores, juntos
 // ---------------------------------------------------------------------------
 
 export const WAVES_ACT3: WaveSegment[] = [

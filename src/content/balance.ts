@@ -40,15 +40,21 @@ export const expectedDps = (m: number) => POWER_LINE.P0 * Math.pow(1 + Math.max(
  * - O portal da última fase leva à arena do chefe final, com prazo próprio.
  */
 export const RUN = {
-  /** Duração (s) de cada fase. */
-  stageSec: [600, 540, 480],
-  /** Marcos por fase (s RESTANTES): minichefes e enxames. */
-  minibossAt: [[420, 120], [420, 120], [390, 180]],
-  hordeAt: [[360, 180], [360, 180], [330, 240]],
+  /**
+   * Duração (s) de cada fase: 8, 7 e 6 min. A referência usa 10, 9 e 8; o Hordefall encurta a
+   * partida e mantém o padrão de 1 minuto a menos por fase.
+   */
+  stageSec: [480, 420, 360],
+  /**
+   * Marcos por fase, em fração do cronômetro RESTANTE (proporções da referência: na fase de
+   * 10 min, minichefes com 7:00 e 2:00 restantes e enxames com 6:00 e 3:00).
+   */
+  minibossFrac: [[0.7, 0.2], [0.7, 0.2], [0.8125, 0.375]],
+  hordeFrac: [[0.6, 0.3], [0.6, 0.3], [0.6875, 0.5]],
   /** Enxame: inimigos de uma vez e taxa extra por alguns segundos. */
   horde: { count: 40, rateMult: 1.8, sec: 15 },
   /** Prazo da arena final (s). */
-  arenaSec: 600,
+  arenaSec: 480,
   /** Ao derrotar o chefe da fase, o cronômetro vai para isto (se tiver mais): fôlego para o portal. */
   afterBossSec: 10,
   /** Enxame Final: assombrações entram a +1, +6 e +12 min (cada marco mais forte). */
@@ -60,7 +66,7 @@ export const RUN = {
   overtimeEssencePerMin: 1,
   overtimeEssenceCap: 8,
   /** Portal: distância do início (m) e raio de interação. */
-  portalDist: [110, 200] as [number, number],
+  portalDist: [80, 150] as [number, number],
   portalRadius: 5,
   /** Arena final: raio jogável e altares que quebram a proteção do chefe em cada fase. */
   arenaRadius: 52,
@@ -68,6 +74,9 @@ export const RUN = {
   altarRadius: 3.5,
   altarSec: 3,
 } as const;
+
+/** Névoa do mapa (tela M): grade de células sobre o mapa e raio revelado em volta do herói (m). */
+export const FOG = { cells: 64, revealRadius: 38, everySec: 0.2 } as const;
 
 /** Segundos de linha de poder já vividos antes da fase `n` (1-based): cada fase continua a curva. */
 export const powerOffsetForStage = (n: number) => RUN.stageSec.slice(0, Math.max(0, n - 1)).reduce((a, b) => a + b, 0);
