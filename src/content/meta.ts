@@ -1,5 +1,16 @@
 import type { ShopDef } from './types';
 
+/** Passivas de prestígio: 1 Selo por nível, até 3 níveis cada. Aplicadas no início da rodada (main.ts). */
+export interface PrestigePerk { id: string; name: string; desc: string; max: number }
+export const PRESTIGE_PERKS: PrestigePerk[] = [
+  { id: 'early_winter', name: 'Inverno Precoce', desc: '−1,5 s na recarga do congelamento', max: 3 },
+  { id: 'ancestral_luck', name: 'Sorte Ancestral', desc: '+8% de sorte', max: 3 },
+  { id: 'rich_start', name: 'Começo Abastado', desc: '+40 de ouro inicial', max: 3 },
+  { id: 'second_wind', name: 'Fôlego', desc: '+1 reroll por rodada', max: 3 },
+  { id: 'trained_eye', name: 'Olho Treinado', desc: '+6% de XP', max: 3 },
+  { id: 'fine_pilot', name: 'Piloto Fino', desc: '+2 m no alcance dos sliders de aproximação e segurança', max: 3 },
+];
+
 export const SHOP: ShopDef[] = [
   { id: 'hp', name: 'Vitalidade', icon: '♥', desc: '+6% de vida máxima', maxLevel: 5, baseCost: 25, mods: [{ stat: 'maxHp', pct: 0.06 }] },
   { id: 'dmg', name: 'Poder', icon: '⚔', desc: '+5% de dano', maxLevel: 5, baseCost: 35, mods: [{ stat: 'damage', pct: 0.05 }] },

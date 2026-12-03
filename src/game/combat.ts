@@ -1,5 +1,5 @@
 import { VFX } from '../content/vfx';
-import { BOSS_DMG_RAMP, BOSS_SCALE_SHARE, CHAMPION, COMBAT, DIRECTOR_XP_DAMPING, DROPS, ELITE, ELITE_SPAWN, ENEMY_SPEED, NIGHTMARE, TTK_TARGET, expectedDps } from '../content/balance';
+import { BOSS_DMG_RAMP, BOSS_SCALE_SHARE, CHAMPION, COMBAT, DIRECTOR_XP_DAMPING, DROPS, ELITE, ELITE_SPAWN, ENEMY_SPEED, TTK_TARGET, expectedDps, prestigeHp } from '../content/balance';
 import { adaptiveFor, bossPowerMult, eliteChance, enemyArmor, mitigate, onAffixDeath, rollAffixes } from './scaling';
 import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
 import { enemyScaling } from '../content/waves';
@@ -42,7 +42,7 @@ export function spawnEnemy(w: World, defIdx: number, x: number, z: number, elite
     // Poder limitado. Assim o minichefe dos 3 min cai rápido e o da fase 3 continua desafiando.
     const kind = def.behavior === 'boss' ? 'boss' : 'mini';
     const pm = w.powerMinutes();
-    hp = TTK_TARGET[kind] * expectedDps(pm) * TTK_TARGET.focusShare[kind] * (1 + w.nightmare * NIGHTMARE.hp) * bossPowerMult(w);
+    hp = TTK_TARGET[kind] * expectedDps(pm) * TTK_TARGET.focusShare[kind] * prestigeHp(w.prestige) * bossPowerMult(w);
   } else if (lvl) hp *= bossPowerMult(w) * (lvl === 2 ? CHAMPION.hpMult : 1);
   else hp *= adaptiveFor(w, 'hp');
   e.maxHp[i] = e.hp[i] = hp;

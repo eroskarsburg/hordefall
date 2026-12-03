@@ -4,7 +4,7 @@ import { Rng } from '../core/rng';
 import { SpatialHash } from '../core/spatial';
 import { StatSheet, BASE_STATS, computeStat, scaleModifier, type Modifier, type StatId } from '../core/stats';
 import type { RunSummary } from '../content/achievements';
-import { CHEST, LEVELUP_HOLD_SEC, LAVA, MERCHANT, NIGHTMARE, SITES, STILLNESS, UPGRADE_POOL } from '../content/balance';
+import { CHEST, LEVELUP_HOLD_SEC, LAVA, MERCHANT, PRESTIGE, SITES, STILLNESS, UPGRADE_POOL, prestigeDmg, prestigeHp } from '../content/balance';
 import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
 import { ITEM_BY_ID } from '../content/items';
 import { PASSIVE_BY_ID } from '../content/passives';
@@ -41,7 +41,8 @@ export interface RunConfig {
   skips?: number;
   revives?: number;
   /** Nível de pesadelo (0 = normal). */
-  nightmare?: number;
+  /** Nível de prestígio (0 = sem prestígio). */
+  prestige?: number;
   /** Fase da rodada (1–6). */
   phase?: number;
   fx?: FxSink;
@@ -78,7 +79,7 @@ export class World {
   /** Muda quando o ato muda (o render reconstrói o mapa). */
   stageVersion = 0;
   actsCleared = 0;
-  readonly nightmare: number;
+  readonly prestige: number;
 
   state: WorldState = 'playing';
   pendingLevels = 0;
@@ -225,7 +226,7 @@ export class World {
     this.seed = cfg.seed;
     this.rng = new Rng(cfg.seed);
     this.fx = cfg.fx ?? NOOP_FX;
-    this.nightmare = Math.max(0, Math.min(NIGHTMARE.max, cfg.nightmare ?? 0));
+    this.prestige = Math.max(0, Math.min(PRESTIGE.max, cfg.prestige ?? 0));
     this.movetest = !!cfg.movetest;
     this.stage = Math.max(1, Math.min(LAST_STAGE, cfg.phase ?? 1));
     this.stageDef = stageDef(this.stage);
@@ -500,9 +501,9 @@ export class World {
       playerLevel: this.player.level,
       endlessSec: this.endlessSec(),
       waves: this.stageDef.waves,
-      hpMult: this.stageDef.hpMult * (1 + this.nightmare * NIGHTMARE.hp) * adaptiveFor(this, 'hp'),
+      hpMult: this.stageDef.hpMult * prestigeHp(this.prestige) * adaptiveFor(this, 'hp'),
       powerOffsetSec: this.powerOffsetSec,
-      dmgMult: this.stageDef.dmgMult * (1 + this.nightmare * NIGHTMARE.dmg) * adaptiveFor(this, 'dmg'),
+      dmgMult: this.stageDef.dmgMult * prestigeDmg(this.prestige) * adaptiveFor(this, 'dmg'),
     };
   }
 
@@ -1273,7 +1274,7 @@ export class World {
       reaperKilled: this.reaperKilled,
       acts: this.actsCleared,
       stage: this.stage,
-      nightmare: this.nightmare,
+      prestige: this.prestige,
       items: this.itemCounts.reduce((a, b) => a + b, 0),
       killsByEnemy: { ...this.killsByEnemy },
       killsByWeapon: { ...this.killsBy },

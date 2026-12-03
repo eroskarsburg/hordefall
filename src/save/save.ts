@@ -50,8 +50,10 @@ export interface SaveData {
   /** Abates acumulados por inimigo (bestiário). */
   bestiary: Record<string, number>;
   /** Maior nível de Pesadelo desbloqueado e o selecionado. */
-  nightmare: number;
-  nightmareSel: number;
+  /** Prestígio: nível atual, selos disponíveis e níveis das passivas compradas com selos. */
+  prestige: number;
+  seals: number;
+  perks: Record<string, number>;
   /** Fases: a maior liberada (1–6), a escolhida para a próxima rodada e as já vencidas. */
   phaseMax: number;
   phaseSel: number;
@@ -60,7 +62,7 @@ export interface SaveData {
   runLog: RunLogEntry[];
 }
 
-export interface RunLogEntry { at: number; char: string; seconds: number; level: number; stage: number; acts: number; kills: number; cause: string; nightmare: number; dmg: Record<string, number> }
+export interface RunLogEntry { at: number; char: string; seconds: number; level: number; stage: number; acts: number; kills: number; cause: string; prestige: number; dmg: Record<string, number> }
 
 export const SAVE_VERSION = 1;
 
@@ -88,8 +90,9 @@ export function defaultSave(): SaveData {
     best: { seconds: 0, kills: 0, level: 0 },
     totals: { runs: 0, kills: 0, wins: 0 },
     bestiary: {},
-    nightmare: 0,
-    nightmareSel: 0,
+    prestige: 0,
+    seals: 0,
+    perks: {},
     phaseMax: 1,
     phaseSel: 1,
     phasesBeaten: [],
@@ -112,8 +115,9 @@ export function migrate(raw: unknown): SaveData {
     best: { ...d.best, ...(r.best ?? {}) },
     totals: { ...d.totals, ...(r.totals ?? {}) },
     bestiary: { ...(r.bestiary ?? {}) },
-    nightmare: typeof r.nightmare === 'number' ? r.nightmare : 0,
-    nightmareSel: typeof r.nightmareSel === 'number' ? Math.min(r.nightmareSel, r.nightmare ?? 0) : 0,
+    prestige: typeof r.prestige === 'number' ? r.prestige : 0,
+    seals: typeof r.seals === 'number' ? r.seals : 0,
+    perks: { ...(r.perks ?? {}) },
     phaseMax: typeof r.phaseMax === 'number' ? Math.max(1, Math.min(6, r.phaseMax)) : 1,
     phaseSel: typeof r.phaseSel === 'number' ? Math.max(1, Math.min(r.phaseMax ?? 1, r.phaseSel)) : 1,
     phasesBeaten: Array.isArray(r.phasesBeaten) ? r.phasesBeaten.filter((n) => typeof n === 'number') : [],

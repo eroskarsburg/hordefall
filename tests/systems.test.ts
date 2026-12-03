@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FREEZE } from '../src/content/balance';
+import { FREEZE, PRESTIGE } from '../src/content/balance';
 import { CHARACTER_BY_ID } from '../src/content/characters';
 import { ENEMY_INDEX } from '../src/content/enemies';
 import { DEFAULT_PILOT, autopilot } from '../src/game/autopilot';
@@ -106,5 +106,22 @@ describe('piloto automático', () => {
     spawnEnemy(w, ENEMY_INDEX.ghoul, p.x, p.z - 25, true);
     const o = autopilot(w, { approach: 4, safety: 2, target: 100 });
     expect(o.mz).toBeLessThan(-0.3);
+  });
+});
+
+describe('prestígio', () => {
+  it('cada nível multiplica vida (×1,18) e dano (×1,10) dos inimigos, composto', () => {
+    const a = new World({ seed: 5, character: CHARACTER_BY_ID.kael, prestige: 0 });
+    const b = new World({ seed: 5, character: CHARACTER_BY_ID.kael, prestige: 3 });
+    a.adaptiveOff = b.adaptiveOff = true;
+    const ca = a.scalingCtx();
+    const cb = b.scalingCtx();
+    expect(cb.hpMult / ca.hpMult).toBeCloseTo(Math.pow(PRESTIGE.hpMul, 3), 5);
+    expect(cb.dmgMult / ca.dmgMult).toBeCloseTo(Math.pow(PRESTIGE.dmgMul, 3), 5);
+  });
+
+  it('o nível é limitado ao máximo', () => {
+    const w = new World({ seed: 5, character: CHARACTER_BY_ID.kael, prestige: 99 });
+    expect(w.prestige).toBe(PRESTIGE.max);
   });
 });

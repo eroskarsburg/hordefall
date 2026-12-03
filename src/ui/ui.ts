@@ -3,7 +3,8 @@ import { CHARACTERS } from '../content/characters';
 import { CATEGORY_INFO, ENEMIES } from '../content/enemies';
 import { SHOP, shopCost } from '../content/meta';
 import { ITEMS, ITEM_BY_ID, ITEM_INDEX } from '../content/items';
-import { MERCHANT, NIGHTMARE } from '../content/balance';
+import { MERCHANT, PRESTIGE } from '../content/balance';
+import { PRESTIGE_PERKS } from '../content/meta';
 import { THEME } from './theme';
 import { PASSIVE_BY_ID } from '../content/passives';
 import type { EnemyCategory } from '../content/types';
@@ -36,7 +37,8 @@ export interface UIHandlers {
   skip(): void;
   continueEndless(): void;
   nextStage(): void;
-  setNightmare(n: number): void;
+  ascend(): void;
+  buyPerk(id: string): void;
   setPhase(n: number): void;
   endVictory(): void;
   click(): void;
@@ -174,7 +176,8 @@ export class UI {
       case 'banish': this.h.banish(+v); break;
       case 'skip': this.h.skip(); break;
       case 'endless': this.h.continueEndless(); break;
-      case 'nightmare': this.h.setNightmare(+v); break;
+      case 'ascend': this.h.ascend(); break;
+      case 'perk': this.h.buyPerk(v); break;
       case 'phase': this.h.setPhase(+v); break;
       case 'nextstage': this.h.nextStage(); break;
       case 'endvictory': this.h.endVictory(); break;
@@ -190,6 +193,8 @@ export class UI {
   private hoverEl: HTMLElement | null = null;
   private capturing: string | null = null;
   private lastOptions: Options | null = null;
+  /** Passiva de prestígio Piloto Fino: metros extras no alcance dos sliders. */
+  pilotBonus = 0;
   /** Tela de onde as Configurações foram abertas ('menu' ou 'pause'). */
   optionsBack = 'menu';
   private progressTab = 'shop';
@@ -206,14 +211,23 @@ export class UI {
     return `<div class="nm-row"><span class="kit-tag">Fase</span>${btns}<span class="nm-hint">${esc(cur?.name ?? '')}</span></div>`;
   }
 
-  private nightmareRow(save: SaveData): string {
-    const btns = Array.from({ length: NIGHTMARE.max + 1 }, (_, n) => {
-      const locked = n > save.nightmare;
-      const tip = n === 0 ? 'Normal' : `Pesadelo ${n}: inimigos +${Math.round(n * NIGHTMARE.hp * 100)}% vida, +${Math.round(n * NIGHTMARE.dmg * 100)}% dano · essência +${Math.round(n * NIGHTMARE.essence * 100)}%`;
-      return `<button class="nm ${n === save.nightmareSel ? 'sel' : ''}" data-a="nightmare" data-v="${n}" ${locked ? 'disabled' : ''} title="${tip}">${n === 0 ? 'Normal' : '☠'.repeat(n)}</button>`;
+  /** Prestígio: nível, selos, botão Ascender (depois da fase 6) e as passivas compradas com selos. */
+  private prestigeRow(save: SaveData): string {
+    const canAscend = save.phasesBeaten.includes(STAGES.length) && save.prestige < PRESTIGE.max;
+    const perks = PRESTIGE_PERKS.map((p) => {
+      const lvl = save.perks[p.id] ?? 0;
+      const can = lvl < p.max && save.seals > 0;
+      return `<button class="nm perk ${lvl ? 'sel' : ''}" data-a="perk" data-v="${p.id}" ${can ? '' : 'disabled'} title="${esc(p.desc)}">${esc(p.name)} ${lvl}/${p.max}</button>`;
     }).join('');
-    return `<div class="nm-row"><span class="kit-tag">Dificuldade</span>${btns}<span class="nm-hint">${save.nightmare < NIGHTMARE.max ? 'Vença o Ato I para liberar o próximo Pesadelo.' : ''}</span></div>`;
+    const next = save.prestige < PRESTIGE.max
+      ? `próximo: inimigos ×${Math.pow(PRESTIGE.hpMul, save.prestige + 1).toFixed(2)} vida, essência +${Math.round((save.prestige + 1) * PRESTIGE.essence * 100)}%`
+      : 'prestígio máximo';
+    return `<div class="nm-row"><span class="kit-tag">Prestígio ${save.prestige}</span>
+      <button class="nm ${canAscend ? 'sel' : ''}" data-a="ascend" ${canAscend ? '' : 'disabled'} title="Vença a fase 6 para ascender">Ascender ✦</button>
+      <span class="nm-hint">Selos: ${save.seals} · ${next}</span></div>
+      <div class="nm-row perks">${perks}</div>`;
   }
+
 
   private heroImg(c: (typeof CHARACTERS)[number], locked: boolean, bust: boolean): string {
     if (!this.portraits) return heroPortrait(c, locked);
@@ -333,7 +347,7 @@ export class UI {
           </div>
           ${how}
           ${this.phaseRow(save)}
-          ${this.nightmareRow(save)}
+          ${this.prestigeRow(save)}
           <div class="row left">${btn}<button class="btn small" data-a="nav" data-v="menu">Voltar</button></div>
         </div>
       </div></div>`);
@@ -484,10 +498,11 @@ export class UI {
     const slider = (k: 'pilotApproach' | 'pilotSafety' | 'pilotTarget', label: string, min: number, max: number, step: number, unit: string, hint: string) =>
       `<div class="opt"><span>${label} <span class="ov" data-out="${k}" data-unit="${unit}">${o ? o[k] : ''}${unit}</span><small>${hint}</small></span>
         <input type="range" min="${min}" max="${max}" step="${step}" value="${o ? o[k] : min}" data-opt="${k}"></div>`;
+    const pb = this.pilotBonus;
     const pilot = `<div class="pilot-box"><h3>Piloto automático</h3>
       <label class="opt"><span>Ligado<small>WASD assume o controle; soltar devolve ao piloto</small></span><input type="checkbox" data-opt="autopilot" ${o?.autopilot ? 'checked' : ''}></label>
-      ${slider('pilotApproach', 'Aproximação', 3, 18, 0.5, ' m', 'perto = mais dano e mais risco')}
-      ${slider('pilotSafety', 'Raio de segurança', 1.5, 10, 0.5, ' m', 'grande = cauteloso, coleta menos')}
+      ${slider('pilotApproach', 'Aproximação', 3, 18 + pb, 0.5, ' m', 'perto = mais dano e mais risco')}
+      ${slider('pilotSafety', 'Raio de segurança', 1.5, 10 + pb, 0.5, ' m', 'grande = cauteloso, coleta menos')}
       ${slider('pilotTarget', 'Prioridade de alvo', 0, 100, 5, '', '0 = fracos e coleta · 100 = elites e chefe')}
       <label class="opt"><span>Congelamento automático<small>dispara sozinho quando a horda aperta</small></span><input type="checkbox" data-opt="autoFreeze" ${o?.autoFreeze ? 'checked' : ''}></label></div>`;
     this.show('pause', `<div class="panel wide pause-panel"><h2>Pausado <small class="act-small">${esc(w.stageDef.name)}</small></h2>

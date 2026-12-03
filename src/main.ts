@@ -8,7 +8,8 @@ import { Sfx } from './audio/sfx';
 import { Input } from './core/input';
 import { scaleModifier, type Modifier } from './core/stats';
 import { ACHIEVEMENTS } from './content/achievements';
-import { ESSENCE, NIGHTMARE, RUN } from './content/balance';
+import { ESSENCE, PRESTIGE, RUN } from './content/balance';
+import { PRESTIGE_PERKS } from './content/meta';
 import { LAST_STAGE } from './content/stages';
 import { CHARACTERS, CHARACTER_BY_ID } from './content/characters';
 import { ENEMIES } from './content/enemies';
@@ -160,10 +161,27 @@ const ui = new UI({
     writeSave(save);
     ui.chars(save);
   },
-  setNightmare: (n) => {
-    if (n > save.nightmare) return;
-    save.nightmareSel = n;
+  /** Ascender: depois de vencer a fase 6, volta à fase 1 com +1 de prestígio e +1 selo. */
+  ascend: () => {
+    if (!save.phasesBeaten.includes(LAST_STAGE) || save.prestige >= PRESTIGE.max) return;
+    save.prestige++;
+    save.seals++;
+    save.phaseMax = 1;
+    save.phaseSel = 1;
+    save.phasesBeaten = [];
     writeSave(save);
+    sfx.play('levelup');
+    ui.toast(`Prestígio ${save.prestige}! As fases recomeçam, mais fortes. +1 Selo.`, 'boss');
+    ui.chars(save);
+  },
+  buyPerk: (id: string) => {
+    const def = PRESTIGE_PERKS.find((p) => p.id === id);
+    const lvl = save.perks[id] ?? 0;
+    if (!def || lvl >= def.max || save.seals < 1) return;
+    save.seals--;
+    save.perks[id] = lvl + 1;
+    writeSave(save);
+    sfx.play('gold');
     ui.chars(save);
   },
   endVictory: () => endRun(),
@@ -309,11 +327,19 @@ function startRun(charId: string): void {
     banishes: BASE_BANISHES + (save.shop.banish ?? 0),
     skips: BASE_SKIPS + (save.shop.skip ?? 0),
     revives: save.shop.revive ?? 0,
-    nightmare: params.has('nightmare') ? Number(params.get('nightmare')) : save.nightmareSel,
+    prestige: params.has('prestige') ? Number(params.get('prestige')) : save.prestige,
     phase: params.has('phase') ? Number(params.get('phase')) : params.has('arena') ? 6 : save.phaseSel,
     movetest: moveTest,
   });
   world.manualAim = save.options.manualAim;
+  // Passivas de prestígio (selos)
+  const perk = (id: string) => save.perks[id] ?? 0;
+  world.freezeCdFlat += 1.5 * perk('early_winter');
+  if (perk('ancestral_luck')) world.addStats({ stat: 'luck', flat: 0.08 * perk('ancestral_luck') });
+  if (perk('trained_eye')) world.addStats({ stat: 'xpGain', pct: 0.06 * perk('trained_eye') });
+  world.player.gold += 40 * perk('rich_start');
+  world.player.rerolls += perk('second_wind');
+  ui.pilotBonus = 2 * perk('fine_pilot');
   if (params.has('god') || moveTest) world.godMode = true;
   if (moveTest) moveHud ??= new MoveHud();
   if (params.has('stress')) {
@@ -350,7 +376,7 @@ function startRun(charId: string): void {
   input.clearEdges();
   input.lock();
   ui.toast(`${character.name} acende a lanterna. Sobreviva até o amanhecer.`, 'info');
-  if (world.nightmare > 0) ui.toast(`Pesadelo ${world.nightmare}`, 'boss');
+  if (world.prestige > 0) ui.toast(`Prestígio ${world.prestige}`, 'boss');
 }
 
 /** Pula o tempo do ato (eventos anteriores são ignorados). */
@@ -401,7 +427,7 @@ function endRun(): void {
   // Enxame Final: quanto mais tempo sobrevivendo depois do zero, mais essência (com teto)
   const overtime = Math.min(RUN.overtimeEssenceCap, 1 + (s.overtimeSec / 60) * RUN.overtimeEssencePerMin);
   // vitória dá bônus só se o chefe caiu antes da Noite; fases mais altas pagam mais
-  const essence = Math.floor(raw * overtime * (s.won && !s.nightWin ? ESSENCE.winMult : 1) * (1 + (s.phase - 1) * ESSENCE.perPhase) * (1 + s.nightmare * NIGHTMARE.essence));
+  const essence = Math.floor(raw * overtime * (s.won && !s.nightWin ? ESSENCE.winMult : 1) * (1 + (s.phase - 1) * ESSENCE.perPhase) * (1 + s.prestige * PRESTIGE.essence));
   let bonus = 0;
   const newAch: string[] = [];
   for (const a of ACHIEVEMENTS) {
@@ -419,7 +445,6 @@ function endRun(): void {
     }
   }
   // vencer o Ato I num nível de pesadelo libera o próximo
-  if (s.won && s.nightmare >= save.nightmare && save.nightmare < NIGHTMARE.max) save.nightmare = s.nightmare + 1;
   // fase vencida libera a próxima
   if (s.won) {
     if (!save.phasesBeaten.includes(s.phase)) save.phasesBeaten.push(s.phase);
@@ -435,7 +460,7 @@ function endRun(): void {
   save.best.level = Math.max(save.best.level, s.level);
   const cause = world.state === 'dead' ? world.lastHitBy : '';
   // Registro da run (estatísticas para balanceamento; também no console)
-  const entry = { at: Date.now(), char: s.character, seconds: Math.round(s.seconds), level: s.level, stage: s.stage, acts: s.acts, kills: s.kills, cause, nightmare: s.nightmare, dmg: Object.fromEntries(Object.entries(s.damageByWeapon).map(([k, v]) => [k, Math.round(v)])) };
+  const entry = { at: Date.now(), char: s.character, seconds: Math.round(s.seconds), level: s.level, stage: s.stage, acts: s.acts, kills: s.kills, cause, prestige: s.prestige, dmg: Object.fromEntries(Object.entries(s.damageByWeapon).map(([k, v]) => [k, Math.round(v)])) };
   save.runLog.push(entry);
   save.runLog = save.runLog.slice(-30);
   console.info('[hordefall] run', entry);
@@ -549,7 +574,7 @@ function updateDev(w: World | null): void {
       `  vida ×${adaptiveFor(w, 'hp').toFixed(2)}  dano ×${adaptiveFor(w, 'dmg').toFixed(2)}  spawn ×${(adaptiveFor(w, 'rate') * w.spawner.director).toFixed(2)}  elite ${(eliteChance(w) * 100).toFixed(1)}%\n` +
       `TTK comum ${w.ttkEma[0].toFixed(2)}s  elite ${w.ttkEma[1].toFixed(1)}s  mini ${w.ttkEma[2].toFixed(0)}s  chefe ${w.ttkEma[3].toFixed(0)}s\n` +
       `vivos ${w.enemies.s.aliveCount}  parado ${w.stillT.toFixed(1)}s  embalo +${Math.round(w.momentumBonus * 100)}%\n` +
-      `itens ${w.itemCounts.reduce((a, b) => a + b, 0)}  god ${w.godMode ? 'sim' : 'não'}  pesadelo ${w.nightmare}\n` +
+      `itens ${w.itemCounts.reduce((a, b) => a + b, 0)}  god ${w.godMode ? 'sim' : 'não'}  prestígio ${w.prestige}\n` +
       `dano por arma:\n` +
       Object.entries(w.damageBy).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([k, v]) => `  ${k.padEnd(16)}${Math.round(v)}`).join('\n');
   }

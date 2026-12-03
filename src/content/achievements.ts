@@ -20,7 +20,8 @@ export interface RunSummary {
   acts: number;
   /** Ato em que a run terminou. */
   stage: number;
-  nightmare: number;
+  /** Nível de prestígio da rodada. */
+  prestige: number;
   items: number;
   /** Abates por tipo de inimigo (bestiário). */
   killsByEnemy: Record<string, number>;
@@ -47,7 +48,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'reaper', name: 'Enganei a Morte', desc: 'Derrote o Ceifador.', essence: 300, check: (r) => r.reaperKilled },
   { id: 'act2', name: 'O Fogo Se Apaga', desc: 'Derrote a Mãe das Cinzas no Ato II.', essence: 400, check: (r) => r.acts >= 2 },
   { id: 'abyss', name: 'Descida', desc: 'Chegue ao Ato II.', essence: 120, check: (r) => r.stage >= 2 },
-  { id: 'nightmare1', name: 'Pesadelo', desc: 'Vença o Ato I no Pesadelo 1 ou maior.', essence: 150, check: (r) => r.won && r.nightmare >= 1 },
+  { id: 'nightmare1', name: 'Pesadelo', desc: 'Vença o Ato I no Pesadelo 1 ou maior.', essence: 150, check: (r) => r.won && r.prestige >= 1 },
   { id: 'hoarder', name: 'Colecionador Macabro', desc: 'Tenha 12 itens numa run.', essence: 80, check: (r) => r.items >= 12 },
   { id: 'mimic', name: 'Nem Tudo que Reluz', desc: 'Derrote um Mímico.', essence: 40, check: (r) => (r.killsByEnemy['mimic'] ?? 0) > 0 },
   { id: 'kills_1500', name: 'Ceifador', desc: 'Elimine 1500 inimigos numa run. Desbloqueia Lys.', essence: 60, check: (r) => r.kills >= 1500 },

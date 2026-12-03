@@ -493,8 +493,14 @@ export const LAVA = { dmgPctPerSec: 0.08 } as const;
 // META
 // ---------------------------------------------------------------------------
 
-/** Níveis de Pesadelo (dificuldade escolhida antes da run; desbloqueia vencendo o anterior). */
-export const NIGHTMARE = { max: 5, hp: 0.2, dmg: 0.12, rate: 0.1, essence: 0.25 } as const;
+/**
+ * Prestígio (substitui o Pesadelo): depois de vencer a fase 6, "Ascender" volta à fase 1 e sobe
+ * um nível. Vida e dano dos inimigos crescem compostos; spawn e essência, lineares. Cada nível
+ * dá 1 Selo para as passivas de prestígio (content/meta.ts → PRESTIGE_PERKS).
+ */
+export const PRESTIGE = { max: 10, hpMul: 1.18, dmgMul: 1.1, rate: 0.06, essence: 0.25 } as const;
+export const prestigeHp = (n: number) => Math.pow(PRESTIGE.hpMul, n);
+export const prestigeDmg = (n: number) => Math.pow(PRESTIGE.dmgMul, n);
 
 /** Essência = (min(ouro, cap)·kOuro + abates/kAbates + minutos·kMin) · (vitória? kVitória) · pesadelo */
 /** Essência = (min(ouro, cap)·kOuro + abates/kAbates + minutos·kMin) · vitória · fase · Noite · prestígio */

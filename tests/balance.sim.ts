@@ -37,7 +37,7 @@ const wins: Record<number, [number, number]> = {};
  * altares da arena. Metas (docs/DESIGN-SISTEMAS.md 5.2): fase 1 ≈ 70–80%, fase 6 ≈ 20–30%.
  */
 it.each(CASES)('balanceamento %s fase %i seed %i', (id, phase, seed) => {
-  const w = new World({ seed, character: CHARACTERS.find((c) => c.id === id)!, revives: 0, phase, nightmare: PRESTIGE, metaMods: metaFor(phase) });
+  const w = new World({ seed, character: CHARACTERS.find((c) => c.id === id)!, revives: 0, phase, prestige: PRESTIGE, metaMods: metaFor(phase) });
   w.autoFreeze = true;
   const log: string[] = [];
   let lastMin = -1;

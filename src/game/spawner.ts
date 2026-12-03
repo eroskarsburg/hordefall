@@ -1,7 +1,7 @@
 import { VFX } from '../content/vfx';
 import { weightedIndex } from '../core/rng';
 import { affixLabel, adaptiveFor } from './scaling';
-import { BOSS_WARNING_SEC, CHAMPION, DIRECTOR, ENDLESS, NIGHTMARE, RUN, SPAWN, STILLNESS, TTK_TARGET } from '../content/balance';
+import { BOSS_WARNING_SEC, CHAMPION, DIRECTOR, ENDLESS, PRESTIGE, RUN, SPAWN, STILLNESS, TTK_TARGET } from '../content/balance';
 import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
 import { segmentAt } from '../content/waves';
 import type { WaveEvent } from '../content/types';
@@ -108,7 +108,7 @@ export class Spawner {
       }
     }
 
-    let rate = seg.rate * this.director * adaptiveFor(w, 'rate') * (1 + w.curse * SPAWN.cursePerStack.rate) * (w.bloodMoon > 0 ? 1.4 : 1) * (1 + w.nightmare * NIGHTMARE.rate);
+    let rate = seg.rate * this.director * adaptiveFor(w, 'rate') * (1 + w.curse * SPAWN.cursePerStack.rate) * (w.bloodMoon > 0 ? 1.4 : 1) * (1 + w.prestige * PRESTIGE.rate);
     if (w.endless) rate *= 1 + w.endlessSec() / ENDLESS.rateRampSec;
     if (w.bosses.length > 0) rate *= SPAWN.bossAliveRate;
     if (w.hordeT > 0) rate *= RUN.horde.rateMult;
