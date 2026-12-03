@@ -27,6 +27,13 @@ export interface Options {
   quality: 'low' | 'medium' | 'high';
   /** Resolução dinâmica: baixa a resolução interna quando o quadro passa do orçamento. */
   autoRes: boolean;
+  /** Piloto automático (modo companheiro) e seus 3 sliders. WASD assume o controle. */
+  autopilot: boolean;
+  pilotApproach: number;
+  pilotSafety: number;
+  pilotTarget: number;
+  /** Congelamento dispara sozinho quando a horda aperta. */
+  autoFreeze: boolean;
   damageNumbers: boolean;
   manualAim: boolean;
 }
@@ -60,7 +67,7 @@ const KEY = 'hordefall.save';
 export function defaultOptions(): Options {
   return {
     masterVolume: 0.7, sfxVolume: 0.8, musicVolume: 0.5, uiVolume: 0.7, sensitivity: 1, invertY: false, shake: 1,
-    quality: 'medium', autoRes: true, damageNumbers: true, manualAim: false,
+    quality: 'medium', autoRes: true, autopilot: true, pilotApproach: 8, pilotSafety: 4.5, pilotTarget: 40, autoFreeze: false, damageNumbers: true, manualAim: false,
     renderScale: 1, fullscreen: false, fpsCap: 0, brightness: 1, bloom: 0.6, particles: 1,
     showFps: false, colorblind: 'off', uiScale: 1, reduceFlashes: false, keys: {},
   };

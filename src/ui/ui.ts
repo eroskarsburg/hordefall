@@ -148,7 +148,10 @@ export class UI {
       else if (el instanceof HTMLSelectElement && el.dataset.num === '1') value = parseFloat(el.value);
       this.h.setOption(key, value as never);
       const out = this.screens.querySelector(`[data-out="${key}"]`);
-      if (out && typeof value === 'number') out.textContent = `${Math.round(value * 100)}%`;
+      if (out && typeof value === 'number') {
+        const unit = (out as HTMLElement).dataset.unit;
+        out.textContent = unit !== undefined ? `${value}${unit}` : `${Math.round(value * 100)}%`;
+      }
       if (key === 'quality' || key === 'colorblind' || key === 'fullscreen') this.h.hover();
     });
   }
@@ -440,7 +443,8 @@ export class UI {
       <div class="tabs-back"><button class="btn small" data-a="nav" data-v="${back}">Voltar</button></div></div>`, back === 'pause');
   }
 
-  pause(w: World): void {
+  pause(w: World, opts?: Options): void {
+    if (opts) this.lastOptions = opts;
     const p = w.player;
     const s = p.stats.all();
     const rows: [string, string][] = [
@@ -461,7 +465,18 @@ export class UI {
     const items = ITEMS.filter((d) => w.itemCounts[ITEM_INDEX[d.id]] > 0).map((d) =>
       `<div class="tip-card small" style="--rc:${RARITY_COLORS[d.rarity]}">${iconSvg(d.id, d.color, { size: 30, round: true, frame: RARITY_COLORS[d.rarity] })}
         <div><b>${esc(d.name)} ×${w.itemCounts[ITEM_INDEX[d.id]]}</b><p>${esc(d.desc)}</p></div></div>`).join('');
+    const o = this.lastOptions;
+    const slider = (k: 'pilotApproach' | 'pilotSafety' | 'pilotTarget', label: string, min: number, max: number, step: number, unit: string, hint: string) =>
+      `<div class="opt"><span>${label} <span class="ov" data-out="${k}" data-unit="${unit}">${o ? o[k] : ''}${unit}</span><small>${hint}</small></span>
+        <input type="range" min="${min}" max="${max}" step="${step}" value="${o ? o[k] : min}" data-opt="${k}"></div>`;
+    const pilot = `<div class="pilot-box"><h3>Piloto automático</h3>
+      <label class="opt"><span>Ligado<small>WASD assume o controle; soltar devolve ao piloto</small></span><input type="checkbox" data-opt="autopilot" ${o?.autopilot ? 'checked' : ''}></label>
+      ${slider('pilotApproach', 'Aproximação', 3, 18, 0.5, ' m', 'perto = mais dano e mais risco')}
+      ${slider('pilotSafety', 'Raio de segurança', 1.5, 10, 0.5, ' m', 'grande = cauteloso, coleta menos')}
+      ${slider('pilotTarget', 'Prioridade de alvo', 0, 100, 5, '', '0 = fracos e coleta · 100 = elites e chefe')}
+      <label class="opt"><span>Congelamento automático<small>dispara sozinho quando a horda aperta</small></span><input type="checkbox" data-opt="autoFreeze" ${o?.autoFreeze ? 'checked' : ''}></label></div>`;
     this.show('pause', `<div class="panel wide pause-panel"><h2>Pausado <small class="act-small">${esc(w.stageDef.name)}</small></h2>
+      ${pilot}
       <div class="pause-cols">
         <div><div class="pause-kit">${iconSvg(c.relic.id, c.color, { size: 40, round: true, frame: '#c9a227' })}<div><b>${esc(c.relic.name)}</b><br><small>${esc(c.relic.desc)}</small></div></div>
         <table class="stats-table">${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table></div>

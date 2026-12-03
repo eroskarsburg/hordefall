@@ -93,6 +93,16 @@ export class World {
   /** Altares da arena: o chefe final fica protegido até todos caírem. */
   altars: { x: number; z: number; charge: number; done: boolean }[] = [];
   bossWarded = false;
+  /** Destino marcado no mapa (o piloto automático vai até lá). */
+  waypoint: { x: number; z: number } | null = null;
+  /** Sliders do piloto nesta rodada (as tarefas leem) e se foram mexidos depois do início. */
+  pilot = { approach: 8, safety: 4.5, target: 40 };
+  pilotTouched = false;
+  /** Congelamento automático ligado (opção do jogador). */
+  autoFreeze = false;
+  /** Segundos no piloto automático e no controle manual. */
+  autoSec = 0;
+  manualSec = 0;
   /** Névoa do mapa: 1 = célula já vista (FOG.cells × FOG.cells sobre o mapa). Zera a cada fase. */
   readonly explored = new Uint8Array(FOG.cells * FOG.cells);
   private exploreT = 0;

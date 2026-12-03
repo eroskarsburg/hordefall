@@ -59,6 +59,11 @@ export class EnemyStore {
   readonly summonT = new Float32Array(ENEMY_CAP);
   /** Buff da aura de um elite Profanador (s restantes). */
   readonly buffT = new Float32Array(ENEMY_CAP);
+  /** Congelamento (s restantes), imunidade após descongelar e acúmulos de Resfriado. */
+  readonly frozenT = new Float32Array(ENEMY_CAP);
+  readonly freezeImmT = new Float32Array(ENEMY_CAP);
+  readonly chill = new Uint8Array(ENEMY_CAP);
+  readonly chillT = new Float32Array(ENEMY_CAP);
   readonly hitCd = new Float32Array(ENEMY_CAP * HIT_SLOTS);
 }
 

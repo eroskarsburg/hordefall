@@ -56,6 +56,8 @@ export function spawnEnemy(w: World, defIdx: number, x: number, z: number, elite
   e.armor[i] = enemyArmor(w, def, lvl, def.hp * sc.hp);
   e.affix[i] = 0;
   e.shield[i] = e.shieldMax[i] = e.shieldT[i] = e.immuneT[i] = e.buffT[i] = 0;
+  e.frozenT[i] = e.freezeImmT[i] = e.chillT[i] = 0;
+  e.chill[i] = 0;
   e.wardT[i] = 3;
   e.summonT[i] = 3;
   e.flash[i] = 0;

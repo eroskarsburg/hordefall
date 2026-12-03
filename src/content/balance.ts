@@ -75,6 +75,50 @@ export const RUN = {
   altarSec: 3,
 } as const;
 
+/**
+ * Piloto automático (modo companheiro): faixas e padrões dos 3 sliders e alcances de busca.
+ * approach = distância preferida do alvo; safety = raio mínimo de qualquer inimigo;
+ * target = 0 (fracos e coleta) … 100 (elites e chefe).
+ */
+export const AUTOPILOT = {
+  approach: { min: 3, max: 18, def: 8 },
+  safety: { min: 1.5, max: 10, def: 4.5 },
+  target: { min: 0, max: 100, def: 40 },
+  /** Com menos que isso no cronômetro, vai ao portal chamar o chefe (s). */
+  portalAtRemaining: 140,
+  /** Com prioridade até este valor, visita altares de risco num raio (m) quando não há elite viva. */
+  shrineMaxTarget: 30,
+  shrineRange: 40,
+  pickupRange: 30,
+  chestRange: 60,
+} as const;
+
+/**
+ * Congelamento "Inverno Súbito" (habilidade ativa, tecla F) e o status Resfriado.
+ * Chefes não congelam: ficam lentos. Imunidade após descongelar evita congelamento eterno.
+ */
+export const FREEZE = {
+  radius: 9,
+  duration: 2.5,
+  eliteDuration: 1.25,
+  bossSlow: 0.6,
+  bossSlowSec: 2.5,
+  cooldown: 20,
+  minCooldown: 8,
+  /** Resfriado: −12% de velocidade por acúmulo, até 5; com 5, congela 1,5 s. */
+  chillPerStack: 0.12,
+  chillMax: 5,
+  chillFreezeSec: 1.5,
+  chillDecaySec: 3,
+  /** Estilhaçar: congelado que morre explode (fração da vida máxima dele, raio em m). */
+  shatterPct: 0.25,
+  shatterRadius: 3,
+  immunity: 3,
+  /** Modo automático: dispara quando há pelo menos N inimigos a esta distância. */
+  autoCount: 12,
+  autoRange: 8,
+} as const;
+
 /** Névoa do mapa (tela M): grade de células sobre o mapa e raio revelado em volta do herói (m). */
 export const FOG = { cells: 64, revealRadius: 38, everySec: 0.2 } as const;
 

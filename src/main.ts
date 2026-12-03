@@ -17,6 +17,7 @@ import { spawnEnemyById } from './game/combat';
 import type { FxSink } from './game/fx';
 import { addItem, availableItems } from './game/items';
 import { EMPTY_INPUT, type InputFrame } from './game/player';
+import { autopilot } from './game/autopilot';
 import { TICK, World } from './game/world';
 import { Overlay } from './render/overlay';
 import { GameRenderer } from './render/renderer';
@@ -195,7 +196,7 @@ ui.navCb = (v) => {
   else if (v === 'ach') ui.achievements(save);
   else if (v.startsWith('options')) ui.options(save.options, 'menu', v.split(':')[1]);
   else if (v.startsWith('pause-options')) ui.options(save.options, 'pause', v.split(':')[1]);
-  else if (v === 'pause' && world) ui.pause(world);
+  else if (v === 'pause' && world) ui.pause(world, save.options);
 };
 
 function setOption<K extends keyof Options>(key: K, value: Options[K]): void {
@@ -359,7 +360,7 @@ function pause(): void {
   if (mode !== 'run' || !world || world.state !== 'playing') return;
   mode = 'paused';
   input.unlock();
-  ui.pause(world);
+  ui.pause(world, save.options);
 }
 
 function resume(): void {
@@ -593,6 +594,26 @@ function buildInput(): InputFrame {
   frameInput.mz = fz2 * iy + rz * ix;
   frameInput.jump = input.take('jump');
   frameInput.dash = input.take('dash');
+  // Piloto automático: sem WASD, ele dirige; com WASD, o jogador assume (e devolve ao soltar).
+  const o = save.options;
+  const manual = Math.hypot(ix, iy) > 0.1;
+  if (world) {
+    const pil = world.pilot;
+    if (pil.approach !== o.pilotApproach || pil.safety !== o.pilotSafety || pil.target !== o.pilotTarget) {
+      if (world.time > 3) world.pilotTouched = true;
+      pil.approach = o.pilotApproach;
+      pil.safety = o.pilotSafety;
+      pil.target = o.pilotTarget;
+    }
+    if (o.autopilot && !manual) {
+      const ap = autopilot(world, pil);
+      frameInput.mx = ap.mx;
+      frameInput.mz = ap.mz;
+      if (ap.dash && world.player.dashCd <= 0) frameInput.dash = true;
+      world.autoSec += TICK;
+    } else world.manualSec += TICK;
+    world.autoFreeze = o.autoFreeze;
+  }
   frameInput.interact = input.take('interact');
   frameInput.ability = input.take('ability');
   frameInput.jumpHeld = input.jumpHeld();
