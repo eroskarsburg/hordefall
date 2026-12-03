@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SpatialHash } from '../src/core/spatial';
 import { enemyScaling, xpForLevel, WAVES, segmentAt, segmentAvgHp } from '../src/content/waves';
-import { STAGES, markSec } from '../src/content/stages';
+import { STAGES } from '../src/content/stages';
 import { RUN } from '../src/content/balance';
 import { ENEMIES } from '../src/content/enemies';
 import { ITEM_INDEX } from '../src/content/items';
@@ -140,104 +140,110 @@ describe('simulação da run', () => {
     }
   });
 
-  it('cada fase: cronômetro de 8, 7 e 6 min, com minichefes e enxames nos marcos do tempo restante', () => {
-    expect(STAGES.map((s) => s.duration)).toEqual([480, 420, 360]);
-    STAGES.forEach((s, k) => {
-      const minis = s.events.filter((e) => e.type === 'miniboss').map((e) => s.duration - e.at);
-      const hordes = s.events.filter((e) => e.type === 'horde').map((e) => s.duration - e.at);
-      expect(minis.sort((a, b) => b - a)).toEqual(RUN.minibossFrac[k].map((f) => markSec(k + 1, f)));
-      expect(hordes.sort((a, b) => b - a)).toEqual(RUN.hordeFrac[k].map((f) => markSec(k + 1, f)));
-      // nada de chefe por horário: o chefe da fase vem do portal
-      expect(s.events.some((e) => e.type === 'boss')).toBe(false);
-    });
-    // fase 1 (8 min): 1º minichefe aos 2:24 de jogo, enxames aos 3:12 e 5:36, 2º minichefe aos 6:24
-    expect(STAGES[0].events.map((e) => [e.at, e.type])).toEqual([[144, 'miniboss'], [192, 'horde'], [336, 'horde'], [384, 'miniboss']]);
+  it('seis fases de 8 min: 3 inimigos + chefe cada, campeão e dois enxames nos marcos da rodada', () => {
+    expect(STAGES.length).toBe(6);
+    for (const s of STAGES) {
+      expect(s.duration).toBe(RUN.roundSec);
+      expect(new Set([s.enemies.a, s.enemies.b, s.enemies.c]).size).toBe(3);
+      const ids = new Set(s.waves.flatMap((seg) => seg.mix.map((m) => m.id)));
+      expect([...ids].sort()).toEqual([s.enemies.a, s.enemies.b, s.enemies.c].sort());
+      expect(s.events.map((e) => [e.at, e.type])).toEqual([[RUN.timeline.champion, 'champion'], [RUN.timeline.hordeA, 'horde'], [RUN.timeline.hordeB, 'horde']]);
+    }
+    // dificuldade sobe a cada fase
+    for (let k = 1; k < STAGES.length; k++) expect(STAGES[k].hpMult).toBeGreaterThan(STAGES[k - 1].hpMult);
+    expect(STAGES[5].finalArena).toBe(true);
+    expect(STAGES[4].terrain).toBe('abyss');
   });
 
-  it('o 1º minichefe surge aos 2:24 da fase 1', () => {
+  it('cada fase usa o seu mapa: abismo com lava nas fases 5–6, bioma em destaque nas outras', () => {
+    const w5 = new World({ seed: 9, character: CHARACTER_BY_ID.kael, phase: 5 });
+    expect(w5.terrain.abyss).toBe(true);
+    expect(w5.stageDef.bossId).toBe('ash_mother');
+    const w1 = new World({ seed: 9, character: CHARACTER_BY_ID.kael, phase: 1 });
+    const w2 = new World({ seed: 9, character: CHARACTER_BY_ID.kael, phase: 2 });
+    let s1 = 0;
+    let s2 = 0;
+    for (let x = -200; x <= 200; x += 20) for (let z = -200; z <= 200; z += 20) { s1 += w1.terrain.swampness(x, z); s2 += w2.terrain.swampness(x, z); }
+    expect(s2).toBeGreaterThan(s1 * 1.5);
+  });
+
+  it('o campeão surge aos 2:24', () => {
     const w = new World({ seed: 21, character: CHARACTER_BY_ID.kael });
     w.godMode = true;
-    w.time = 143;
+    w.time = RUN.timeline.champion - 1;
     simulate(w, 2, 0.2);
-    expect(w.bosses.some((b) => b.kind === 'miniboss')).toBe(true);
+    let champ = false;
+    for (let i = 0; i < w.enemies.s.count; i++) if (w.enemies.s.alive[i] && w.enemies.elite[i] === 2) champ = true;
+    expect(champ).toBe(true);
   });
 
-  it('portal invoca o chefe; derrotá-lo abre a passagem e o cronômetro cai para poucos segundos', () => {
+  it('portal invoca o chefe; derrotá-lo fecha a rodada como vitória (portal ou 10 s)', () => {
     const w = new World({ seed: 11, character: CHARACTER_BY_ID.kael });
     w.godMode = true;
     const pt = w.terrain.portal!;
     expect(Math.hypot(pt.x, pt.z)).toBeGreaterThanOrEqual(RUN.portalDist[0] - 1);
-    w.time = 100; // antes do 1º minichefe (2:24)
+    w.time = 100;
     w.player.x = pt.x + 1;
     w.player.z = pt.z;
     w.player.y = w.terrain.height(pt.x + 1, pt.z);
     w.step({ ...EMPTY_INPUT, interact: true }, TICK);
     expect(w.portalState).toBe('boss');
-    expect(w.bosses.some((b) => b.kind === 'boss')).toBe(true);
-    w.enemies.hp[w.bosses.find((b) => b.kind === 'boss')!.idx] = 1;
+    const boss = w.bosses.find((b) => b.kind === 'boss')!;
+    expect(ENEMIES[w.enemies.type[boss.idx]].id).toBe('gravedigger');
+    w.enemies.hp[boss.idx] = 1;
     for (let k = 0; k < 6000 && w.portalState !== 'open'; k++) {
       if (w.state === 'levelup' || w.state === 'shrine') w.choose(0);
       w.step(EMPTY_INPUT, TICK);
     }
     expect(w.portalState).toBe('open');
-    expect(w.state).toBe('playing');
-    expect(w.remaining).toBeLessThanOrEqual(RUN.afterBossSec + 0.01);
-    expect(w.actsCleared).toBe(1);
-    // o tempo pulado não dispara os minichefes e enxames que ficaram para trás
-    w.step(EMPTY_INPUT, TICK);
-    expect(w.bosses.some((b) => b.kind !== 'boss')).toBe(false);
+    expect(w.won).toBe(true);
+    // sem atravessar: a rodada fecha sozinha em RUN.victoryDelay s
+    for (let k = 0; k < (RUN.victoryDelay + 1) * 60 && w.state !== 'victory'; k++) {
+      if (w.state === 'levelup' || w.state === 'shrine') w.choose(0);
+      w.step(EMPTY_INPUT, TICK);
+    }
+    expect(w.state).toBe('victory');
+    expect(w.summary().phase).toBe(1);
+    expect(w.summary().nightWin).toBe(false);
   });
 
-  it('atravessar o portal aberto leva à próxima fase, com mapa e inimigos novos, mantendo a build', () => {
+  it('aos 6:00 o chefe vem sozinho, perto do herói', () => {
     const w = new World({ seed: 12, character: CHARACTER_BY_ID.kael });
     w.godMode = true;
-    w.applyOption({ type: 'weaponUp', id: 'arcane_bolt', rarity: 0 });
-    const oldTerrain = w.terrain;
-    w.advanceStage();
-    expect(w.stage).toBe(1); // portal fechado: não atravessa
-    w.portalState = 'open';
-    const pt = w.terrain.portal!;
-    w.player.x = pt.x;
-    w.player.z = pt.z + 1;
-    w.step({ ...EMPTY_INPUT, interact: true }, TICK);
-    expect(w.stage).toBe(2);
-    expect(w.portalState).toBe('idle');
-    expect(w.terrain).not.toBe(oldTerrain);
-    expect(w.terrain.abyss).toBe(true);
-    expect(w.remaining).toBeCloseTo(RUN.stageSec[1], 0);
-    expect(w.player.weapons[0].level).toBe(2);
-    simulate(w, 30, 0.3);
-    const ids = new Set<string>();
-    for (let i = 0; i < w.enemies.s.count; i++) if (w.enemies.s.alive[i]) ids.add(ENEMIES[w.enemies.type[i]].id);
-    expect([...ids].some((id) => ENEMIES.find((e) => e.id === id)!.category === 'infernal')).toBe(true);
+    w.time = RUN.timeline.boss - 0.5;
+    w.spawner.eventIdx = w.stageDef.events.length;
+    simulate(w, 1, 0);
+    expect(w.portalState).toBe('boss');
+    const b = w.bosses.find((x) => x.kind === 'boss')!;
+    expect(Math.hypot(w.enemies.x[b.idx] - w.player.x, w.enemies.z[b.idx] - w.player.z)).toBeLessThan(40);
   });
 
-  it('cronômetro zerado: começa o Enxame Final, com assombrações a partir de +1 min', () => {
+  it('cronômetro zerado: Noite Sem Fim, chefe enfurecido e assombrações a partir de +1 min', () => {
     const w = new World({ seed: 13, character: CHARACTER_BY_ID.kael });
     w.godMode = true;
-    w.time = RUN.stageSec[0] - 1;
+    w.time = RUN.timeline.boss + 1;
     w.spawner.eventIdx = w.stageDef.events.length;
-    simulate(w, 2, 0.2);
+    simulate(w, 0.5, 0);
+    const b = w.bosses.find((x) => x.kind === 'boss')!;
+    w.enemies.hp[b.idx] = w.enemies.maxHp[b.idx] = 1e9;
+    const dmg0 = w.enemies.dmg[b.idx];
+    w.time = RUN.roundSec - 0.5;
+    simulate(w, 1, 0);
     expect(w.endless).toBe(true);
     expect(w.remaining).toBeLessThan(0);
+    expect(w.enemies.dmg[b.idx]).toBeCloseTo(dmg0 * RUN.bossEnrage.dmg, 3);
     const shade = ENEMIES.findIndex((e) => e.id === 'shade');
     const count = () => { let n = 0; for (let i = 0; i < w.enemies.s.count; i++) if (w.enemies.s.alive[i] && w.enemies.type[i] === shade) n++; return n; };
     const before = count();
-    w.time = RUN.stageSec[0] + RUN.hauntAtSec[0] + 1;
+    w.time = RUN.roundSec + RUN.hauntAtSec[0] + 1;
     simulate(w, 5, 0.2);
     expect(count()).toBeGreaterThan(before);
-    // escalonamento infinito ligado
     expect(w.scalingCtx().endlessSec).toBeGreaterThan(60);
   });
 
-  it('última fase: o portal leva à arena; o chefe final fica protegido até os altares; derrotá-lo vence', () => {
-    const w = new World({ seed: 14, character: CHARACTER_BY_ID.kael });
+  it('fase 6: o portal leva à arena; o chefe final fica protegido até os altares; derrotá-lo vence', () => {
+    const w = new World({ seed: 14, character: CHARACTER_BY_ID.kael, phase: 6 });
     w.godMode = true;
-    for (let s = 1; s < 3; s++) {
-      w.portalState = 'open';
-      w.advanceStage();
-    }
-    expect(w.stage).toBe(3);
     expect(w.stageDef.finalArena).toBe(true);
     w.usePortal();
     expect(w.arena).toBe(true);
@@ -245,25 +251,20 @@ describe('simulação da run', () => {
     expect(w.remaining).toBeCloseTo(RUN.arenaSec, 0);
     const boss = w.bosses.find((b) => b.kind === 'boss')!;
     expect(ENEMIES[w.enemies.type[boss.idx]].id).toBe('crowned_reaper');
-    // cai abaixo de 66%: protegido, surgem os altares
     w.enemies.hp[boss.idx] = w.enemies.maxHp[boss.idx] * 0.6;
     w.step(EMPTY_INPUT, TICK);
     expect(w.bossWarded).toBe(true);
     expect(w.altars.length).toBe(RUN.altars);
-    // tomar os altares (ficar dentro de cada um)
     for (const a of [...w.altars]) {
-      w.player.x = w.player.px = a.x;
-      w.player.z = w.player.pz = a.z;
       for (let k = 0; k < Math.ceil(RUN.altarSec * 60) + 2; k++) {
         if (w.state === 'levelup' || w.state === 'shrine') w.choose(0);
-        w.player.x = a.x;
-        w.player.z = a.z;
+        w.player.x = w.player.px = a.x;
+        w.player.z = w.player.pz = a.z;
         w.step(EMPTY_INPUT, TICK);
       }
     }
     expect(w.bossWarded).toBe(false);
     expect(w.enemies.immuneT[boss.idx]).toBe(0);
-    // golpe final
     boss.phase = 2; // já passou pela última proteção
     w.enemies.hp[boss.idx] = 1;
     for (let k = 0; k < 6000 && !w.won; k++) {
@@ -274,8 +275,8 @@ describe('simulação da run', () => {
     expect(w.state).toBe('victory');
   });
 
-  it('névoa do mapa: revela em volta do herói e zera ao trocar de fase', () => {
-    const w = new World({ seed: 31, character: CHARACTER_BY_ID.kael });
+  it('névoa do mapa: revela em volta do herói e zera ao entrar na arena', () => {
+    const w = new World({ seed: 31, character: CHARACTER_BY_ID.kael, phase: 6 });
     w.godMode = true;
     simulate(w, 1, 0);
     expect(w.isExplored(0, 0)).toBe(true);
@@ -284,8 +285,7 @@ describe('simulação da run', () => {
     w.player.z = -80;
     simulate(w, 0.5, 0);
     expect(w.isExplored(120, -80)).toBe(true);
-    w.portalState = 'open';
-    w.advanceStage();
+    w.enterArena();
     expect(w.isExplored(120, -80)).toBe(false);
   });
 
@@ -358,7 +358,7 @@ describe('simulação da run', () => {
     const t = w.terrain;
     expect(MAP_HALF * 2).toBeLessThan(500);
     expect(t.obstacles.length).toBeGreaterThan(250);
-    expect(t.lairs.length).toBe(3);
+    expect(t.lairs.length).toBe(1); // um covil por fase
     expect(new Set(t.chests.map((c) => c.kind)).size).toBeGreaterThanOrEqual(4);
     expect(t.sites.some((s) => s.kind === 'campfire')).toBe(true);
     expect(t.sites.some((s) => s.kind === 'altar')).toBe(true);

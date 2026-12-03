@@ -10,6 +10,7 @@ import type { EnemyCategory } from '../content/types';
 import { WEAPON_BY_ID } from '../content/weapons';
 import { PU_GOLD, PU_HEART, PU_MAGNET } from '../game/stores';
 import { MAP_HALF } from '../game/terrain';
+import { STAGES } from '../content/stages';
 import { FOG } from '../content/balance';
 import { RARITY_COLORS, RARITY_NAMES, describeOption, type UpgradeOption } from '../game/upgrades';
 import { CHEST_NAMES, type World } from '../game/world';
@@ -36,6 +37,7 @@ export interface UIHandlers {
   continueEndless(): void;
   nextStage(): void;
   setNightmare(n: number): void;
+  setPhase(n: number): void;
   endVictory(): void;
   click(): void;
   hover(): void;
@@ -172,8 +174,9 @@ export class UI {
       case 'banish': this.h.banish(+v); break;
       case 'skip': this.h.skip(); break;
       case 'endless': this.h.continueEndless(); break;
-      case 'nextstage': this.h.nextStage(); break;
       case 'nightmare': this.h.setNightmare(+v); break;
+      case 'phase': this.h.setPhase(+v); break;
+      case 'nextstage': this.h.nextStage(); break;
       case 'endvictory': this.h.endVictory(); break;
       case 'otab': if (this.lastOptions) this.options(this.lastOptions, this.optionsBack, v); break;
       case 'ptab': this.progressTab = v; this.navCb?.('progress'); break;
@@ -192,6 +195,17 @@ export class UI {
   private progressTab = 'shop';
 
   /** Seletor de dificuldade: Pesadelo 0..N (desbloqueia vencendo o Ato I no nível anterior). */
+  /** Escolha da fase (1–6): as liberadas ficam clicáveis; vencidas ganham uma marca. */
+  private phaseRow(save: SaveData): string {
+    const btns = STAGES.map((s) => {
+      const locked = s.id > save.phaseMax;
+      const beaten = save.phasesBeaten.includes(s.id);
+      return `<button class="nm ${s.id === save.phaseSel ? 'sel' : ''}" data-a="phase" data-v="${s.id}" ${locked ? 'disabled' : ''} title="${esc(s.name)}">${locked ? '🔒' : beaten ? `${s.id}✓` : s.id}</button>`;
+    }).join('');
+    const cur = STAGES[save.phaseSel - 1];
+    return `<div class="nm-row"><span class="kit-tag">Fase</span>${btns}<span class="nm-hint">${esc(cur?.name ?? '')}</span></div>`;
+  }
+
   private nightmareRow(save: SaveData): string {
     const btns = Array.from({ length: NIGHTMARE.max + 1 }, (_, n) => {
       const locked = n > save.nightmare;
@@ -318,6 +332,7 @@ export class UI {
             <div class="kit-row passive"><span class="kit-tag">Passiva</span> ${esc(c.passiveDesc)}</div>
           </div>
           ${how}
+          ${this.phaseRow(save)}
           ${this.nightmareRow(save)}
           <div class="row left">${btn}<button class="btn small" data-a="nav" data-v="menu">Voltar</button></div>
         </div>
@@ -599,12 +614,14 @@ export class UI {
   }
 
   victory(w: World): void {
-    void w;
-    this.show('victory', `<div class="panel narrow"><h1 class="logo" style="font-size:52px">A NOITE ACABOU</h1>
-      <p class="tagline">O Ceifador Coroado caiu. Você atravessou os três reinos. A horda, porém, nunca dorme.</p>
+    const last = w.stage >= STAGES.length;
+    this.show('victory', `<div class="panel narrow"><h1 class="logo" style="font-size:52px">${last ? 'A NOITE ACABOU' : `FASE ${w.stage} VENCIDA`}</h1>
+      <p class="tagline">${last
+        ? 'O Ceifador Coroado caiu. Você atravessou os seis reinos. Agora pode Ascender (prestígio).'
+        : `${esc(w.stageDef.name)} ficou para trás. A fase ${w.stage + 1} foi liberada.`}${w.nightWin ? ' (Chefe derrotado na Noite: sem bônus de vitória.)' : ''}</p>
       <div class="row">
-        <button class="btn" data-a="endless">Noite eterna (Enxame Final)</button>
-        <button class="btn primary" data-a="endvictory">Encerrar run</button></div></div>`);
+        <button class="btn primary" data-a="endvictory">Ver resultado</button>
+        <button class="btn" data-a="endless">Continuar na Noite Sem Fim</button></div></div>`);
   }
 
   results(d: ResultData): void {
@@ -629,7 +646,7 @@ export class UI {
       <div class="essence-big">${iconSvg('essence', 0xb388ff, { size: 30, bare: true })}+${d.essence}<small>essência (permanente)</small></div></div>
       <div style="display:flex;flex-direction:column;align-items:center;gap:6px">${ach}${chars}</div>
       <table class="stats-table">${rows}</table>
-      <div class="row"><button class="btn primary" data-a="play" data-v="${s.character}">Jogar de novo</button><button class="btn" data-a="nav" data-v="menu">Menu</button></div></div>`);
+      <div class="row">${s.won && s.phase < STAGES.length ? `<button class="btn primary" data-a="nextstage">Próxima fase (${s.phase + 1})</button>` : ''}<button class="btn ${s.won && s.phase < STAGES.length ? '' : 'primary'}" data-a="play" data-v="${s.character}">Jogar de novo</button><button class="btn" data-a="nav" data-v="menu">Menu</button></div></div>`);
   }
 
   // ---------------- HUD ----------------

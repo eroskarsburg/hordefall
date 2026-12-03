@@ -9,6 +9,7 @@ import { Input } from './core/input';
 import { scaleModifier, type Modifier } from './core/stats';
 import { ACHIEVEMENTS } from './content/achievements';
 import { ESSENCE, NIGHTMARE, RUN } from './content/balance';
+import { LAST_STAGE } from './content/stages';
 import { CHARACTERS, CHARACTER_BY_ID } from './content/characters';
 import { ENEMIES } from './content/enemies';
 import { ITEMS } from './content/items';
@@ -145,12 +146,19 @@ const ui = new UI({
     ui.hideScreens();
     input.lock();
   },
+  /** Depois do resultado de uma fase vencida: joga a próxima com o mesmo herói. */
   nextStage: () => {
-    if (!world) return;
-    world.advanceStage();
-    shownState = '';
-    ui.hideScreens();
-    input.lock();
+    const s = lastResult?.summary;
+    if (!s) return;
+    save.phaseSel = Math.min(save.phaseMax, s.phase + 1);
+    writeSave(save);
+    startRun(s.character);
+  },
+  setPhase: (n: number) => {
+    if (n > save.phaseMax) return;
+    save.phaseSel = n;
+    writeSave(save);
+    ui.chars(save);
   },
   setNightmare: (n) => {
     if (n > save.nightmare) return;
@@ -302,6 +310,7 @@ function startRun(charId: string): void {
     skips: BASE_SKIPS + (save.shop.skip ?? 0),
     revives: save.shop.revive ?? 0,
     nightmare: params.has('nightmare') ? Number(params.get('nightmare')) : save.nightmareSel,
+    phase: params.has('phase') ? Number(params.get('phase')) : params.has('arena') ? 6 : save.phaseSel,
     movetest: moveTest,
   });
   world.manualAim = save.options.manualAim;
@@ -325,13 +334,8 @@ function startRun(charId: string): void {
       });
     }
   }
-  // ?act2 / ?act3 / ?arena: começa direto numa fase (testar conteúdo)
-  const jump = params.has('arena') ? 4 : params.has('act3') ? 3 : params.has('act2') ? 2 : 1;
-  while (world.stage < Math.min(3, jump)) {
-    world.portalState = 'open';
-    world.advanceStage();
-  }
-  if (jump === 4) world.enterArena();
+  // ?phase=N começa na fase N; ?arena vai direto à arena da fase 6 (testar conteúdo)
+  if (params.has('arena')) world.enterArena();
   renderer.attach(world);
   shownStage = world.stageVersion;
   overlay.clear();
@@ -396,7 +400,8 @@ function endRun(): void {
   const raw = Math.min(s.gold, ESSENCE.goldCap) * ESSENCE.perGold + s.kills / ESSENCE.killsPer + (s.seconds / 60) * ESSENCE.perMinute;
   // Enxame Final: quanto mais tempo sobrevivendo depois do zero, mais essência (com teto)
   const overtime = Math.min(RUN.overtimeEssenceCap, 1 + (s.overtimeSec / 60) * RUN.overtimeEssencePerMin);
-  const essence = Math.floor(raw * overtime * (s.won ? ESSENCE.winMult : 1) * (1 + Math.max(0, s.acts - 1) * ESSENCE.perAct) * (1 + s.nightmare * NIGHTMARE.essence));
+  // vitória dá bônus só se o chefe caiu antes da Noite; fases mais altas pagam mais
+  const essence = Math.floor(raw * overtime * (s.won && !s.nightWin ? ESSENCE.winMult : 1) * (1 + (s.phase - 1) * ESSENCE.perPhase) * (1 + s.nightmare * NIGHTMARE.essence));
   let bonus = 0;
   const newAch: string[] = [];
   for (const a of ACHIEVEMENTS) {
@@ -415,6 +420,11 @@ function endRun(): void {
   }
   // vencer o Ato I num nível de pesadelo libera o próximo
   if (s.won && s.nightmare >= save.nightmare && save.nightmare < NIGHTMARE.max) save.nightmare = s.nightmare + 1;
+  // fase vencida libera a próxima
+  if (s.won) {
+    if (!save.phasesBeaten.includes(s.phase)) save.phasesBeaten.push(s.phase);
+    save.phaseMax = Math.max(save.phaseMax, Math.min(LAST_STAGE, s.phase + 1));
+  }
   save.essence += essence + bonus;
   for (const [id, n] of Object.entries(s.killsByEnemy)) save.bestiary[id] = (save.bestiary[id] ?? 0) + n;
   save.totals.runs++;
@@ -515,12 +525,7 @@ function buildDev(): void {
       const e = w.enemies;
       for (let i = 0; i < e.s.count; i++) if (e.s.alive[i]) e.hp[i] = 0.001;
     }],
-    ['Próxima fase', (w) => {
-      if (w.hasNextStage) {
-        w.portalState = 'open';
-        w.advanceStage();
-      } else if (!w.arena) w.enterArena();
-    }],
+    ['Chamar o chefe', (w) => w.usePortal(true)],
   ];
   devEl.innerHTML = `<h4>DEV (F4) — balanceamento</h4><div class="grid2">${acts.map(([n], i) => `<button data-i="${i}">${n}</button>`).join('')}</div><pre id="devText"></pre>`;
   devEl.addEventListener('click', (ev) => {

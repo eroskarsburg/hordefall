@@ -1,7 +1,7 @@
 import { VFX } from '../content/vfx';
 import { weightedIndex } from '../core/rng';
 import { affixLabel, adaptiveFor } from './scaling';
-import { BOSS_WARNING_SEC, CHAMPION, DIRECTOR, ENDLESS, NIGHTMARE, RUN, SPAWN, STILLNESS } from '../content/balance';
+import { BOSS_WARNING_SEC, CHAMPION, DIRECTOR, ENDLESS, NIGHTMARE, RUN, SPAWN, STILLNESS, TTK_TARGET } from '../content/balance';
 import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
 import { segmentAt } from '../content/waves';
 import type { WaveEvent } from '../content/types';
@@ -113,7 +113,7 @@ export class Spawner {
     if (w.bosses.length > 0) rate *= SPAWN.bossAliveRate;
     if (w.hordeT > 0) rate *= RUN.horde.rateMult;
     if (w.arena && !w.endless) rate *= SPAWN.arenaRate;
-    let maxAlive = Math.min(ENEMY_CAP - 80, Math.floor(seg.maxAlive * (1 + w.curse * SPAWN.cursePerStack.maxAlive)));
+    let maxAlive = Math.min(ENEMY_CAP - 80, Math.floor(seg.maxAlive * (1 + w.curse * SPAWN.cursePerStack.maxAlive) + (w.endless ? (w.endlessSec() / 60) * RUN.nightMaxAlivePerMin : 0)));
     if (this.stressTarget > 0) {
       maxAlive = Math.min(ENEMY_CAP - 80, this.stressTarget);
       rate = 400;
@@ -224,6 +224,13 @@ export class Spawner {
         }
         break;
       }
+      case 'champion': {
+        // campeão: elite de 2 afixos com vida de minichefe; solta relicário
+        const [x, z] = this.ringPos(w, 24, 30);
+        const ci = spawnEnemy(w, idx, x, z, 2);
+        if (ci >= 0) w.fx.sfx('bell');
+        break;
+      }
       case 'horde': {
         // enxame: chega de todos os lados de uma vez e a taxa de spawn sobe por alguns segundos
         const a0 = w.rng.range(0, Math.PI * 2);
@@ -256,10 +263,17 @@ export class Spawner {
     }
   }
 
-  spawnVillain(w: World, idx: number, x: number, z: number): number {
+  /** `phaseBoss`: chefe da fase — vida no TTK de chefe mesmo sendo um vilão/minichefe. */
+  spawnVillain(w: World, idx: number, x: number, z: number, phaseBoss = false): number {
     const i = spawnEnemy(w, idx, x, z);
     const b = ENEMIES[idx].behavior;
-    if (i >= 0) w.addBoss(i, b === 'boss' ? 'boss' : b === 'miniboss' ? 'miniboss' : 'villain');
+    if (i >= 0 && phaseBoss && b !== 'boss') {
+      const e = w.enemies;
+      e.hp[i] = e.maxHp[i] = e.maxHp[i] * ((TTK_TARGET.boss * TTK_TARGET.focusShare.boss) / (TTK_TARGET.mini * TTK_TARGET.focusShare.mini));
+      e.scale[i] *= 1.25;
+      e.radius[i] *= 1.15;
+    }
+    if (i >= 0) w.addBoss(i, phaseBoss || b === 'boss' ? 'boss' : b === 'miniboss' ? 'miniboss' : 'villain');
     w.fx.sfx('boss');
     w.fx.shake(1);
     return i;

@@ -93,7 +93,7 @@ export interface WaveSegment {
 
 export type WaveEventType =
   | 'elite' | 'ring' | 'meteors' | 'rush' | 'miniboss' | 'boss' | 'villain'
-  | 'bloodmoon' | 'fog' | 'graves' | 'swarm' | 'horde';
+  | 'bloodmoon' | 'fog' | 'graves' | 'swarm' | 'horde' | 'champion';
 
 export interface WaveEvent {
   at: number;

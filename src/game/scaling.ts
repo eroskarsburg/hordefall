@@ -107,8 +107,10 @@ export function bossPowerMult(w: World): number {
 /** Chance de um spawn comum vir como elite. */
 export function eliteChance(w: World): number {
   const m = w.time / 60;
-  if (m < ELITE_SPAWN.fromMin && w.stage === 1) return 0;
-  return Math.min(ELITE_SPAWN.cap, ELITE_SPAWN.base + ELITE_SPAWN.perMin * m) * adaptiveFor(w, 'elite');
+  if (m < ELITE_SPAWN.fromMin) return 0;
+  // Noite Sem Fim: +1%/min de elites (com teto)
+  if (w.endless) return Math.min(ELITE_SPAWN.nightCap, ELITE_SPAWN.cap + ELITE_SPAWN.nightPerMin * (w.endlessSec() / 60)) * adaptiveFor(w, 'elite');
+  return Math.min(ELITE_SPAWN.cap, ELITE_SPAWN.base + ELITE_SPAWN.perMin * (m - ELITE_SPAWN.fromMin)) * adaptiveFor(w, 'elite');
 }
 
 /** Armadura plana do inimigo. */

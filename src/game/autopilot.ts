@@ -172,6 +172,25 @@ export function autopilot(w: World, s: PilotSettings = DEFAULT_PILOT): PilotOut 
     }
   }
 
+  // 7b) projéteis inimigos vindo na direção do herói: passo lateral
+  const pr = w.proj;
+  for (let i = 0; i < pr.s.count; i++) {
+    if (!pr.s.alive[i] || pr.owner[i] !== 1) continue;
+    const dx = p.x - pr.x[i];
+    const dz = p.z - pr.z[i];
+    const d2 = dx * dx + dz * dz;
+    if (d2 > 49) continue;
+    const vl = Math.hypot(pr.vx[i], pr.vz[i]) || 1;
+    const ux = pr.vx[i] / vl;
+    const uz = pr.vz[i] / vl;
+    if (ux * dx + uz * dz <= 0) continue; // já passou
+    // lado da trajetória em que o herói está: sai para esse lado
+    const side = ux * dz - uz * dx >= 0 ? 1 : -1;
+    const k = 2.2 * (1 - Math.sqrt(d2) / 7);
+    ax += -uz * side * k;
+    az += ux * side * k;
+  }
+
   // sem nada a fazer: passeia em círculo largo (a Mão da Cova pune quem para)
   if (Math.hypot(ax, az) < 0.05) {
     const t = w.time * 0.25;
@@ -182,11 +201,24 @@ export function autopilot(w: World, s: PilotSettings = DEFAULT_PILOT): PilotOut 
   let mx = ax / l;
   let mz = az / l;
 
-  // 8) terreno: não anda para penhasco nem para lava
-  for (let tries = 0; tries < 8; tries++) {
-    const h0 = w.terrain.height(p.x, p.z);
-    const h1 = w.terrain.height(p.x + mx * 2, p.z + mz * 2);
-    if ((h1 - h0) / 2 < 0.9 && !w.terrain.isLava(p.x + mx * 3, p.z + mz * 3)) break;
+  // 8) terreno: não anda para penhasco nem para lava; se já está na lava, sai pelo lado mais perto
+  const t = w.terrain;
+  if (t.isLava(p.x, p.z)) {
+    let bx = 0;
+    let bz = 0;
+    for (let r = 2; r <= 16 && !bx && !bz; r += 2) {
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        if (!t.isLava(p.x + Math.sin(a) * r, p.z + Math.cos(a) * r)) { bx = Math.sin(a); bz = Math.cos(a); break; }
+      }
+    }
+    if (bx || bz) { ax = bx * 10; az = bz * 10; mx = bx; mz = bz; }
+  }
+  const lavaAhead = (dx: number, dz: number) => t.isLava(p.x + dx, p.z + dz) || t.isLava(p.x + dx * 2, p.z + dz * 2) || t.isLava(p.x + dx * 3.5, p.z + dz * 3.5);
+  for (let tries = 0; tries < 12; tries++) {
+    const h0 = t.height(p.x, p.z);
+    const h1 = t.height(p.x + mx * 2, p.z + mz * 2);
+    if ((h1 - h0) / 2 < 0.9 && (t.isLava(p.x, p.z) || !lavaAhead(mx, mz))) break;
     const ang = Math.atan2(mx, mz) + 0.55 * (tries % 2 ? -1 : 1) * (1 + (tries >> 1));
     mx = Math.sin(ang);
     mz = Math.cos(ang);

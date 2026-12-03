@@ -1,8 +1,11 @@
 export interface RunSummary {
   character: string;
   seconds: number;
-  /** Segundos vividos no Enxame Final (multiplica a essência). */
+  /** Segundos vividos na Noite Sem Fim (multiplica a essência). */
   overtimeSec: number;
+  /** Fase da rodada (1–6) e se o chefe caiu só depois de a Noite começar. */
+  phase: number;
+  nightWin: boolean;
   kills: number;
   level: number;
   gold: number;

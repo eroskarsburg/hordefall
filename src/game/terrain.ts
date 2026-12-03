@@ -1,5 +1,6 @@
 import { Rng } from '../core/rng';
 import { MERCHANT, RUN, SITES } from '../content/balance';
+import { stageDef } from '../content/stages';
 import type { UpgradeOption } from './upgrades';
 
 /**
@@ -140,12 +141,19 @@ export class Terrain {
   readonly stage: number;
   /** Abismo de cinzas: lava nas baixadas. */
   readonly abyss: boolean;
+  /** Deslocamento do ruído de bioma pela fase (pântano/floresta) e das ruínas. */
+  biomeBias = 0;
+  ruinsBias = 0;
   /** Portal do chefe (null na pista de movimento e na arena). */
   portal: { x: number; z: number } | null = null;
 
   constructor(rng: Rng, stage = 1, readonly layout: 'run' | 'movetest' | 'arena' = 'run') {
     this.stage = stage;
-    this.abyss = stage === 2 && layout === 'run';
+    this.abyss = stageDef(stage).terrain === 'abyss' && layout === 'run';
+    // bioma em destaque da fase: desloca o ruído de bioma (pântano, floresta, ruínas)
+    const b = stageDef(stage).biome;
+    this.biomeBias = b === 'swamp' ? -0.28 : b === 'forest' ? 0.3 : 0;
+    this.ruinsBias = b === 'ruins' ? -0.35 : b === 'cemetery' ? 0.2 : 0;
     const abyss = this.abyss;
     const noise = new ValueNoise(rng);
     this.biomeNoise = new ValueNoise(rng);
@@ -257,7 +265,7 @@ export class Terrain {
 
     // Covis de vilões: longe do centro e entre si.
     const lairAngle = rng.range(0, Math.PI * 2);
-    const lairs = LAIR_VILLAINS[Math.min(3, stage)];
+    const lairs = [stageDef(stage).lair];
     lairs.forEach((v, k) => {
       const a = lairAngle + (k / lairs.length) * Math.PI * 2 + rng.range(-0.3, 0.3);
       const d = rng.range(PLAY_HALF * 0.55, PLAY_HALF - 40);
@@ -339,17 +347,17 @@ export class Terrain {
 
   /** 0..1: quanto o ponto é pântano. */
   swampness(x: number, z: number): number {
-    const a = this.biomeNoise.sample(x / 110 + 7, z / 110 + 3);
+    const a = this.biomeNoise.sample(x / 110 + 7, z / 110 + 3) + this.biomeBias;
     return smoothstep(-0.18, -0.4, a);
   }
 
   biomeAt(x: number, z: number): Biome {
     if (this.layout !== 'run') return this.layout === 'arena' ? 'ruins' : 'cemetery';
     if (Math.hypot(x, z) < 45) return 'cemetery';
-    const a = this.biomeNoise.sample(x / 110 + 7, z / 110 + 3);
+    const a = this.biomeNoise.sample(x / 110 + 7, z / 110 + 3) + this.biomeBias;
     if (a < -0.25) return 'swamp';
     if (a > 0.18) return 'forest';
-    return this.biomeNoise.sample(x / 80 + 40, z / 80 + 11) > -0.05 ? 'cemetery' : 'ruins';
+    return this.biomeNoise.sample(x / 80 + 40, z / 80 + 11) + this.ruinsBias > -0.05 ? 'cemetery' : 'ruins';
   }
 
   private insertGrid(idx: number, o: Obstacle): void {

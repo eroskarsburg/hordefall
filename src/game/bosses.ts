@@ -41,7 +41,7 @@ const KITS: Record<string, BossKit> = {
   bride: { patterns: [P_BLINK, P_NOVA, P_SUMMON, P_SPIRAL], summon: ['wraith'], cooldown: 2.6, chargeSpeed: 22 },
   witch: { patterns: [P_SCATTER, P_SUMMON, P_NOVA, P_SCATTER], summon: ['rat', 'spider'], cooldown: 2.8, chargeSpeed: 20 },
   reaper: { patterns: [P_BLINK, P_SLAM, P_CHARGE, P_SPIRAL, P_SCATTER], summon: ['shade'], cooldown: 2.2, chargeSpeed: 32 },
-  crowned_reaper: { patterns: [P_BLINK, P_SLAM, P_SPIRAL, P_SUMMON, P_CHARGE, P_NOVA, P_SCATTER], summon: ['shade', 'wraith', 'ember_wraith'], cooldown: 2, chargeSpeed: 34 },
+  crowned_reaper: { patterns: [P_BLINK, P_SLAM, P_SUMMON, P_CHARGE, P_NOVA], summon: ['shade', 'wraith', 'ember_wraith'], cooldown: 2.7, chargeSpeed: 30 },
   // Ato II
   ash_knight: { patterns: [P_CHARGE, P_SLAM, P_SCATTER, P_CHARGE, P_SUMMON], summon: ['husk', 'magma_hound'], cooldown: 2.6, chargeSpeed: 30 },
   flayed_lord: { patterns: [P_CHARGE, P_CHARGE, P_SLAM, P_NOVA], summon: ['flayed'], cooldown: 2.4, chargeSpeed: 30 },

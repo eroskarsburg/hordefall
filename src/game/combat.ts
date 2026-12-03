@@ -340,10 +340,13 @@ export function killEnemy(w: World, i: number, slot: number, dropLoot = true): v
     w.removeBoss(i);
   } else if (def.behavior === 'boss') {
     w.removeBoss(i);
-    w.addChest(x + 3, z, true, 'gold');
-    w.addChest(x - 3, z, true, 'gold');
     w.fx.shake(2);
     w.fx.hitstop(0.25);
+  }
+  // chefe da fase (pode ser um vilão promovido): 2 relicários e fim da fase
+  if (i === w.phaseBossIdx) {
+    w.addChest(x + 3, z, true, 'gold');
+    w.addChest(x - 3, z, true, 'gold');
     w.onBossDefeated();
   }
 }

@@ -90,7 +90,7 @@ export const ENEMIES: EnemyDef[] = [
   { id: 'flayed', name: 'Esfolado', category: 'infernal', lore: 'Sem pele, sem medo. Rosna e dispara contra você.',
     hp: 60, speed: 5, damage: 15, radius: 0.9, xp: 6, behavior: 'charger', shape: 'butcher', color: 0xa03028, glow: 0xffffff, scale: 1.3, kbResist: 0.5 },
   { id: 'horned_demon', name: 'Demônio Cornífero', category: 'infernal', lore: 'Guarda os portões do abismo. Agora guarda você.',
-    hp: 90, speed: 4.2, damage: 16, radius: 1.0, xp: 8, behavior: 'chase', shape: 'imp', color: 0x8a1a10, glow: 0xffc400, scale: 1.8, kbResist: 0.6 },
+    hp: 90, speed: 3.8, damage: 12, radius: 1.0, xp: 8, behavior: 'chase', shape: 'imp', color: 0x8a1a10, glow: 0xffc400, scale: 1.8, kbResist: 0.6 },
   { id: 'pyre_priest', name: 'Sacerdote da Pira', category: 'infernal', lore: 'Reza em chamas. Cada oração tira uma Casca das cinzas.',
     hp: 70, speed: 2.8, damage: 8, radius: 0.8, xp: 8, behavior: 'summoner', shape: 'cultist', color: 0x5a1a08, glow: 0xff9100, scale: 1.3, kbResist: 0.5, summons: 'husk' },
   { id: 'ash_knight', name: 'O Cavaleiro de Cinzas', category: 'villain', lore: 'Jurou proteger a Mãe das Cinzas. Juramento é tudo o que restou dele.',
@@ -105,7 +105,7 @@ export const ENEMIES: EnemyDef[] = [
     hp: 16000, speed: 3.4, damage: 32, radius: 3.2, xp: 600, behavior: 'boss', shape: 'boss', color: 0x3a0f3f, glow: 0xff1744, scale: 4.5, kbResist: 1 },
   // Ato III: chefe final, na arena (fica protegido entre as fases até os altares caírem)
   { id: 'crowned_reaper', name: 'O Ceifador Coroado', category: 'boss', lore: 'Ceifou os três reinos. Guardou a coroa do último rei para quem chegasse até ele.',
-    hp: 26000, speed: 3.8, damage: 38, radius: 2.6, xp: 1500, behavior: 'boss', shape: 'reaper', color: 0x1a1024, glow: 0xb388ff, scale: 4.6, kbResist: 1 },
+    hp: 26000, speed: 3.8, damage: 26, radius: 2.6, xp: 1500, behavior: 'boss', shape: 'reaper', color: 0x1a1024, glow: 0xb388ff, scale: 4.6, kbResist: 1 },
 ];
 
 export const ENEMY_INDEX: Record<string, number> = Object.fromEntries(ENEMIES.map((e, i) => [e.id, i]));

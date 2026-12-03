@@ -32,47 +32,53 @@ export const expectedDps = (m: number) => POWER_LINE.P0 * Math.pow(1 + Math.max(
 // ---------------------------------------------------------------------------
 
 /**
- * Estrutura da run (ver docs/REFERENCIA-MOVIMENTO.md, seção "Ritmo das fases"):
- * - 3 fases com cronômetro regressivo; os marcos de cada fase são contados no tempo RESTANTE.
- * - O portal do chefe fica num ponto do mapa e pode ser ativado a qualquer momento. Derrotar o
- *   chefe abre a passagem para a próxima fase e o cronômetro cai para `afterBossSec`.
- * - No zero começa o Enxame Final: sem fim, cada vez mais forte; a essência ganha bônus.
- * - O portal da última fase leva à arena do chefe final, com prazo próprio.
+ * Ritmo da rodada (modo companheiro; docs/DESIGN-SISTEMAS.md, seção 1):
+ * - cada rodada é UMA fase de `roundSec`; os marcos estão em `timeline` (s decorridos);
+ * - o portal invoca o chefe quando o jogador quiser; em `timeline.boss` ele vem sozinho;
+ * - chefe derrotado: vitória ao atravessar o portal ou após `victoryDelay` s;
+ * - cronômetro zerado: Noite Sem Fim (sem fim, cada vez mais forte; essência com bônus);
+ *   o chefe vivo fica enfurecido;
+ * - fase 6: o portal leva à arena do chefe final, com prazo próprio e altares.
  */
 export const RUN = {
-  /**
-   * Duração (s) de cada fase: 8, 7 e 6 min. A referência usa 10, 9 e 8; o Hordefall encurta a
-   * partida e mantém o padrão de 1 minuto a menos por fase.
-   */
-  stageSec: [480, 420, 360],
-  /**
-   * Marcos por fase, em fração do cronômetro RESTANTE (proporções da referência: na fase de
-   * 10 min, minichefes com 7:00 e 2:00 restantes e enxames com 6:00 e 3:00).
-   */
-  minibossFrac: [[0.7, 0.2], [0.7, 0.2], [0.8125, 0.375]],
-  hordeFrac: [[0.6, 0.3], [0.6, 0.3], [0.6875, 0.5]],
+  roundSec: 480,
+  timeline: { enemyB: 45, elitesFrom: 90, champion: 144, enemyC: 180, hordeA: 192, peak: 270, hordeB: 336, boss: 360 },
   /** Enxame: inimigos de uma vez e taxa extra por alguns segundos. */
   horde: { count: 40, rateMult: 1.8, sec: 15 },
+  /** Depois do chefe, a rodada termina sozinha em tantos segundos (ou ao atravessar o portal). */
+  victoryDelay: 10,
+  /** Chefe ainda vivo quando a Noite começa. */
+  bossEnrage: { dmg: 1.5, speed: 1.3 },
   /** Prazo da arena final (s). */
   arenaSec: 480,
-  /** Ao derrotar o chefe da fase, o cronômetro vai para isto (se tiver mais): fôlego para o portal. */
-  afterBossSec: 10,
-  /** Enxame Final: assombrações entram a +1, +6 e +12 min (cada marco mais forte). */
-  hauntAtSec: [60, 360, 720],
-  /** Assombrações por segundo e chance de elite em cada marco. */
+  /** Noite Sem Fim: assombrações a +1, +3 e +5 min (cada marco mais forte). */
+  hauntAtSec: [60, 180, 300],
   hauntRate: [1.2, 2.4, 4],
-  hauntElite: [0, 0.2, 1],
-  /** Essência no Enxame Final: × (1 + porMinuto·min), até o teto. */
-  overtimeEssencePerMin: 1,
-  overtimeEssenceCap: 8,
+  hauntElite: [0, 0.35, 1],
+  /** Teto de vivos sobe tanto por minuto de Noite. */
+  nightMaxAlivePerMin: 60,
+  /** Essência na Noite: × (1 + porMinuto·min), até o teto. */
+  overtimeEssencePerMin: 0.5,
+  overtimeEssenceCap: 4,
   /** Portal: distância do início (m) e raio de interação. */
   portalDist: [80, 150] as [number, number],
   portalRadius: 5,
   /** Arena final: raio jogável e altares que quebram a proteção do chefe em cada fase. */
   arenaRadius: 52,
+  /** Vida do chefe final em relação a um chefe de fase (as proteções já alongam a luta). */
+  arenaBossHp: 0.7,
   altars: 3,
   altarRadius: 3.5,
   altarSec: 3,
+} as const;
+
+/**
+ * Degraus de dificuldade por fase (1–6): cada rodada recomeça no nível 1, então a fase pesa
+ * como um "tier" (vida e dano dos inimigos), e não continua a linha de poder.
+ */
+export const PHASE = {
+  hpMult: [1, 1.15, 1.3, 1.45, 1.6, 1.7],
+  dmgMult: [1, 1.05, 1.1, 1.18, 1.24, 1.28],
 } as const;
 
 /**
@@ -122,8 +128,6 @@ export const FREEZE = {
 /** Névoa do mapa (tela M): grade de células sobre o mapa e raio revelado em volta do herói (m). */
 export const FOG = { cells: 64, revealRadius: 38, everySec: 0.2 } as const;
 
-/** Segundos de linha de poder já vividos antes da fase `n` (1-based): cada fase continua a curva. */
-export const powerOffsetForStage = (n: number) => RUN.stageSec.slice(0, Math.max(0, n - 1)).reduce((a, b) => a + b, 0);
 
 /**
  * Pressão desejada: razão entre a vida de inimigos que entra por segundo e P(m).
@@ -177,7 +181,7 @@ export const BOSS_SCALE_SHARE = 0.5;
 
 /** Modo infinito (após o chefe): crescimento exponencial suave + mais elites. */
 /** Overtime (após o chefe): escala acelerada — vida ×1,2/min, dano ×1,1/min, mais spawn e elites. */
-export const ENDLESS = { hpPerMin: 1.2, dmgPerMin: 1.1, rateRampSec: 90, eventEvery: 25 } as const;
+export const ENDLESS = { hpPerMin: 1.2, dmgPerMin: 1.1, rateRampSec: 240, eventEvery: 25 } as const;
 
 /** Elites: multiplicadores sobre o inimigo base. */
 export const ELITE = { hp: 10, dmg: 1.5, speed: 1.08, radius: 1.5, scale: 1.6, xp: 12, kbResistMin: 0.6 } as const;
@@ -493,7 +497,8 @@ export const LAVA = { dmgPctPerSec: 0.08 } as const;
 export const NIGHTMARE = { max: 5, hp: 0.2, dmg: 0.12, rate: 0.1, essence: 0.25 } as const;
 
 /** Essência = (min(ouro, cap)·kOuro + abates/kAbates + minutos·kMin) · (vitória? kVitória) · pesadelo */
-export const ESSENCE = { goldCap: 1500, perGold: 0.2, killsPer: 30, perMinute: 6, winMult: 1.5, perAct: 0.5 } as const;
+/** Essência = (min(ouro, cap)·kOuro + abates/kAbates + minutos·kMin) · vitória · fase · Noite · prestígio */
+export const ESSENCE = { goldCap: 1500, perGold: 0.2, killsPer: 30, perMinute: 6, winMult: 1.5, perAct: 0.5, perPhase: 0.4 } as const;
 
 // ---------------------------------------------------------------------------
 // ESCALA ADAPTATIVA (Fase 1 do rebalanceamento) — ver src/game/scaling.ts
@@ -555,7 +560,7 @@ export const BOSS_DMG_RAMP = { base: 0.35, perMin: 0.065, max: 1.4 } as const;
 export const ENEMY_SPEED = { perMin: 0.008, cap: 1.2 } as const;
 
 /** Elites ao longo do tempo: chance por spawn = base + perMin·m (teto), × multiplicador adaptativo. */
-export const ELITE_SPAWN = { fromMin: 4, base: 0.001, perMin: 0.0004, cap: 0.012, twoAffixesFromMin: 12, xpMult: 2, goldPiles: 3 } as const;
+export const ELITE_SPAWN = { fromMin: 1.5, base: 0.003, perMin: 0.002, cap: 0.012, nightPerMin: 0.01, nightCap: 0.08, twoAffixesFromMin: 12, xpMult: 2, goldPiles: 3 } as const;
 
 /**
  * Armadura plana dos inimigos: cada acerto direto perde `armadura` de dano (mínimo minFrac do golpe).

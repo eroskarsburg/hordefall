@@ -52,6 +52,10 @@ export interface SaveData {
   /** Maior nível de Pesadelo desbloqueado e o selecionado. */
   nightmare: number;
   nightmareSel: number;
+  /** Fases: a maior liberada (1–6), a escolhida para a próxima rodada e as já vencidas. */
+  phaseMax: number;
+  phaseSel: number;
+  phasesBeaten: number[];
   /** Últimas runs (estatísticas para balanceamento). */
   runLog: RunLogEntry[];
 }
@@ -86,6 +90,9 @@ export function defaultSave(): SaveData {
     bestiary: {},
     nightmare: 0,
     nightmareSel: 0,
+    phaseMax: 1,
+    phaseSel: 1,
+    phasesBeaten: [],
     runLog: [],
   };
 }
@@ -107,6 +114,9 @@ export function migrate(raw: unknown): SaveData {
     bestiary: { ...(r.bestiary ?? {}) },
     nightmare: typeof r.nightmare === 'number' ? r.nightmare : 0,
     nightmareSel: typeof r.nightmareSel === 'number' ? Math.min(r.nightmareSel, r.nightmare ?? 0) : 0,
+    phaseMax: typeof r.phaseMax === 'number' ? Math.max(1, Math.min(6, r.phaseMax)) : 1,
+    phaseSel: typeof r.phaseSel === 'number' ? Math.max(1, Math.min(r.phaseMax ?? 1, r.phaseSel)) : 1,
+    phasesBeaten: Array.isArray(r.phasesBeaten) ? r.phasesBeaten.filter((n) => typeof n === 'number') : [],
     runLog: Array.isArray(r.runLog) ? r.runLog.slice(-30) : [],
   };
 }

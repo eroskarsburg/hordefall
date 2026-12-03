@@ -1,5 +1,5 @@
 import { adaptiveFor, updatePowerIndex } from './scaling';
-import { CHAMPION, FOG, POWER_INDEX, RUN, powerOffsetForStage } from '../content/balance';
+import { CHAMPION, FOG, POWER_INDEX, RUN } from '../content/balance';
 import { Rng } from '../core/rng';
 import { SpatialHash } from '../core/spatial';
 import { StatSheet, BASE_STATS, computeStat, scaleModifier, type Modifier, type StatId } from '../core/stats';
@@ -42,6 +42,8 @@ export interface RunConfig {
   revives?: number;
   /** Nível de pesadelo (0 = normal). */
   nightmare?: number;
+  /** Fase da rodada (1–6). */
+  phase?: number;
   fx?: FxSink;
   /** Pista de movimento: mapa plano com rampas, sem inimigos nem progressão. */
   movetest?: boolean;
@@ -225,7 +227,9 @@ export class World {
     this.fx = cfg.fx ?? NOOP_FX;
     this.nightmare = Math.max(0, Math.min(NIGHTMARE.max, cfg.nightmare ?? 0));
     this.movetest = !!cfg.movetest;
-    this.terrain = new Terrain(new Rng(cfg.seed ^ 0x5bd1e995), 1, this.movetest ? 'movetest' : 'run');
+    this.stage = Math.max(1, Math.min(LAST_STAGE, cfg.phase ?? 1));
+    this.stageDef = stageDef(this.stage);
+    this.terrain = new Terrain(new Rng(cfg.seed ^ 0x5bd1e995), this.stage, this.movetest ? 'movetest' : 'run');
     const stats = new StatSheet({ ...BASE_STATS });
     stats.add(cfg.character.mods);
     if (cfg.metaMods) stats.add(cfg.metaMods);
@@ -253,7 +257,14 @@ export class World {
       if (!this.endless && this.time >= this.duration) this.startFinalSwarm();
       else if (!this.endless && !this.swarmWarned && this.remaining <= 30) {
         this.swarmWarned = true;
-        this.fx.toast('30 segundos para o Enxame Final.', 'warn');
+        this.fx.toast('30 segundos para a Noite Sem Fim.', 'warn');
+      }
+      // aos 6:00 o chefe vem sozinho, se o jogador não foi ao portal
+      if (this.portalState === 'idle' && !this.arena && this.time >= RUN.timeline.boss) this.usePortal(true);
+      // chefe derrotado: a rodada fecha sozinha depois de alguns segundos
+      if (this.victoryT > 0) {
+        this.victoryT -= dt;
+        if (this.victoryT <= 0) this.finishRound();
       }
     }
     this.hordeT -= dt;
@@ -495,9 +506,9 @@ export class World {
     };
   }
 
-  /** Segundos de linha de poder vividos antes desta fase (a arena vem depois da última). */
+  /** Segundos de linha de poder antes do cronômetro atual (a arena continua a rodada da fase 6). */
   get powerOffsetSec(): number {
-    return this.arena ? powerOffsetForStage(this.stage + 1) : this.stageDef.powerOffsetSec;
+    return this.arena ? this.totalTime : this.stageDef.powerOffsetSec;
   }
 
   /** Minutos na linha de poder (fases seguintes continuam a curva). */
@@ -519,14 +530,38 @@ export class World {
     return this.duration - this.time;
   }
 
-  /** O cronômetro zerou: começa o Enxame Final. */
+  /** O cronômetro zerou: começa a Noite Sem Fim; o chefe ainda vivo fica enfurecido. */
   private startFinalSwarm(): void {
     this.endless = true;
     this.endlessStart = this.duration;
-    this.fx.toast('O ENXAME FINAL COMEÇOU. Ele não para.', 'boss');
+    for (const b of this.bosses) if (b.kind === 'boss') this.enrage(b.idx);
+    this.fx.toast('A NOITE SEM FIM COMEÇOU. Ela não para.', 'boss');
     this.fx.sfx('boss');
     this.fx.shake(1.2);
   }
+
+  /** Chefe enfurecido (Noite Sem Fim): mais dano e mais velocidade. */
+  enrage(i: number): void {
+    const e = this.enemies;
+    if (!e.s.alive[i]) return;
+    e.dmg[i] *= RUN.bossEnrage.dmg;
+    e.speed[i] *= RUN.bossEnrage.speed;
+    this.fx.toast('O chefe está ENFURECIDO!', 'boss');
+  }
+
+  /** Fecha a rodada como vitória (portal atravessado ou tempo após o chefe). */
+  finishRound(): void {
+    if (this.state !== 'playing') return;
+    this.victoryT = 0;
+    this.state = 'victory';
+  }
+
+  /** Índice do chefe da fase vivo (-1 se nenhum). */
+  phaseBossIdx = -1;
+  /** Segundos até a rodada fechar depois do chefe (0 = inativo). */
+  victoryT = 0;
+  /** Chefe derrotado depois de a Noite começar (sem o bônus de vitória). */
+  nightWin = false;
 
   /** Marca como vistas as células da névoa num raio em volta de (x, z). */
   reveal(x: number, z: number): void {
@@ -1089,24 +1124,21 @@ export class World {
    */
   onBossDefeated(): void {
     this.magnetAll();
+    this.phaseBossIdx = -1;
     this.actsCleared = Math.max(this.actsCleared, this.stage);
+    this.won = true;
+    this.nightWin = this.endless;
     if (this.arena) {
-      this.won = true;
       this.bossWarded = false;
       this.altars = [];
-      this.state = 'victory';
       this.fx.toast('O CEIFADOR COROADO CAIU! A NOITE ACABOU.', 'boss');
+      this.finishRound();
       return;
     }
     this.portalState = 'open';
-    if (!this.endless && this.time < this.duration - RUN.afterBossSec) {
-      // o tempo que sobrava se perde: os marcos que ficaram para trás não acontecem mais
-      this.time = this.duration - RUN.afterBossSec;
-      const evs = this.stageDef.events;
-      while (this.spawner.eventIdx < evs.length && evs[this.spawner.eventIdx].at <= this.time) this.spawner.eventIdx++;
-    }
+    this.victoryT = RUN.victoryDelay;
     this.fx.toast(`${ENEMIES[ENEMY_INDEX[this.stageDef.bossId]].name.toUpperCase()} CAIU!`, 'boss');
-    this.fx.toast(this.hasNextStage ? 'O portal se abriu. Entre antes do Enxame Final!' : 'O portal se abriu.', 'warn');
+    this.fx.toast(`Fase vencida! Atravesse o portal (ou espere ${RUN.victoryDelay} s).`, 'good');
   }
 
   /** Há uma próxima fase? */
@@ -1114,8 +1146,11 @@ export class World {
     return this.stage < LAST_STAGE;
   }
 
-  /** Portal: invoca o chefe da fase, leva à arena final ou atravessa para a próxima fase. */
-  usePortal(): void {
+  /**
+   * Portal: invoca o chefe da fase (ou leva à arena, na fase 6); aberto, fecha a rodada.
+   * `auto`: o chefe veio sozinho aos 6:00 — surge perto do jogador, onde quer que ele esteja.
+   */
+  usePortal(auto = false): void {
     const portal = this.terrain.portal;
     if (!portal || this.state !== 'playing') return;
     if (this.portalState === 'idle') {
@@ -1126,9 +1161,14 @@ export class World {
       this.portalState = 'boss';
       const idx = ENEMY_INDEX[this.stageDef.bossId];
       const a = this.rng.range(0, Math.PI * 2);
-      this.spawner.spawnVillain(this, idx, portal.x + Math.sin(a) * 9, portal.z + Math.cos(a) * 9);
-      this.fx.toast(`${ENEMIES[idx].name.toUpperCase()} ATRAVESSA O PORTAL!`, 'boss');
-    } else if (this.portalState === 'open' && this.hasNextStage) this.advanceStage();
+      const p = this.player;
+      const [cx, cz] = auto ? this.spawner.ringPos(this, 22, 28) : [portal.x + Math.sin(a) * 9, portal.z + Math.cos(a) * 9];
+      void p;
+      const i = this.spawner.spawnVillain(this, idx, cx, cz, true);
+      this.phaseBossIdx = i;
+      if (this.endless && i >= 0) this.enrage(i);
+      this.fx.toast(`${ENEMIES[idx].name.toUpperCase()} ${auto ? 'VEIO BUSCAR VOCÊ!' : 'ATRAVESSA O PORTAL!'}`, 'boss');
+    } else if (this.portalState === 'open') this.finishRound();
   }
 
   /** Arena do chefe final: mapa pequeno e fechado, cronômetro próprio, sem eventos. */
@@ -1147,7 +1187,12 @@ export class World {
     p.z = p.pz = RUN.arenaRadius * 0.6;
     p.y = p.py = this.terrain.height(p.x, p.z);
     const idx = ENEMY_INDEX[this.stageDef.bossId];
-    this.spawner.spawnVillain(this, idx, 0, -RUN.arenaRadius * 0.4);
+    this.phaseBossIdx = this.spawner.spawnVillain(this, idx, 0, -RUN.arenaRadius * 0.4, true);
+    // a luta tem fases protegidas por altares: a vida total fica abaixo de um chefe comum
+    if (this.phaseBossIdx >= 0) {
+      const e = this.enemies;
+      e.hp[this.phaseBossIdx] = e.maxHp[this.phaseBossIdx] = e.maxHp[this.phaseBossIdx] * RUN.arenaBossHp;
+    }
     this.fx.toast('A ARENA DO CEIFADOR COROADO', 'boss');
     this.fx.toast(`Derrote-o em ${Math.round(RUN.arenaSec / 60)} minutos.`, 'warn');
   }
@@ -1184,33 +1229,6 @@ export class World {
     }
   }
 
-  /**
-   * Desce para o próximo ato: novo mapa e novos inimigos; o jogador mantém a build
-   * (armas, tomos, itens, nível, ouro). O tempo do ato recomeça (os multiplicadores do ato
-   * mantêm a dificuldade acima do Ato I).
-   */
-  advanceStage(): void {
-    if (this.portalState !== 'open' || !this.hasNextStage) return;
-    this.totalTime += this.time;
-    this.time = 0;
-    this.stage++;
-    this.championT = CHAMPION.firstAtSec;
-    this.stageDef = stageDef(this.stage);
-    this.stageVersion++;
-    this.endless = false;
-    this.swarmWarned = false;
-    this.portalState = 'idle';
-    this.terrain = new Terrain(new Rng(this.seed ^ (0x9e3779b9 * this.stage)), this.stage);
-    this.resetMap();
-    const p = this.player;
-    p.x = p.px = 0;
-    p.z = p.pz = 0;
-    p.y = p.py = this.terrain.height(0, 0);
-    this.fx.toast(this.stageDef.name.toUpperCase(), 'boss');
-    this.fx.toast(this.stageDef.subtitle, 'warn');
-    this.fx.sfx('boss');
-  }
-
   /** Limpa o mapa para uma fase nova (inimigos, projéteis, coletáveis, eventos) e cura o jogador. */
   private resetMap(): void {
     this.explored.fill(0);
@@ -1242,6 +1260,8 @@ export class World {
       character: this.player.char.id,
       seconds: this.totalTime + this.time,
       overtimeSec: this.endlessSec(),
+      phase: this.stage,
+      nightWin: this.nightWin,
       kills: this.player.kills,
       level: this.player.level,
       gold: this.player.gold,
