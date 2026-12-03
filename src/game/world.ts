@@ -17,14 +17,15 @@ import { blastAround, damagePlayer, hitEnemy, spawnEnemy } from './combat';
 import { updateEnemies } from './enemies';
 import { updateAreas, updatePickups, updateProjectiles } from './entities';
 import { NOOP_FX, type FxSink } from './fx';
-import { ITEM_SLOT, addItem, availableItems, onItemShatter, updateItems } from './items';
-import { updateAutoFreeze } from './freeze';
+import { ITEM_SLOT, addItem, availableItems, enragedBossHpMult, onItemShatter, updateItems } from './items';
+import { freezeArea, updateAutoFreeze } from './freeze';
+import { nightEssenceMult } from './items';
 import { Player, updatePlayer, type InputFrame } from './player';
 import { Spawner } from './spawner';
 import { AreaStore, ENEMY_CAP, EnemyStore, PU_XP, PickupStore, ProjStore } from './stores';
 import { MAP_HALF, Terrain, type ChestKind } from './terrain';
 import {
-  MAX_PASSIVES, MAX_WEAPONS, RARITY_MULT, RARITY_NAMES, STAT_LABELS, describeOption, rollItem, rollOptions, rollShrineBuffs,
+  MAX_PASSIVES, MAX_WEAPONS, RARITY_MULT, RARITY_NAMES, STAT_LABELS, describeOption, rollItem, itemWeightsAt, rollOptions, rollShrineBuffs,
   type Loadout, type UpgradeOption,
 } from './upgrades';
 import { addScaled, computeWeaponStats, emptyWeaponStats } from './weaponStats';
@@ -119,6 +120,27 @@ export class World {
   freezeCdPenalty = 0;
   /** Coração Glacial: congelamento dispara sozinho com vida baixa. */
   glacialHeart = false;
+  // ---- itens (ver game/items.ts) ----
+  /** Itens ainda bloqueados (liberados por tarefas). */
+  lockedItems: Set<string> = new Set();
+  bellKills = 0;
+  frostShieldT = 0;
+  frostField: { x: number; z: number; r: number; t: number; tick: number } | null = null;
+  movingT = 0;
+  fleeing = false;
+  clockReadyAt = 0;
+  clockHoldT = 0;
+  private pendingFreeze: { x: number; z: number; r: number }[] = [];
+
+  /** Pesos [C, I, R, L] do pool de itens agora (minuto da rodada, Noite, premium). */
+  itemWeights(luck: number, premium = false): number[] {
+    return itemWeightsAt(this.time / 60, this.endless, premium, luck);
+  }
+
+  /** Congela uma área no fim do tick (evita consultas espaciais aninhadas). */
+  deferFreeze(x: number, z: number, r: number): void {
+    if (this.pendingFreeze.length < 32) this.pendingFreeze.push({ x, z, r });
+  }
   /** Segundos no piloto automático e no controle manual. */
   autoSec = 0;
   manualSec = 0;
@@ -301,6 +323,10 @@ export class World {
     this.timed('projectiles', () => updateProjectiles(this, dt));
     this.timed('areas', () => updateAreas(this, dt));
     this.flushDeferred();
+    if (this.pendingFreeze.length) {
+      for (const f of this.pendingFreeze) freezeArea(this, f.x, f.z, f.r);
+      this.pendingFreeze.length = 0;
+    }
     this.timed('pickups', () => updatePickups(this, dt));
     this.updateTracking(dt);
     this.updateInteractables(input, dt);
@@ -547,6 +573,9 @@ export class World {
     if (!e.s.alive[i]) return;
     e.dmg[i] *= RUN.bossEnrage.dmg;
     e.speed[i] *= RUN.bossEnrage.speed;
+    const hm = enragedBossHpMult(this);
+    e.hp[i] *= hm;
+    e.maxHp[i] *= hm;
     this.fx.toast('O chefe está ENFURECIDO!', 'boss');
   }
 
@@ -647,7 +676,7 @@ export class World {
   }
 
   private roll(luck: number, count = 3, exclude?: ReadonlySet<string>): UpgradeOption[] {
-    return rollOptions(this.rng, this.loadout(), this.banished, luck, count, exclude, availableItems(this));
+    return rollOptions(this.rng, this.loadout(), this.banished, luck, count, exclude, availableItems(this), this.itemWeights(luck));
   }
 
   openLevelUp(): void {
@@ -815,7 +844,7 @@ export class World {
     const avail = availableItems(this);
     const out: UpgradeOption[] = [];
     for (let t = 0; t < 20 && out.length < MERCHANT.offers; t++) {
-      const it = rollItem(this.rng, this.player.stats.get('luck') + 0.5, avail, 1);
+      const it = rollItem(this.rng, this.player.stats.get('luck') + 0.5, avail, 1, this.itemWeights(this.player.stats.get('luck') + 0.5));
       if (!it || out.some((o) => o.id === it.id)) continue;
       out.push({ type: 'item', id: it.id, rarity: it.rarity, price: this.itemPrice(it.rarity) });
     }
@@ -949,7 +978,8 @@ export class World {
     for (let r = 0; r < rolls; r++) {
       // Baús dão principalmente ITENS (estilo survivors); o resto é upgrade.
       if (this.rng.next() < CHEST.itemChance[c.kind]) {
-        const it = rollItem(this.rng, luck, availableItems(this), c.kind === 'gold' ? 2 : 0);
+        // baú dourado (relicário de chefe, campeão e vilão) usa o pool premium
+        const it = rollItem(this.rng, luck, availableItems(this), c.kind === 'gold' ? 2 : 0, this.itemWeights(luck, c.kind === 'gold'));
         if (it) {
           addItem(this, it.id);
           this.fx.itemGet(it.id);
@@ -1263,6 +1293,7 @@ export class World {
       overtimeSec: this.endlessSec(),
       phase: this.stage,
       nightWin: this.nightWin,
+      nightEssenceMult: nightEssenceMult(this),
       kills: this.player.kills,
       level: this.player.level,
       gold: this.player.gold,

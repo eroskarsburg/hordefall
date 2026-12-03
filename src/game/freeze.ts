@@ -2,6 +2,7 @@ import { FREEZE } from '../content/balance';
 import { ENEMIES, isBossLike } from '../content/enemies';
 import { VFX } from '../content/vfx';
 import { spawnProj } from './combat';
+import { onItemFreeze } from './items';
 import { PK_STRAIGHT, PU_XP } from './stores';
 import { PLAY_HALF } from './terrain';
 import type { World } from './world';
@@ -70,6 +71,7 @@ export function useFreeze(w: World): boolean {
   w.abilityCdMax = cd;
   w.abilityFlash = 0.6;
   w.freezesUsed++;
+  onItemFreeze(w);
   const area = p.stats.get('area');
   let r = FREEZE.radius * Math.sqrt(area);
   if (ab.id === 'void_rune') r += 3;

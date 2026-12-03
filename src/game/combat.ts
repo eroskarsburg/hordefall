@@ -3,7 +3,7 @@ import { BOSS_DMG_RAMP, BOSS_SCALE_SHARE, CHAMPION, COMBAT, DIRECTOR_XP_DAMPING,
 import { adaptiveFor, bossPowerMult, eliteChance, enemyArmor, mitigate, onAffixDeath, rollAffixes } from './scaling';
 import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
 import { enemyScaling } from '../content/waves';
-import { ITEM_SLOT, itemDamageMult, onItemHit, onItemHurt, onItemKill, superCritChance } from './items';
+import { ITEM_SLOT, itemDamageMult, itemEnemyHpMult, onItemHit, onItemHurt, onItemKill, superCritChance } from './items';
 import { onShatter } from './freeze';
 import {
   AR_BLAST, AR_TELEGRAPH, HIT_SLOTS, PK_STRAIGHT, PU_GOLD, PU_HEART, PU_MAGNET, PU_XP,
@@ -44,7 +44,7 @@ export function spawnEnemy(w: World, defIdx: number, x: number, z: number, elite
     const pm = w.powerMinutes();
     hp = TTK_TARGET[kind] * expectedDps(pm) * TTK_TARGET.focusShare[kind] * prestigeHp(w.prestige) * bossPowerMult(w);
   } else if (lvl) hp *= bossPowerMult(w) * (lvl === 2 ? CHAMPION.hpMult : 1);
-  else hp *= adaptiveFor(w, 'hp');
+  else hp *= adaptiveFor(w, 'hp') * itemEnemyHpMult(w);
   e.maxHp[i] = e.hp[i] = hp;
   // Chefes/vilões: o dano sobe com o tempo (rampa) e metade do escalonamento comum.
   const bossRamp = Math.min(BOSS_DMG_RAMP.max, BOSS_DMG_RAMP.base + BOSS_DMG_RAMP.perMin * w.powerMinutes());

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { FREEZE, PRESTIGE } from '../src/content/balance';
 import { CHARACTER_BY_ID } from '../src/content/characters';
-import { ENEMY_INDEX } from '../src/content/enemies';
+import { ENEMIES, ENEMY_INDEX } from '../src/content/enemies';
+import { ITEMS } from '../src/content/items';
+import { addItem, availableItems, itemDamageMult } from '../src/game/items';
+import { itemWeightsAt } from '../src/game/upgrades';
 import { DEFAULT_PILOT, autopilot } from '../src/game/autopilot';
 import { spawnEnemy, killEnemy } from '../src/game/combat';
 import { chillEnemy, useFreeze } from '../src/game/freeze';
@@ -123,5 +126,50 @@ describe('prestígio', () => {
   it('o nível é limitado ao máximo', () => {
     const w = new World({ seed: 5, character: CHARACTER_BY_ID.kael, prestige: 99 });
     expect(w.prestige).toBe(PRESTIGE.max);
+  });
+});
+
+describe('itens', () => {
+  it('28 itens em 4 raridades; o pool começa sem raros e libera lendários com o tempo', () => {
+    expect(ITEMS.length).toBe(28);
+    expect(new Set(ITEMS.map((i) => i.rarity))).toEqual(new Set([0, 1, 2, 4]));
+    const early = itemWeightsAt(0.5, false, false, 0);
+    expect(early[2] + early[3]).toBe(0);
+    const late = itemWeightsAt(6, false, false, 0);
+    expect(late[3]).toBeGreaterThan(0);
+    const lucky = itemWeightsAt(6, false, false, 1);
+    expect(lucky[0]).toBeLessThan(late[0]);
+    expect(itemWeightsAt(1, false, true, 0)[0]).toBe(0); // premium: nada comum
+  });
+
+  it('Brasa Fria: congelado recebe mais dano; Pacto de Sangue cobra vida ao congelar', () => {
+    const w = world();
+    const p = w.player;
+    const i = tough(w, spawnEnemy(w, ENEMY_INDEX.ghoul, p.x + 4, p.z));
+    const def = ENEMIES[w.enemies.type[i]];
+    const before = itemDamageMult(w, i, def);
+    addItem(w, 'cold_ember');
+    w.enemies.frozenT[i] = 2;
+    expect(itemDamageMult(w, i, def)).toBeGreaterThan(before * 1.2);
+    addItem(w, 'blood_pact');
+    w.godMode = false;
+    p.hp = 100;
+    useFreeze(w);
+    expect(p.hp).toBeLessThan(100);
+  });
+
+  it('Coroa do Eclipse: o piloto nunca chega a menos de 6 m', () => {
+    const w = world();
+    const p = w.player;
+    spawnEnemy(w, ENEMY_INDEX.ghoul, p.x + 5, p.z);
+    addItem(w, 'eclipse_crown');
+    const o = autopilot(w, { approach: 3, safety: 1.5, target: 40 });
+    expect(o.mx).toBeLessThan(0); // foge, mesmo com raio de segurança mínimo
+  });
+
+  it('itens bloqueados não aparecem no pool', () => {
+    const w = world();
+    w.lockedItems = new Set(['sharp_bone']);
+    expect(availableItems(w).some((d) => d.id === 'sharp_bone')).toBe(false);
   });
 });

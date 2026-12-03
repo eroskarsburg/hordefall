@@ -240,6 +240,18 @@ export const DIRECTOR = {
   hpMax: 4,
 } as const;
 
+/**
+ * Pool de itens por momento da rodada: pesos de [Comum, Incomum, Raro, Lendário].
+ * Baú dourado e relicário de chefe/campeão usam `premium`. Cada 10% de sorte move 3 pontos do
+ * Comum para as raridades altas.
+ */
+export const ITEM_RARITY_POOL = {
+  byMinute: [[0, [75, 25, 0, 0]], [2, [55, 33, 11, 1]], [5, [42, 35, 19, 4]]] as [number, number[]][],
+  night: [35, 35, 24, 6],
+  premium: [0, 40, 45, 15],
+  luckShift: 30,
+} as const;
+
 /** Itens: máximo de cópias por raridade (quando o item não define o próprio max). */
 export const ITEM_MAX_BY_RARITY = [5, 4, 3, 2, 1] as const;
 /** Itens oferecidos no level-up quando armas e tomos já lotaram (o resto é ouro/cura). */

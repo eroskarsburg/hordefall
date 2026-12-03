@@ -4,144 +4,178 @@ import { ITEMS, ITEM_BY_ID, ITEM_INDEX } from '../content/items';
 import { ITEM_MAX_BY_RARITY, MOMENTUM } from '../content/balance';
 import { scaleModifier } from '../core/stats';
 import { spawnArea, spawnProj } from './combat';
-import { AR_POOL, PK_HOMING, PK_STRAIGHT } from './stores';
+import { chillEnemy } from './freeze';
+import { AR_POOL, PK_HOMING } from './stores';
 import type { World } from './world';
+
+/**
+ * Itens (docs/DESIGN-SISTEMAS.md, seção 3): atributos, gelo, gatilhos e risco.
+ * Os números ficam em content/items.ts (`n`); aqui ficam os ganchos chamados pelo jogo.
+ */
 
 /** Slot de cooldown/atribuição de dano dos itens (armas usam 0..5, habilidades 7). */
 export const ITEM_SLOT = 6;
 
 const n = (id: string, key: string) => ITEM_BY_ID[id].n![key];
-export const itemCount = (w: World, id: string) => w.itemCounts[ITEM_INDEX[id]];
+export const itemCount = (w: World, id: string) => w.itemCounts[ITEM_INDEX[id]] ?? 0;
 /** Máximo de cópias: o do item ou o padrão da raridade. */
 export const itemMax = (d: (typeof ITEMS)[number]) => d.max ?? ITEM_MAX_BY_RARITY[d.rarity];
 
-/** Adiciona uma cópia do item (aplica os modificadores passivos). */
+/** Adiciona uma cópia do item (aplica os modificadores passivos e as regras fixas). */
 export function addItem(w: World, id: string): void {
   const def = ITEM_BY_ID[id];
   const k = ITEM_INDEX[id];
-  if (w.itemCounts[k] >= itemMax(def)) return;
+  if (!def || w.itemCounts[k] >= itemMax(def)) return;
   w.itemCounts[k]++;
   if (def.mods) w.addStats(def.mods.map((m) => scaleModifier(m, 1)));
+  if (id === 'swamp_lantern') w.freezeDurBonus += n(id, 'dur');
+  if (id === 'cracked_hourglass') w.freezeCdBonus += n(id, 'freezeCdr');
+  if (id === 'glacial_heart') w.glacialHeart = true;
   w.itemVersion++;
 }
 
-/** Itens que ainda podem ser obtidos (respeitando `max`). */
+/** Itens que ainda podem ser obtidos (liberados nas tarefas e respeitando `max`). */
 export function availableItems(w: World): typeof ITEMS {
-  return ITEMS.filter((d) => w.itemCounts[ITEM_INDEX[d.id]] < itemMax(d));
+  return ITEMS.filter((d) => !w.lockedItems.has(d.id) && w.itemCounts[ITEM_INDEX[d.id]] < itemMax(d));
 }
 
 /** Multiplicador de dano de itens + embalo contra o inimigo `i`. */
 export function itemDamageMult(w: World, i: number, def: (typeof ENEMIES)[number]): number {
   const e = w.enemies;
+  const p = w.player;
   let m = 1 + w.momentumBonus;
-  const crown = itemCount(w, 'bone_crown');
-  if (crown && (e.elite[i] || isBossLike(def))) m *= 1 + crown * n('bone_crown', 'pct');
-  const sh = itemCount(w, 'reaper_shackles');
-  if (sh && (e.slowT[i] > 0 || e.burnT[i] > 0)) m *= 1 + sh * n('reaper_shackles', 'pct');
+  const ember = itemCount(w, 'cold_ember');
+  if (ember && e.frozenT[i] > 0) m *= 1 + ember * n('cold_ember', 'pct');
+  const fang = itemCount(w, 'wolf_fang');
+  if (fang && Math.hypot(e.x[i] - p.x, e.z[i] - p.z) < n('wolf_fang', 'r') + e.radius[i]) m *= 1 + fang * n('wolf_fang', 'pct');
+  const eye = itemCount(w, 'glass_eye');
+  if (eye && (e.elite[i] || isBossLike(def))) m *= 1 + eye * n('glass_eye', 'pct');
+  const comp = itemCount(w, 'broken_compass');
+  if (comp && w.fleeing) m *= 1 + comp * n('broken_compass', 'pct');
+  const lant = itemCount(w, 'ghost_lantern');
+  if (lant && w.movingT >= n('ghost_lantern', 'sec')) m *= 1 + lant * n('ghost_lantern', 'pct');
   return m;
 }
 
 /** Chamado em cada acerto com dano (não em DoT). */
-export function onItemHit(w: World, i: number, dmg: number, crit: boolean): void {
-  const e = w.enemies;
-  const nail = itemCount(w, 'rusty_nail');
-  if (nail && w.rng.next() < nail * n('rusty_nail', 'chance')) {
-    e.burnT[i] = 3;
-    const d = n('rusty_nail', 'dps') * w.player.stats.get('damage');
-    if (d > e.burnDps[i]) e.burnDps[i] = d;
-    e.burnSlot[i] = ITEM_SLOT;
-  }
-  if (!crit) return;
-  if (itemCount(w, 'blood_pact')) {
-    const p = w.player;
-    const max = p.stats.get('maxHp');
-    p.hp = Math.min(max, p.hp + max * n('blood_pact', 'heal'));
-  }
-  const eye = itemCount(w, 'glass_eye');
-  if (eye && w.glassEyeBudget > 0) {
-    w.glassEyeBudget--;
-    // adiado: buscar vizinhos aqui corromperia o buffer de consulta de quem chamou
-    w.deferChain(e.x[i], e.y[i] + 1, e.z[i], i, dmg * eye * n('glass_eye', 'frac'), n('glass_eye', 'range'));
-  }
+export function onItemHit(w: World, i: number, _dmg: number, _crit: boolean): void {
+  const c = itemCount(w, 'cracked_crystal');
+  if (c && w.rng.next() < c * n('cracked_crystal', 'chance')) chillEnemy(w, i);
 }
 
 /** Chamado ao matar. */
 export function onItemKill(w: World, x: number, z: number, elite: boolean): void {
   const p = w.player;
-  const D = p.stats.get('damage');
   const bell = itemCount(w, 'death_bell');
-  if (bell && w.emberBudget > 0 && w.rng.next() < bell * n('death_bell', 'chance')) {
-    w.emberBudget--;
-    w.deferBlast(x, z, n('death_bell', 'r'), n('death_bell', 'dmg') * D, 4, ITEM_SLOT, 0xb0bec5);
-  }
-  if (elite && itemCount(w, 'blood_vial')) {
-    const max = p.stats.get('maxHp');
-    p.hp = Math.min(max, p.hp + max * n('blood_vial', 'heal') * itemCount(w, 'blood_vial'));
-    w.fx.sfx('heal');
-  }
-  const heart = itemCount(w, 'beating_heart');
-  if (heart) {
-    w.heartKills += heart;
-    const per = n('beating_heart', 'per');
-    if (w.heartKills >= per && w.heartBonus < n('beating_heart', 'cap')) {
-      w.heartKills -= per;
-      w.heartBonus++;
-      w.addStats({ stat: 'maxHp', flat: 1 });
+  if (bell) {
+    w.bellKills += bell;
+    if (w.bellKills >= n('death_bell', 'per')) {
+      w.bellKills = 0;
+      w.deferBlast(p.x, p.z, n('death_bell', 'r'), n('death_bell', 'dmg') * p.stats.get('damage'), 8, ITEM_SLOT, 0xb0bec5);
+      w.fx.sfx('bell');
     }
   }
-  if (itemCount(w, 'necro_tome') && w.rng.next() < n('necro_tome', 'chance')) {
-    // alma aliada: projétil teleguiado de vida longa que atravessa a horda
-    const a = w.rng.range(0, Math.PI * 2);
-    const pi = spawnProj(w, 0, PK_HOMING, x, w.terrain.height(x, z) + 1.2, z, Math.sin(a), Math.cos(a), 14, n('necro_tome', 'dmg') * D,
-      n('necro_tome', 'life'), 0.5, 12, ITEM_SLOT, 0x76ff03, 0, 0, 1, -1);
-      if (pi >= 0) w.proj.art[pi] = VFX.SOUL;
-  }
+  if (elite && itemCount(w, 'grave_shovel')) w.abilityCd = Math.max(0, w.abilityCd - n('grave_shovel', 'sec'));
+  void x;
+  void z;
 }
 
-/** Ao pular. */
-export function onItemJump(w: World): void {
-  const c = itemCount(w, 'crow_feather');
-  if (!c) return;
-  const p = w.player;
-  const cnt = n('crow_feather', 'count') * c;
-  for (let k = 0; k < cnt; k++) {
-    const a = p.facing + (k - (cnt - 1) / 2) * 0.28;
-    const pi = spawnProj(w, 0, PK_STRAIGHT, p.x, p.y + 1.2, p.z, Math.sin(a), Math.cos(a), 24, n('crow_feather', 'dmg') * p.stats.get('damage'), 1.2, 0.35, 2, ITEM_SLOT, 0x90a4ae, 0, 0, 2);
-    if (pi >= 0) w.proj.art[pi] = VFX.FEATHER;
-  }
-}
+/** Ao pular (sem itens de pulo nesta versão). */
+export function onItemJump(_w: World): void {}
 
 /** Ao sofrer dano. Retorna o multiplicador de dano recebido. */
-export function onItemHurt(w: World, strong: boolean): number {
-  const p = w.player;
-  const rose = itemCount(w, 'black_rose');
-  if (rose && w.time >= w.roseT) {
-    w.roseT = w.time + 0.5;
-    const cnt = n('black_rose', 'count') * rose;
-    for (let k = 0; k < cnt; k++) {
-      const a = (k / cnt) * Math.PI * 2;
-      const pi = spawnProj(w, 0, PK_STRAIGHT, p.x, p.y + 1, p.z, Math.sin(a), Math.cos(a), 20, n('black_rose', 'dmg') * p.stats.get('damage'), 0.8, 0.35, 3, ITEM_SLOT, 0xad1457, 0, 0, 3);
-      if (pi >= 0) w.proj.art[pi] = VFX.THORN;
-    }
+export function onItemHurt(w: World, _strong: boolean): number {
+  const sh = itemCount(w, 'frost_shield');
+  if (sh && w.frostShieldT <= 0) {
+    w.frostShieldT = n('frost_shield', 'cd') / sh;
+    const p = w.player;
+    w.deferFreeze(p.x, p.z, n('frost_shield', 'r'));
   }
-  const crown = itemCount(w, 'bone_crown');
-  return strong && crown ? Math.max(0.3, 1 - crown * n('bone_crown', 'pct')) : 1;
+  return 1;
 }
+
+/** Ao usar o congelamento (custos e efeitos extras). */
+export function onItemFreeze(w: World): void {
+  const p = w.player;
+  if (itemCount(w, 'blood_pact')) p.hp = Math.max(1, p.hp * (1 - n('blood_pact', 'cost')));
+  const fr = itemCount(w, 'creeping_frost');
+  if (fr) {
+    w.frostField = { x: p.x, z: p.z, r: n('creeping_frost', 'r'), t: n('creeping_frost', 'sec') * fr, tick: 0 };
+    spawnArea(w, AR_POOL, p.x, p.z, n('creeping_frost', 'r'), n('creeping_frost', 'sec') * fr, 0, 0, ITEM_SLOT, 0xb3e5fc, { slow: 0.25, art: VFX.HOLY });
+  }
+  if (itemCount(w, 'stopped_clock') && w.time >= w.clockReadyAt && !w.endless) {
+    w.clockHoldT = n('stopped_clock', 'sec');
+    w.clockReadyAt = w.time + n('stopped_clock', 'every');
+    w.fx.toast('O tempo para.', 'info');
+  }
+}
+
+/** Ao estilhaçar um inimigo congelado. */
+export function onItemShatter(w: World, x: number, z: number): void {
+  const p = w.player;
+  const ros = itemCount(w, 'ice_rosary');
+  if (ros) {
+    const max = p.stats.get('maxHp');
+    p.hp = Math.min(max, p.hp + max * n('ice_rosary', 'heal') * ros);
+  }
+  if (itemCount(w, 'eternal_winter') && w.rng.next() < n('eternal_winter', 'chance')) w.deferFreeze(x, z, n('eternal_winter', 'r'));
+}
+
+/** Vida extra dos inimigos comuns (Grilhões do Ceifador). */
+export const itemEnemyHpMult = (w: World) => 1 + itemCount(w, 'reaper_shackles') * n('reaper_shackles', 'enemyHp');
+/** Velocidade extra dos inimigos (Grilhões do Ceifador). */
+export const enemySpeedMult = (w: World) => 1 + itemCount(w, 'reaper_shackles') * n('reaper_shackles', 'enemySpeed');
+/** Raio de segurança mínimo do piloto (Coroa do Eclipse). */
+export const itemSafetyMin = (w: World) => (itemCount(w, 'eclipse_crown') ? n('eclipse_crown', 'safety') : 0);
+/** Multiplicador da essência por minuto de Noite (Cinza Viva). */
+export const nightEssenceMult = (w: World) => (itemCount(w, 'living_ash') ? n('living_ash', 'night') : 1);
+/** Vida extra do chefe enfurecido (Cinza Viva). */
+export const enragedBossHpMult = (w: World) => 1 + itemCount(w, 'living_ash') * n('living_ash', 'bossHp');
+/** Recarga da habilidade antiga (mantida para useLegacyAbility). */
+export const abilityCdMult = (_w: World) => 1;
+/** Supercrítico: não há item que o dê nesta versão. */
+export const superCritChance = (_w: World) => 0;
 
 /** Efeitos periódicos (chamado a cada tick). */
 export function updateItems(w: World, dt: number): void {
   const p = w.player;
-  // Embalo: velocidade acima da base vira dano (e alimenta o Embalo Infernal).
+  // Embalo: velocidade acima da base vira dano.
   const base = p.stats.get('moveSpeed');
   const fast = Math.max(0, Math.min(1, (p.speed2d / base - 1) / MOMENTUM.span));
-  const hell = itemCount(w, 'hell_momentum');
-  w.momentumBonus = fast * MOMENTUM.maxBonus + (fast > 0.3 ? hell * n('hell_momentum', 'dmg') : 0);
-  if (hell && fast > 0.3) {
-    w.trailT -= dt;
-    if (w.trailT <= 0) {
-      w.trailT = 0.22;
-      spawnArea(w, AR_POOL, p.x, p.z, 1.6, 1.6, 0, n('hell_momentum', 'trail') * p.stats.get('damage'), ITEM_SLOT, 0xff6d00, { burn: 4, art: VFX.FIRE_TRAIL });
+  w.momentumBonus = fast * MOMENTUM.maxBonus;
+  // Movimento contínuo (Lanterna Fantasma) e fuga (Bússola Partida)
+  w.movingT = p.speed2d > base * 0.5 ? w.movingT + dt : 0;
+  w.fleeing = false;
+  if (p.speed2d > base * 0.5) {
+    const t = w.nearestExcludingOne(p.x, p.z, 7, -1);
+    if (t >= 0) {
+      const dx = p.x - w.enemies.x[t];
+      const dz = p.z - w.enemies.z[t];
+      const l = Math.hypot(dx, dz) || 1;
+      w.fleeing = (p.vx * dx + p.vz * dz) / (l * p.speed2d) > 0.5;
     }
+  }
+  w.frostShieldT -= dt;
+  // Relógio Parado: o cronômetro não anda enquanto segura
+  if (w.clockHoldT > 0) {
+    w.clockHoldT -= dt;
+    w.time -= dt;
+  }
+  // Geada Rastejante: chão gelado resfria quem está dentro, 1 acúmulo por segundo
+  const f = w.frostField;
+  if (f) {
+    f.t -= dt;
+    f.tick -= dt;
+    if (f.tick <= 0) {
+      f.tick = 1;
+      const e = w.enemies;
+      const q = w.queryEnemies(f.x, f.z, f.r + 3.5);
+      for (let k = 0; k < q; k++) {
+        const i = w.qbuf[k];
+        if (e.s.alive[i] && Math.hypot(e.x[i] - f.x, e.z[i] - f.z) < f.r + e.radius[i]) chillEnemy(w, i);
+      }
+    }
+    if (f.t <= 0) w.frostField = null;
   }
 
   // Boneca Amaldiçoada (relíquia da Duda): espinhos rosa teleguiados a partir do ombro
@@ -151,9 +185,9 @@ export function updateItems(w: World, dt: number): void {
       w.dollT = 3;
       const t = w.nearestExcludingOne(p.x, p.z, 26, -1);
       if (t >= 0) {
-        const base = Math.atan2(w.enemies.x[t] - p.x, w.enemies.z[t] - p.z);
+        const b = Math.atan2(w.enemies.x[t] - p.x, w.enemies.z[t] - p.z);
         for (let k = -1; k <= 1; k++) {
-          const a = base + k * 0.45;
+          const a = b + k * 0.45;
           // slot 7 = habilidade/relíquia (estatística de dano)
           const pi = spawnProj(w, 0, PK_HOMING, p.x + 0.9, p.y + 2.1, p.z, Math.sin(a), Math.cos(a), 17, 9 * p.stats.get('damage'), 2.2, 0.45, 1, 7, 0xff4fa3, 0, 0.1, 1, t);
           if (pi >= 0) w.proj.art[pi] = VFX.THORN;
@@ -162,51 +196,4 @@ export function updateItems(w: World, dt: number): void {
       }
     }
   }
-
-  const lantern = itemCount(w, 'ghost_lantern');
-  if (lantern) {
-    w.lanternT -= dt * lantern;
-    if (w.lanternT <= 0) {
-      w.lanternT = n('ghost_lantern', 'every');
-      const t = w.nearestExcludingOne(p.x, p.z, 30, -1);
-      if (t >= 0) {
-        const a = Math.atan2(w.enemies.x[t] - p.x, w.enemies.z[t] - p.z);
-        const pi = spawnProj(w, 0, PK_HOMING, p.x, p.y + 1.8, p.z, Math.sin(a), Math.cos(a), 18, n('ghost_lantern', 'dmg') * p.stats.get('damage'), 2.5, 0.5, 2, ITEM_SLOT, 0x80d8ff, 0, 0.1, 2, t);
-        if (pi >= 0) w.proj.art[pi] = VFX.LANTERN;
-      }
-    }
-  }
-
-  if (itemCount(w, 'stopped_clock')) {
-    w.clockT -= dt;
-    if (w.clockT <= 0) {
-      w.clockT = n('stopped_clock', 'every');
-      const e = w.enemies;
-      const R = n('stopped_clock', 'r');
-      const q = w.queryEnemies(p.x, p.z, R);
-      for (let k = 0; k < q; k++) {
-        const i = w.qbuf[k];
-        if (!e.s.alive[i]) continue;
-        e.slowT[i] = n('stopped_clock', 'dur');
-        e.slowAmt[i] = 0.95;
-      }
-      w.fx.toast('O tempo para.', 'info');
-      w.fx.sfx('bell');
-      w.fx.burst(p.x, p.y + 1.5, p.z, 0xb0bec5, 40, 12);
-    }
-  }
-}
-
-/** Velocidade extra dos inimigos (Coroa do Eclipse). */
-export const enemySpeedMult = (w: World) => 1 + itemCount(w, 'eclipse_crown') * n('eclipse_crown', 'enemySpeed');
-/** Redução de recarga da habilidade (Ampulheta Rachada). */
-export const abilityCdMult = (w: World) => Math.max(0.5, 1 - itemCount(w, 'cracked_hourglass') * n('cracked_hourglass', 'abilityCdr'));
-/** Chance de supercrítico (Olho do Abismo). */
-export const superCritChance = (w: World) => itemCount(w, 'abyss_eye') * n('abyss_eye', 'chance');
-
-/** Ao estilhaçar um inimigo congelado (efeitos de itens de gelo). */
-export function onItemShatter(w: World, x: number, z: number): void {
-  void w;
-  void x;
-  void z;
 }

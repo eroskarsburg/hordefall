@@ -1,6 +1,7 @@
 import { AUTOPILOT } from '../content/balance';
 import { isBossLike, ENEMIES } from '../content/enemies';
 import { AR_TELEGRAPH } from './stores';
+import { itemSafetyMin } from './items';
 import type { World } from './world';
 
 /**
@@ -77,7 +78,7 @@ export function autopilot(w: World, s: PilotSettings = DEFAULT_PILOT): PilotOut 
   let tgt = -1;
   let best = -1e9;
   let threat = 0;
-  const safety = s.safety;
+  const safety = Math.max(s.safety, itemSafetyMin(w));
   for (let i = 0; i < e.s.count; i++) {
     if (!e.s.alive[i]) continue;
     const dx = p.x - e.x[i];

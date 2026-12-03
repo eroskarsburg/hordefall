@@ -6,6 +6,8 @@ export interface RunSummary {
   /** Fase da rodada (1–6) e se o chefe caiu só depois de a Noite começar. */
   phase: number;
   nightWin: boolean;
+  /** Multiplicador da essência por minuto de Noite (item Cinza Viva). */
+  nightEssenceMult: number;
   kills: number;
   level: number;
   gold: number;

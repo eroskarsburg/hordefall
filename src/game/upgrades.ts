@@ -1,6 +1,6 @@
 import { Rng, weightedIndex } from '../core/rng';
 import { scaleModifier, type Modifier, type StatId } from '../core/stats';
-import { ITEMS_PER_FILLER_LEVELUP, RARITY, UPGRADE_POOL } from '../content/balance';
+import { ITEMS_PER_FILLER_LEVELUP, ITEM_RARITY_POOL, RARITY, UPGRADE_POOL } from '../content/balance';
 import { ITEMS, ITEM_BY_ID, type ItemDef } from '../content/items';
 import { BASE_WEAPONS, WEAPONS, WEAPON_BY_ID } from '../content/weapons';
 import { PASSIVES, PASSIVE_BY_ID } from '../content/passives';
@@ -48,11 +48,35 @@ export function rollRarity(rng: Rng, luck: number): Rarity {
 }
 
 /** Sorteia um item (raridade pela sorte; se não houver item daquela raridade, desce). */
-export function rollItem(rng: Rng, luck: number, available: readonly ItemDef[], minRarity = 0): ItemDef | null {
+/** Raridades usadas pelos itens (índices de RARITY): Comum, Incomum, Raro, Lendário. */
+export const ITEM_RARITIES = [0, 1, 2, 4] as const;
+
+/** Pesos [C, I, R, L] para o minuto da rodada (ou Noite/premium), deslocados pela sorte. */
+export function itemWeightsAt(minute: number, night: boolean, premium: boolean, luck: number): number[] {
+  let base: readonly number[] = ITEM_RARITY_POOL.byMinute[0][1];
+  for (const [m, wts] of ITEM_RARITY_POOL.byMinute) if (minute >= m) base = wts;
+  if (night) base = ITEM_RARITY_POOL.night;
+  if (premium) base = ITEM_RARITY_POOL.premium;
+  const w = [...base];
+  const shift = Math.min(w[0], Math.max(0, luck) * ITEM_RARITY_POOL.luckShift);
+  w[0] -= shift;
+  w[1] += shift * 0.5;
+  w[2] += shift * 0.35;
+  w[3] += shift * 0.15;
+  return w;
+}
+
+/**
+ * Sorteia um item: raridade pelos pesos (ou a padrão do início da rodada) e, se não houver
+ * item daquela raridade disponível, desce até achar. `minRarity` é um índice de RARITY.
+ */
+export function rollItem(rng: Rng, luck: number, available: readonly ItemDef[], minRarity = 0, weights?: number[]): ItemDef | null {
   if (!available.length) return null;
-  let r = Math.max(minRarity, rollRarity(rng, luck));
-  for (; r >= 0; r--) {
-    const pool = available.filter((i) => i.rarity === r);
+  const wts = weights ?? itemWeightsAt(0, false, false, luck);
+  let k = weightedIndex(wts, rng.next());
+  while (k < ITEM_RARITIES.length - 1 && ITEM_RARITIES[k] < minRarity) k++;
+  for (; k >= 0; k--) {
+    const pool = available.filter((i) => i.rarity === ITEM_RARITIES[k]);
     if (pool.length) return rng.pick(pool);
   }
   return rng.pick(available);
@@ -97,6 +121,7 @@ export function rollOptions(
   count = 3,
   exclude: ReadonlySet<string> = new Set(),
   items?: readonly ItemDef[],
+  itemWeights?: number[],
 ): UpgradeOption[] {
   const pool = candidates(l, banished).filter((c) => !exclude.has(c.id));
   const out: UpgradeOption[] = [];
@@ -110,7 +135,7 @@ export function rollOptions(
     const avail = items.filter((i) => !exclude.has(i.id));
     let added = 0;
     for (let tries = 0; out.length < count && added < ITEMS_PER_FILLER_LEVELUP && tries < 12; tries++) {
-      const it = rollItem(rng, luck, avail);
+      const it = rollItem(rng, luck, avail, 0, itemWeights);
       if (!it) break;
       if (out.some((o) => o.id === it.id)) continue;
       out.push({ type: 'item', id: it.id, rarity: it.rarity });

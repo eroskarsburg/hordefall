@@ -425,7 +425,7 @@ function endRun(): void {
   // Essência (fórmula em balance.ts → ESSENCE)
   const raw = Math.min(s.gold, ESSENCE.goldCap) * ESSENCE.perGold + s.kills / ESSENCE.killsPer + (s.seconds / 60) * ESSENCE.perMinute;
   // Enxame Final: quanto mais tempo sobrevivendo depois do zero, mais essência (com teto)
-  const overtime = Math.min(RUN.overtimeEssenceCap, 1 + (s.overtimeSec / 60) * RUN.overtimeEssencePerMin);
+  const overtime = Math.min(RUN.overtimeEssenceCap * s.nightEssenceMult, 1 + (s.overtimeSec / 60) * RUN.overtimeEssencePerMin * s.nightEssenceMult);
   // vitória dá bônus só se o chefe caiu antes da Noite; fases mais altas pagam mais
   const essence = Math.floor(raw * overtime * (s.won && !s.nightWin ? ESSENCE.winMult : 1) * (1 + (s.phase - 1) * ESSENCE.perPhase) * (1 + s.prestige * PRESTIGE.essence));
   let bonus = 0;
