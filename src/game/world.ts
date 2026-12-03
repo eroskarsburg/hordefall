@@ -17,7 +17,8 @@ import { blastAround, damagePlayer, hitEnemy, spawnEnemy } from './combat';
 import { updateEnemies } from './enemies';
 import { updateAreas, updatePickups, updateProjectiles } from './entities';
 import { NOOP_FX, type FxSink } from './fx';
-import { ITEM_SLOT, addItem, availableItems, updateItems } from './items';
+import { ITEM_SLOT, addItem, availableItems, onItemShatter, updateItems } from './items';
+import { updateAutoFreeze } from './freeze';
 import { Player, updatePlayer, type InputFrame } from './player';
 import { Spawner } from './spawner';
 import { AreaStore, ENEMY_CAP, EnemyStore, PU_XP, PickupStore, ProjStore } from './stores';
@@ -100,6 +101,21 @@ export class World {
   pilotTouched = false;
   /** Congelamento automático ligado (opção do jogador). */
   autoFreeze = false;
+  // ---- congelamento (ver game/freeze.ts) ----
+  /** Redução de dano do Brann após congelar (s). */
+  guardT = 0;
+  freezesUsed = 0;
+  frozenEvents = 0;
+  shatters = 0;
+  /** Inimigos congelados / resfriados neste tick (HUD e tarefas) e o pico da rodada. */
+  frozenCount = 0;
+  chilledCount = 0;
+  peakChilled = 0;
+  /** Recarga do congelamento: −s fixos (passivas/tarefas), +s de penalidade (Altar da Geada). */
+  freezeCdFlat = 0;
+  freezeCdPenalty = 0;
+  /** Coração Glacial: congelamento dispara sozinho com vida baixa. */
+  glacialHeart = false;
   /** Segundos no piloto automático e no controle manual. */
   autoSec = 0;
   manualSec = 0;
@@ -259,6 +275,8 @@ export class World {
 
     this.timed('player', () => updatePlayer(this, input, dt));
     if (this.movetest) return;
+    this.guardT -= dt;
+    updateAutoFreeze(this);
     this.timed('hash', () => {
       const e = this.enemies;
       this.hash.build(e.s.count, e.x, e.z, e.s.alive);
@@ -535,6 +553,24 @@ export class World {
     const cx = Math.floor((x + MAP_HALF) / cell);
     const cz = Math.floor((z + MAP_HALF) / cell);
     return cx >= 0 && cz >= 0 && cx < n && cz < n && this.explored[cz * n + cx] === 1;
+  }
+
+  /** Multiplicador da duração do congelamento (itens). */
+  freezeDurMult(): number {
+    return 1 + this.freezeDurBonus;
+  }
+
+  /** Multiplicador da recarga do congelamento (itens). */
+  freezeCdMult(): number {
+    return Math.max(0.4, 1 - this.freezeCdBonus);
+  }
+
+  freezeDurBonus = 0;
+  freezeCdBonus = 0;
+
+  /** Gancho dos itens ao estilhaçar (game/items.ts sobrescreve). */
+  onShatterItems(x: number, z: number): void {
+    onItemShatter(this, x, z);
   }
 
   /** Toda a XP do chão vem até o jogador (chefe derrotado). */

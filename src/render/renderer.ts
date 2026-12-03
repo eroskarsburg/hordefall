@@ -1081,6 +1081,9 @@ export class GameRenderer {
       let bl = 1;
       if (e.flash[i] > 0) {
         r = g = bl = 3.2;
+      } else if (e.frozenT[i] > 0) {
+        // congelado: gelo azul-claro brilhante
+        r = 0.75; g = 1.25; bl = 2.1;
       } else {
         if (e.elite[i]) {
           r = 1.5; g = 1.2; bl = 0.6;
@@ -1088,7 +1091,7 @@ export class GameRenderer {
         if (e.burnT[i] > 0) {
           r *= 1.5; g *= 0.85; bl *= 0.6;
         }
-        if (e.slowT[i] > 0) {
+        if (e.slowT[i] > 0 || e.chill[i] > 0) {
           r *= 0.7; g *= 0.95; bl *= 1.6;
         }
       }

@@ -203,3 +203,10 @@ export const enemySpeedMult = (w: World) => 1 + itemCount(w, 'eclipse_crown') * 
 export const abilityCdMult = (w: World) => Math.max(0.5, 1 - itemCount(w, 'cracked_hourglass') * n('cracked_hourglass', 'abilityCdr'));
 /** Chance de supercrítico (Olho do Abismo). */
 export const superCritChance = (w: World) => itemCount(w, 'abyss_eye') * n('abyss_eye', 'chance');
+
+/** Ao estilhaçar um inimigo congelado (efeitos de itens de gelo). */
+export function onItemShatter(w: World, x: number, z: number): void {
+  void w;
+  void x;
+  void z;
+}

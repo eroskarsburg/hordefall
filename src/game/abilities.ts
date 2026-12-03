@@ -1,6 +1,7 @@
 import { VFX } from '../content/vfx';
 import { blastAround, hitEnemy, hitReady, spawnArea, spawnProj } from './combat';
 import { abilityCdMult } from './items';
+import { useFreeze } from './freeze';
 import { AR_BLAST, AR_POOL, PK_STRAIGHT, PU_XP } from './stores';
 import { PLAY_HALF } from './terrain';
 import type { World } from './world';
@@ -9,8 +10,13 @@ const tmp = { x: 0, z: 0 };
 /** Slot de cooldown de acerto reservado para a relíquia/habilidades (as armas usam 0..5). */
 export const ABILITY_SLOT = 7;
 
-/** Habilidade ativa do herói (tecla F). Retorna true se foi usada. */
+/** Habilidade ativa (tecla F): o congelamento com a variação do herói (game/freeze.ts). */
 export function useAbility(w: World): boolean {
+  return useFreeze(w);
+}
+
+/** Habilidades antigas (antes do congelamento). Mantidas para referência dos efeitos visuais. */
+export function useLegacyAbility(w: World): boolean {
   const p = w.player;
   if (w.abilityCd > 0 || w.state !== 'playing') return false;
   const ab = p.char.ability;

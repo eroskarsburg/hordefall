@@ -9,7 +9,7 @@ export const CHARACTERS: CharacterDef[] = [
     mods: [{ stat: 'xpGain', pct: 0.1 }], perLevel: [{ stat: 'damage', pct: 0.01 }], dashCooldown: 1.4,
     unlock: {},
     relic: { id: 'cracked_grimoire', name: 'Grimório Rachado', desc: '+10% de XP e +1 reroll por run.' },
-    ability: { id: 'void_rune', name: 'Runa do Vazio', desc: 'Explosão arcana ao seu redor que fere e afasta tudo.', cooldown: 16 },
+    ability: { id: 'void_rune', name: 'Inverno Arcano', desc: 'Congela tudo em volta, com 3 m a mais de alcance.', cooldown: 20 },
     rating: { vida: 3, dano: 3, velocidade: 3, controle: 3 },
   },
   {
@@ -21,7 +21,7 @@ export const CHARACTERS: CharacterDef[] = [
     perLevel: [{ stat: 'area', pct: 0.01 }], dashCooldown: 1.4,
     unlock: { cost: 120 },
     relic: { id: 'ember_heart', name: 'Coração de Brasa', desc: 'Inimigos que morrem queimando explodem em chamas.' },
-    ability: { id: 'funeral_pyre', name: 'Pira Funerária', desc: 'Incendeia tudo num raio enorme ao seu redor.', cooldown: 20 },
+    ability: { id: 'funeral_pyre', name: 'Gelo em Brasa', desc: 'Congela em volta; quem estilhaça explode em brasa (+40% de dano).', cooldown: 20 },
     rating: { vida: 2, dano: 4, velocidade: 3, controle: 4 },
   },
   {
@@ -33,7 +33,7 @@ export const CHARACTERS: CharacterDef[] = [
     perLevel: [{ stat: 'armor', flat: 0.5 }], dashCooldown: 1.8,
     unlock: { achievement: 'survive_10', cost: 300 },
     relic: { id: 'martyr_shield', name: 'Escudo do Mártir', desc: 'Ao sofrer dano, devolve uma onda de choque (1 vez por segundo).' },
-    ability: { id: 'iron_wall', name: 'Muralha de Ferro', desc: 'Fica invulnerável por 3s e repele a horda.', cooldown: 22 },
+    ability: { id: 'iron_wall', name: 'Muralha de Gelo', desc: 'Congela em volta e por 3 s recebe 40% menos dano.', cooldown: 20 },
     rating: { vida: 5, dano: 2, velocidade: 2, controle: 3 },
   },
   {
@@ -45,7 +45,7 @@ export const CHARACTERS: CharacterDef[] = [
     perLevel: [{ stat: 'critChance', flat: 0.005 }], dashCooldown: 0.85,
     unlock: { achievement: 'kills_1500', cost: 400 },
     relic: { id: 'silver_dagger', name: 'Adaga de Prata', desc: 'O dash corta quem estiver no caminho.' },
-    ability: { id: 'shadow_step', name: 'Passo Sombrio', desc: 'Teleporta-se para a frente deixando uma explosão para trás.', cooldown: 11 },
+    ability: { id: 'shadow_step', name: 'Passo de Geada', desc: 'Congela em volta e salta 8 m para longe da horda.', cooldown: 20 },
     rating: { vida: 2, dano: 4, velocidade: 5, controle: 2 },
   },
   {
@@ -57,7 +57,7 @@ export const CHARACTERS: CharacterDef[] = [
     perLevel: [{ stat: 'attackSpeed', pct: 0.01 }], dashCooldown: 1.4,
     unlock: { achievement: 'villain', cost: 500 },
     relic: { id: 'holy_rosary', name: 'Rosário Bento', desc: '+30% de dano contra elites, vilões e chefes.' },
-    ability: { id: 'consecrate', name: 'Consagração', desc: 'Cura 30% da vida e cria um círculo sagrado que queima os mortos.', cooldown: 24 },
+    ability: { id: 'consecrate', name: 'Bênção do Inverno', desc: 'Congela em volta e cura 10% da vida.', cooldown: 20 },
     rating: { vida: 3, dano: 3, velocidade: 3, controle: 4 },
   },
   {
@@ -69,7 +69,7 @@ export const CHARACTERS: CharacterDef[] = [
     perLevel: [{ stat: 'area', pct: 0.01 }], dashCooldown: 1.4,
     unlock: { achievement: 'win', cost: 600 },
     relic: { id: 'whispering_skull', name: 'Crânio Sussurrante', desc: 'Gemas de XP valem 15% a mais.' },
-    ability: { id: 'soul_harvest', name: 'Colheita de Almas', desc: 'Puxa toda a XP do mapa e drena a vida de quem estiver perto.', cooldown: 20 },
+    ability: { id: 'soul_harvest', name: 'Colheita Gélida', desc: 'Congela em volta; cada estilhaço puxa as almas próximas.', cooldown: 20 },
     rating: { vida: 2, dano: 3, velocidade: 3, controle: 5 },
   },
   {
@@ -81,7 +81,7 @@ export const CHARACTERS: CharacterDef[] = [
     perLevel: [{ stat: 'attackSpeed', pct: 0.01 }], dashCooldown: 1.2,
     unlock: {},
     relic: { id: 'cursed_doll', name: 'Boneca Amaldiçoada', desc: 'Flutua ao seu lado e, a cada 3 s, atira 3 espinhos rosa teleguiados.' },
-    ability: { id: 'thorn_waltz', name: 'Valsa de Espinhos', desc: 'Gira e dispara duas coroas de espinhos rosa; fica intocável por um instante.', cooldown: 14 },
+    ability: { id: 'thorn_waltz', name: 'Valsa Congelada', desc: 'Congela em volta e solta uma espiral de espinhos.', cooldown: 20 },
     rating: { vida: 2, dano: 4, velocidade: 4, controle: 3 },
   },
 ];

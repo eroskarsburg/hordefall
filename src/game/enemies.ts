@@ -1,5 +1,5 @@
 import { VFX } from '../content/vfx';
-import { AFFIXES, PLAYER, SPAWN, STILLNESS } from '../content/balance';
+import { AFFIXES, FREEZE, PLAYER, SPAWN, STILLNESS } from '../content/balance';
 import { updateAffixes } from './scaling';
 import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
 import { enemySpeedMult } from './items';
@@ -18,6 +18,8 @@ export function updateEnemies(w: World, dt: number): void {
   const p = w.player;
   const t = w.terrain;
   const kbDecay = Math.exp(-7 * dt);
+  let frozen = 0;
+  let chilled = 0;
   // lua de sangue, Coroa do Eclipse e frenesi das Mãos da Cova aceleram a horda
   const globalSpeed = (w.bloodMoon > 0 ? 1.2 : 1) * enemySpeedMult(w) * (w.stillT >= STILLNESS.graceSec ? STILLNESS.frenzySpeed : 1);
 
@@ -39,6 +41,12 @@ export function updateEnemies(w: World, dt: number): void {
       e.slowT[i] -= dt;
       if (e.slowT[i] <= 0) e.slowAmt[i] = 0;
     }
+    if (e.freezeImmT[i] > 0) e.freezeImmT[i] -= dt;
+    if (e.chill[i] > 0) {
+      chilled++;
+      e.chillT[i] -= dt;
+      if (e.chillT[i] <= 0) e.chill[i] = 0;
+    }
 
     // Queimadura (dano a cada 0,5s, sem crítico).
     if (e.burnT[i] > 0) {
@@ -50,6 +58,16 @@ export function updateEnemies(w: World, dt: number): void {
         if (!e.s.alive[i]) continue;
       }
       if (e.burnT[i] <= 0) e.burnDps[i] = 0;
+    }
+
+    // Congelado: parado, sem ataque nem dano de contato (a queimadura continua, acima).
+    if (e.frozenT[i] > 0) {
+      frozen++;
+      e.frozenT[i] -= dt;
+      if (e.frozenT[i] <= 0) e.freezeImmT[i] = FREEZE.immunity;
+      e.kbx[i] *= kbDecay;
+      e.kbz[i] *= kbDecay;
+      continue;
     }
 
     let dx = p.x - e.x[i];
@@ -180,7 +198,7 @@ export function updateEnemies(w: World, dt: number): void {
       vz = e.dvz[i];
     } else {
       const ml = Math.hypot(mvx, mvz) || 1;
-      const sp = e.speed[i] * speedMul * (1 - e.slowAmt[i]) * globalSpeed * (e.buffT[i] > 0 ? AFFIXES.aura.speed : 1);
+      const sp = e.speed[i] * speedMul * (1 - e.slowAmt[i]) * (1 - e.chill[i] * FREEZE.chillPerStack) * globalSpeed * (e.buffT[i] > 0 ? AFFIXES.aura.speed : 1);
       vx = (mvx / ml) * sp;
       vz = (mvz / ml) * sp;
     }
@@ -243,6 +261,9 @@ export function updateEnemies(w: World, dt: number): void {
       }
     }
   }
+  w.frozenCount = frozen;
+  w.chilledCount = chilled + frozen;
+  if (w.chilledCount > w.peakChilled) w.peakChilled = w.chilledCount;
 }
 
 function explodeBomber(w: World, i: number): void {
