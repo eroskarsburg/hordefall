@@ -2,6 +2,7 @@ import { addRimLight } from './rim';
 import { PALETTE } from '../content/palette';
 import * as THREE from 'three';
 import { pixelateModelTextures, pixelateTexture, TERRAIN_LEVELS, TERRAIN_TEXELS } from './pixelate';
+import { applyPixelSkin, heroPixelLook, recolorPalette } from './pixelSkin';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
@@ -359,22 +360,31 @@ export function makeHero(a: Assets, charId: string): HeroRig {
   const look = HERO_LOOKS[charId] ?? HERO_LOOKS.kael;
   const g = a.get(look.model);
   const model = SkeletonUtils.clone(g.scene) as THREE.Object3D;
+  // Pele pixelada (pixelSkin.ts): tamanho do texel pela altura do corpo, nas unidades do modelo.
+  const pix = heroPixelLook(charId);
+  let bodyH = 0;
+  if (pix) {
+    model.traverse((n) => {
+      const mesh = n as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.computeBoundingBox();
+      const b = mesh.geometry.boundingBox!;
+      bodyH = Math.max(bodyH, b.max.y - b.min.y);
+    });
+  }
   model.traverse((n) => {
     if (look.optional.includes(n.name)) n.visible = look.show.includes(n.name);
     const mesh = n as THREE.Mesh;
     if (mesh.isMesh) {
       mesh.castShadow = true;
-      mesh.material = addRimLight((mesh.material as THREE.Material).clone(), PALETTE.rimHero, 0.45);
-      if (look.recolor) {
-        const m = (mesh.material as THREE.MeshStandardMaterial).clone();
-        if (m.map) m.map = gothTexture(m.map);
-        mesh.material = m;
-      }
-      if (look.tint) {
-        const m = (mesh.material as THREE.MeshStandardMaterial).clone();
-        m.color.multiply(new THREE.Color(look.tint));
-        mesh.material = m;
-      }
+      // ordem: cor (recolor/tint) → rim light → pele pixelada (clone() não copia onBeforeCompile)
+      const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+      if (pix && m.map) m.map = recolorPalette(look.recolor && m.map ? gothTexture(m.map) : m.map, pix, charId);
+      else if (look.recolor && m.map) m.map = gothTexture(m.map);
+      if (look.tint && !(pix && pix.hue !== undefined)) m.color.multiply(new THREE.Color(look.tint));
+      addRimLight(m, PALETTE.rimHero, 0.45);
+      if (pix && bodyH > 0) applyPixelSkin(m, bodyH / pix.cellsTall, pix);
+      mesh.material = m;
     }
   });
   const box = new THREE.Box3().setFromObject(model);
