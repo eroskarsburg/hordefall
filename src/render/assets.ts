@@ -1,6 +1,7 @@
 import { addRimLight } from './rim';
 import { PALETTE } from '../content/palette';
 import * as THREE from 'three';
+import { pixelateModelTextures, pixelateTexture, TERRAIN_LEVELS, TERRAIN_TEXELS } from './pixelate';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
@@ -75,15 +76,16 @@ export async function loadAssets(onProgress: (p: number) => void): Promise<Asset
   const tick = () => onProgress(++done / total);
   await Promise.all([
     ...MODEL_FILES.map(async (f) => {
-      a.gltf.set(f, await loader.loadAsync(BASE + 'models/' + f));
+      const g = await loader.loadAsync(BASE + 'models/' + f);
+      pixelateModelTextures(g.scene);
+      a.gltf.set(f, g);
       tick();
     }),
     ...(Object.entries(TEXTURE_FILES) as [keyof typeof TEXTURE_FILES, string][]).map(async ([k, f]) => {
       const t = await texLoader.loadAsync(BASE + f);
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.colorSpace = THREE.SRGBColorSpace;
-      t.anisotropy = 4;
-      a.tex[k] = t;
+      a.tex[k] = pixelateTexture(t, TERRAIN_TEXELS, TERRAIN_LEVELS);
       tick();
     }),
   ]);
