@@ -8,6 +8,9 @@ export interface RunSummary {
   nightWin: boolean;
   /** Multiplicador da essência por minuto de Noite (item Cinza Viva). */
   nightEssenceMult: number;
+  /** Bônus de essência dos Altares do Sacrifício e altares usados por tipo. */
+  sacrificeEssence: number;
+  shrinesUsed: Record<string, number>;
   kills: number;
   level: number;
   gold: number;

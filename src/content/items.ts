@@ -70,3 +70,6 @@ for (const it of ITEMS) it.icon = it.id;
 
 export const ITEM_BY_ID: Record<string, ItemDef> = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 export const ITEM_INDEX: Record<string, number> = Object.fromEntries(ITEMS.map((i, k) => [i.id, k]));
+
+/** Itens de gelo (o Altar da Geada oferece só estes). */
+export const ICE_ITEMS = ['cracked_crystal', 'cold_ember', 'frost_shield', 'swamp_lantern', 'ice_rosary', 'creeping_frost', 'eternal_winter', 'glacial_heart'];

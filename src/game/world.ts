@@ -4,7 +4,8 @@ import { Rng } from '../core/rng';
 import { SpatialHash } from '../core/spatial';
 import { StatSheet, BASE_STATS, computeStat, scaleModifier, type Modifier, type StatId } from '../core/stats';
 import type { RunSummary } from '../content/achievements';
-import { CHEST, LEVELUP_HOLD_SEC, LAVA, MERCHANT, PRESTIGE, SITES, STILLNESS, UPGRADE_POOL, prestigeDmg, prestigeHp } from '../content/balance';
+import { ALTARS, CHEST, LEVELUP_HOLD_SEC, LAVA, MERCHANT, PRESTIGE, SITES, STILLNESS, UPGRADE_POOL, prestigeDmg, prestigeHp } from '../content/balance';
+import { ICE_ITEMS } from '../content/items';
 import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
 import { ITEM_BY_ID } from '../content/items';
 import { PASSIVE_BY_ID } from '../content/passives';
@@ -23,7 +24,7 @@ import { nightEssenceMult } from './items';
 import { Player, updatePlayer, type InputFrame } from './player';
 import { Spawner } from './spawner';
 import { AreaStore, ENEMY_CAP, EnemyStore, PU_XP, PickupStore, ProjStore } from './stores';
-import { MAP_HALF, Terrain, type ChestKind } from './terrain';
+import { MAP_HALF, Terrain, type ChestKind, type ShrineKind } from './terrain';
 import {
   MAX_PASSIVES, MAX_WEAPONS, RARITY_MULT, RARITY_NAMES, STAT_LABELS, describeOption, rollItem, itemWeightsAt, rollOptions, rollShrineBuffs,
   type Loadout, type UpgradeOption,
@@ -310,6 +311,7 @@ export class World {
     this.timed('player', () => updatePlayer(this, input, dt));
     if (this.movetest) return;
     this.guardT -= dt;
+    this.greedT -= dt;
     updateAutoFreeze(this);
     this.timed('hash', () => {
       const e = this.enemies;
@@ -899,7 +901,7 @@ export class World {
   /** Custo em ouro (0 para baús grátis e de sangue). Fórmula em balance.ts → CHEST. */
   chestCost(kind: ChestKind = 'iron'): number {
     const k = CHEST.kindMult[kind];
-    if (!k) return 0;
+    if (!k || this.nextChestFree) return 0;
     const n = this.chestsOpened;
     const base = CHEST.base + n * CHEST.perOpen + n * n * CHEST.perOpenSq;
     return Math.round(base * k);
@@ -957,8 +959,9 @@ export class World {
     }
 
     p.gold -= cost;
-    // só baús pagos com ouro encarecem os próximos
+    // só baús pagos com ouro encarecem os próximos; o baú grátis da Cobiça consome o bônus
     if (cost > 0) this.chestsOpened++;
+    else if (this.nextChestFree && !c.free && CHEST.kindMult[c.kind]) this.nextChestFree = false;
     this.fx.sfx('chest');
     this.fx.burst(c.x, y + 1, c.z, c.kind === 'gold' ? 0xffd54f : c.kind === 'blood' ? 0xff1744 : 0xd7ccc8, 30, 8);
 
@@ -1095,6 +1098,7 @@ export class World {
     }
 
     this.activeShrine = -1;
+    this.shrineBlocked = '';
     const shrines = this.terrain.shrines;
     for (let i = 0; i < shrines.length; i++) {
       const s = shrines[i];
@@ -1105,8 +1109,25 @@ export class World {
         continue;
       }
       this.activeShrine = i;
+      // condições de carga próprias de cada altar
+      if (s.kind === 'frost') {
+        const e = this.enemies;
+        let frozen = 0;
+        for (let k = 0; k < e.s.count; k++) {
+          if (e.s.alive[k] && e.frozenT[k] > 0 && Math.hypot(e.x[k] - s.x, e.z[k] - s.z) < ALTARS.frost.range) frozen++;
+        }
+        if (frozen < ALTARS.frost.minFrozen) {
+          this.shrineBlocked = `precisa de ${ALTARS.frost.minFrozen} inimigos congelados por perto (${frozen})`;
+          continue;
+        }
+      }
+      if (s.kind === 'sacrifice' && this.abilityFlash > 0) {
+        s.charge = 0; // o congelamento interrompe o sacrifício
+        this.shrineBlocked = 'o congelamento interrompeu a carga';
+        continue;
+      }
       s.charge += dt;
-      if (s.charge >= SITES.shrineTime[s.kind]) {
+      if (s.charge >= ALTARS[s.kind].sec) {
         s.used = true;
         this.activateShrine(s.kind, s.x, s.z);
       }
@@ -1115,26 +1136,71 @@ export class World {
 
   shrineProgress(i: number): number {
     const s = this.terrain.shrines[i];
-    return s ? Math.min(1, s.charge / SITES.shrineTime[s.kind]) : 0;
+    return s ? Math.min(1, s.charge / ALTARS[s.kind].sec) : 0;
   }
 
-  private activateShrine(kind: 'power' | 'greed' | 'curse', x: number, z: number): void {
+  /** Por que o altar atual não está carregando ('' = carregando). */
+  shrineBlocked = '';
+  /** Altar da Cobiça: segundos restantes da horda mais forte. */
+  greedT = 0;
+  /** Próximo baú comprado sai de graça (Altar da Cobiça). */
+  nextChestFree = false;
+  /** Bônus de essência dos Altares do Sacrifício (×, até ALTARS.sacrifice.essenceCap). */
+  sacrificeEssence = 1;
+  /** Altares usados nesta rodada, por tipo (tarefas). */
+  readonly shrinesUsed: Record<string, number> = { frost: 0, greed: 0, sacrifice: 0 };
+
+  /** Multiplicador de custo/recompensa dos altares pelo prestígio (+10% a cada 2 níveis). */
+  private altarMult(): number {
+    return 1 + Math.floor(this.prestige / 2) * ALTARS.prestigeStep;
+  }
+
+  /**
+   * Altares de risco (content/balance.ts → ALTARS):
+   * - Geada: recarga do congelamento +4 s até o fim da rodada; escolha 1 de 3 itens de gelo.
+   * - Cobiça: 60 s de horda mais forte; ouro em dobro e o próximo baú de graça.
+   * - Sacrifício: −20% de vida máxima; item raro garantido e essência ×1,25 (até ×1,5).
+   */
+  private activateShrine(kind: ShrineKind, x: number, z: number): void {
+    const p = this.player;
+    const y = this.terrain.height(x, z) + 1;
+    const k = this.altarMult();
+    this.shrinesUsed[kind]++;
     this.fx.sfx('shrine');
-    this.fx.burst(x, this.terrain.height(x, z) + 1, z, kind === 'curse' ? 0xb71c1c : 0x80d8ff, 40, 9);
-    if (kind === 'power') {
-      this.options = rollShrineBuffs(this.rng, this.player.stats.get('luck'));
-      this.state = 'shrine';
+    if (kind === 'frost') {
+      this.freezeCdPenalty += ALTARS.frost.cdPenalty * k;
+      this.fx.burst(x, y, z, 0xe1f5fe, 60, 10);
+      this.fx.toast(`Altar da Geada: o congelamento recarrega ${(ALTARS.frost.cdPenalty * k).toFixed(1)} s mais devagar. Escolha um gelo.`, 'warn');
+      const ice = ICE_ITEMS.filter((id) => availableItems(this).some((d) => d.id === id));
+      this.options = [];
+      while (this.options.length < 3 && ice.length) {
+        const id = ice.splice(this.rng.int(0, ice.length - 1), 1)[0];
+        const def = ITEM_BY_ID[id];
+        this.options.push({ type: 'item', id, rarity: def.rarity });
+      }
+      if (this.options.length) this.state = 'shrine';
     } else if (kind === 'greed') {
-      const g = Math.round((SITES.greedGold.base + this.time * SITES.greedGold.perSec) * this.player.stats.get('goldGain'));
-      this.player.gold += g;
-      this.maxGold = Math.max(this.maxGold, this.player.gold);
-      this.fx.toast(`Santuário da Ganância: +${g} de ouro… e eles ouviram.`, 'warn');
-      const ring = this.stageDef.waves[0].mix[0].id;
-      this.spawner.runEvent(this, { at: this.time, type: 'ring', enemy: ring, count: 20, message: '' });
+      const g = Math.round((SITES.greedGold.base + this.time * SITES.greedGold.perSec) * ALTARS.greed.goldMult * (1 + (k - 1)) * p.stats.get('goldGain'));
+      p.gold += g;
+      this.maxGold = Math.max(this.maxGold, p.gold);
+      this.nextChestFree = true;
+      this.greedT = ALTARS.greed.debuffSec;
+      this.fx.sfx('gold');
+      this.fx.burst(x, y, z, 0xffd740, 70, 12);
+      this.fx.toast(`Altar da Cobiça: +${g} de ouro e o próximo baú é de graça… mas por ${ALTARS.greed.debuffSec} s a horda vem mais forte.`, 'warn');
     } else {
-      this.curse++;
-      this.addStats({ stat: 'xpGain', pct: SITES.curseXp });
-      this.fx.toast(`Maldição aceita: mais inimigos, +${Math.round(SITES.curseXp * 100)}% de XP.`, 'warn');
+      this.addStats({ stat: 'maxHp', pct: -ALTARS.sacrifice.maxHpLoss * k });
+      p.hp = Math.min(p.hp, p.stats.get('maxHp'));
+      this.sacrificeEssence = Math.min(ALTARS.sacrifice.essenceCap, this.sacrificeEssence + ALTARS.sacrifice.essence * k);
+      const it = rollItem(this.rng, p.stats.get('luck'), availableItems(this), 2, this.itemWeights(p.stats.get('luck'), true));
+      if (it) {
+        addItem(this, it.id);
+        this.fx.itemGet(it.id);
+      }
+      this.fx.sfx('boss');
+      this.fx.shake(1);
+      this.fx.burst(x, y, z, 0xff1744, 60, 10);
+      this.fx.toast(`Altar do Sacrifício: −${Math.round(ALTARS.sacrifice.maxHpLoss * k * 100)}% de vida máxima. Essência ×${this.sacrificeEssence.toFixed(2)} nesta rodada.`, 'boss');
     }
   }
 
@@ -1294,6 +1360,8 @@ export class World {
       phase: this.stage,
       nightWin: this.nightWin,
       nightEssenceMult: nightEssenceMult(this),
+      sacrificeEssence: this.sacrificeEssence,
+      shrinesUsed: { ...this.shrinesUsed },
       kills: this.player.kills,
       level: this.player.level,
       gold: this.player.gold,

@@ -1,5 +1,5 @@
 import { Rng } from '../core/rng';
-import { MERCHANT, RUN, SITES } from '../content/balance';
+import { ALTARS, MERCHANT, RUN, SITES } from '../content/balance';
 import { stageDef } from '../content/stages';
 import type { UpgradeOption } from './upgrades';
 
@@ -48,7 +48,8 @@ export interface Chest {
   kind: ChestKind;
 }
 
-export type ShrineKind = 'power' | 'greed' | 'curse';
+/** Altares de risco: Geada (gelo), Cobiça (ouro) e Sacrifício (vida por poder). */
+export type ShrineKind = 'frost' | 'greed' | 'sacrifice';
 
 export interface Shrine {
   x: number;
@@ -258,7 +259,7 @@ export class Terrain {
         this.chests.push({ x: m.x, z: m.z, cost: 0, opened: false, free: false, kind: k % 4 === 0 ? 'gold' : 'blood' });
         taken.push({ x: m.x, z: m.z, r: 3 });
       } else if (k % 4 === 1) {
-        this.shrines.push({ x: m.x, z: m.z, r: 3.5, kind: 'power', charge: 0, used: false });
+        this.shrines.push({ x: m.x, z: m.z, r: 3.5, kind: 'frost', charge: 0, used: false });
         taken.push({ x: m.x, z: m.z, r: 5 });
       }
     });
@@ -289,7 +290,7 @@ export class Terrain {
     if (!this.portal) this.portal = { x: RUN.portalDist[0], z: 0 };
 
     const shrineKinds: ShrineKind[] = [
-      ...Array<ShrineKind>(byArea(9)).fill('power'), ...Array<ShrineKind>(byArea(5)).fill('greed'), ...Array<ShrineKind>(byArea(6)).fill('curse'),
+      ...Array<ShrineKind>(ALTARS.perMap).fill('frost'), ...Array<ShrineKind>(ALTARS.perMap).fill('greed'), ...Array<ShrineKind>(ALTARS.perMap).fill('sacrifice'),
     ];
     for (const kind of shrineKinds) {
       const p = place(5);

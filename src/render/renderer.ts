@@ -119,7 +119,7 @@ const ENEMY_LOD_RATIO = 0.25;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const TAU = Math.PI * 2;
 
-const SHRINE_COLORS = { power: 0x40c4ff, greed: 0xffd740, curse: 0xff1744 } as const;
+const SHRINE_COLORS = { frost: 0x80d8ff, greed: 0xffd740, sacrifice: 0xff1744 } as const;
 const LAIR_COLORS: Record<string, number> = { butcher: 0xff1a1a, bride: 0x80d8ff, witch: 0x76ff03 };
 
 export class GameRenderer {

@@ -560,7 +560,7 @@ export class UI {
       ctx.fill();
     };
     for (const c of t.chests) if (!c.opened && seen(c.x, c.z)) { ctx.fillStyle = '#ffc94a'; ctx.fillRect(toPx(c.x) - 4, toPx(c.z) - 3, 8, 6); }
-    for (const s of t.shrines) if (!s.used && seen(s.x, s.z)) diamond(s.x, s.z, 6, s.kind === 'curse' ? '#b71c1c' : '#69f0ae');
+    for (const s of t.shrines) if (!s.used && seen(s.x, s.z)) diamond(s.x, s.z, 6, s.kind === 'sacrifice' ? '#ff1744' : s.kind === 'greed' ? '#ffd740' : '#80d8ff');
     for (const s of t.sites) if (!s.used && seen(s.x, s.z)) { ctx.fillStyle = s.kind === 'merchant' ? '#b388ff' : '#ff7043'; ctx.beginPath(); ctx.arc(toPx(s.x), toPx(s.z), 4, 0, Math.PI * 2); ctx.fill(); }
     ctx.font = '16px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const l of t.lairs) if (l.state !== 2 && seen(l.x, l.z)) { ctx.fillStyle = '#ff1744'; ctx.fillText('☠', toPx(l.x), toPx(l.z)); }
@@ -871,8 +871,9 @@ export class UI {
       prompt = a ? `Tomando o altar… ${Math.round((a.charge / 3) * 100)}%` : `O chefe está protegido: tome os altares (${left} restantes)`;
     } else if (w.activeShrine >= 0) {
       const s = w.terrain.shrines[w.activeShrine];
-      const name = { power: 'Santuário do Poder', greed: 'Santuário da Ganância', curse: 'Santuário Maldito' }[s.kind];
-      prompt = `${name}… ${Math.round(w.shrineProgress(w.activeShrine) * 100)}%`;
+      const name = { frost: 'Altar da Geada', greed: 'Altar da Cobiça', sacrifice: 'Altar do Sacrifício' }[s.kind];
+      const cost = { frost: 'custo: +4 s na recarga do congelamento', greed: 'custo: 60 s de horda mais forte', sacrifice: 'custo: −20% de vida máxima' }[s.kind];
+      prompt = w.shrineBlocked ? `${name}: ${w.shrineBlocked}` : `${name}… ${Math.round(w.shrineProgress(w.activeShrine) * 100)}% (${cost})`;
     }
     $('prompt').classList.toggle('hidden', !prompt);
     if (prompt) this.set('prompt', 'text', prompt);
@@ -966,7 +967,7 @@ export class UI {
     }
     for (const s of w.terrain.shrines) {
       if (s.used) continue;
-      ctx.fillStyle = s.kind === 'power' ? '#40c4ff' : s.kind === 'greed' ? '#ffd740' : '#ff1744';
+      ctx.fillStyle = s.kind === 'frost' ? '#80d8ff' : s.kind === 'greed' ? '#ffd740' : '#ff1744';
       ctx.beginPath();
       ctx.arc(toX(s.x), toY(s.z), 4, 0, Math.PI * 2);
       ctx.fill();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FREEZE, PRESTIGE } from '../src/content/balance';
+import { ALTARS, FREEZE, PRESTIGE } from '../src/content/balance';
 import { CHARACTER_BY_ID } from '../src/content/characters';
 import { ENEMIES, ENEMY_INDEX } from '../src/content/enemies';
 import { ITEMS } from '../src/content/items';
@@ -171,5 +171,65 @@ describe('itens', () => {
     const w = world();
     w.lockedItems = new Set(['sharp_bone']);
     expect(availableItems(w).some((d) => d.id === 'sharp_bone')).toBe(false);
+  });
+});
+
+describe('altares de risco', () => {
+  function onShrine(w: World, kind: string): void {
+    const s = w.terrain.shrines.find((x) => x.kind === kind && !x.used)!;
+    w.player.x = w.player.px = s.x;
+    w.player.z = w.player.pz = s.z;
+  }
+  const run = (w: World, sec: number) => {
+    for (let k = 0; k < sec * 60; k++) {
+      if (w.state !== 'playing') break;
+      const s = w.terrain.shrines[w.activeShrine];
+      if (s) { w.player.x = s.x; w.player.z = s.z; }
+      w.step(EMPTY_INPUT, TICK);
+    }
+  };
+
+  it('cada mapa tem 3 altares de cada tipo', () => {
+    const w = world();
+    for (const k of ['frost', 'greed', 'sacrifice']) expect(w.terrain.shrines.filter((s) => s.kind === k).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('Geada: só carrega com inimigos congelados por perto; cobra recarga e oferece gelo', () => {
+    const w = world();
+    onShrine(w, 'frost');
+    run(w, ALTARS.frost.sec + 1);
+    expect(w.shrinesUsed.frost).toBe(0);
+    expect(w.shrineBlocked).toContain('congelados');
+    const p = w.player;
+    for (let k = 0; k < 6; k++) tough(w, spawnEnemy(w, ENEMY_INDEX.ghoul, p.x + 2 + k * 0.5, p.z + 1));
+    w.step(EMPTY_INPUT, TICK);
+    useFreeze(w);
+    run(w, ALTARS.frost.sec + 0.5);
+    expect(w.shrinesUsed.frost).toBe(1);
+    expect(w.freezeCdPenalty).toBeGreaterThan(0);
+    expect(w.state).toBe('shrine');
+    expect(w.options.every((o) => o.type === 'item')).toBe(true);
+  });
+
+  it('Cobiça: ouro e baú grátis, mas a horda fica mais forte por 60 s', () => {
+    const w = world();
+    onShrine(w, 'greed');
+    const g0 = w.player.gold;
+    run(w, ALTARS.greed.sec + 0.5);
+    expect(w.player.gold).toBeGreaterThan(g0);
+    expect(w.nextChestFree).toBe(true);
+    expect(w.chestCost('iron')).toBe(0);
+    expect(w.greedT).toBeGreaterThan(50);
+  });
+
+  it('Sacrifício: perde vida máxima, ganha item raro e essência', () => {
+    const w = world();
+    const max0 = w.player.stats.get('maxHp');
+    const items0 = w.itemCounts.reduce((a, b) => a + b, 0);
+    onShrine(w, 'sacrifice');
+    run(w, ALTARS.sacrifice.sec + 0.5);
+    expect(w.player.stats.get('maxHp')).toBeLessThan(max0);
+    expect(w.itemCounts.reduce((a, b) => a + b, 0)).toBeGreaterThan(items0);
+    expect(w.sacrificeEssence).toBeGreaterThan(1);
   });
 });

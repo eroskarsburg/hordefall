@@ -498,6 +498,19 @@ export const SITES = {
   curseXp: 0.2,
 } as const;
 
+/**
+ * Altares de risco (docs/DESIGN-SISTEMAS.md, seção 4): nenhum é grátis — cada um tem um custo
+ * que dura até o fim da rodada. Carga: ficar dentro do círculo. A cada 2 níveis de prestígio,
+ * custo e recompensa sobem `prestigeStep`.
+ */
+export const ALTARS = {
+  perMap: 3,
+  frost: { sec: 2, minFrozen: 5, range: 8, cdPenalty: 4 },
+  greed: { sec: 3, debuffSec: 60, enemyHp: 0.4, spawn: 0.3, goldMult: 2 },
+  sacrifice: { sec: 2, maxHpLoss: 0.2, essence: 0.25, essenceCap: 1.5 },
+  prestigeStep: 0.1,
+} as const;
+
 /** Lava (Ato II): dano por segundo em fração da vida máxima. */
 export const LAVA = { dmgPctPerSec: 0.08 } as const;
 

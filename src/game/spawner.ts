@@ -1,7 +1,7 @@
 import { VFX } from '../content/vfx';
 import { weightedIndex } from '../core/rng';
 import { affixLabel, adaptiveFor } from './scaling';
-import { BOSS_WARNING_SEC, CHAMPION, DIRECTOR, ENDLESS, PRESTIGE, RUN, SPAWN, STILLNESS, TTK_TARGET } from '../content/balance';
+import { ALTARS, BOSS_WARNING_SEC, CHAMPION, DIRECTOR, ENDLESS, PRESTIGE, RUN, SPAWN, STILLNESS, TTK_TARGET } from '../content/balance';
 import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
 import { segmentAt } from '../content/waves';
 import type { WaveEvent } from '../content/types';
@@ -112,6 +112,7 @@ export class Spawner {
     if (w.endless) rate *= 1 + w.endlessSec() / ENDLESS.rateRampSec;
     if (w.bosses.length > 0) rate *= SPAWN.bossAliveRate;
     if (w.hordeT > 0) rate *= RUN.horde.rateMult;
+    if (w.greedT > 0) rate *= 1 + ALTARS.greed.spawn;
     if (w.arena && !w.endless) rate *= SPAWN.arenaRate;
     let maxAlive = Math.min(ENEMY_CAP - 80, Math.floor(seg.maxAlive * (1 + w.curse * SPAWN.cursePerStack.maxAlive) + (w.endless ? (w.endlessSec() / 60) * RUN.nightMaxAlivePerMin : 0)));
     if (this.stressTarget > 0) {

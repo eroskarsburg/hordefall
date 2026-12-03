@@ -1,5 +1,5 @@
 import { VFX } from '../content/vfx';
-import { BOSS_DMG_RAMP, BOSS_SCALE_SHARE, CHAMPION, COMBAT, DIRECTOR_XP_DAMPING, DROPS, ELITE, ELITE_SPAWN, ENEMY_SPEED, TTK_TARGET, expectedDps, prestigeHp } from '../content/balance';
+import { ALTARS, BOSS_DMG_RAMP, BOSS_SCALE_SHARE, CHAMPION, COMBAT, DIRECTOR_XP_DAMPING, DROPS, ELITE, ELITE_SPAWN, ENEMY_SPEED, TTK_TARGET, expectedDps, prestigeHp } from '../content/balance';
 import { adaptiveFor, bossPowerMult, eliteChance, enemyArmor, mitigate, onAffixDeath, rollAffixes } from './scaling';
 import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
 import { enemyScaling } from '../content/waves';
@@ -44,7 +44,7 @@ export function spawnEnemy(w: World, defIdx: number, x: number, z: number, elite
     const pm = w.powerMinutes();
     hp = TTK_TARGET[kind] * expectedDps(pm) * TTK_TARGET.focusShare[kind] * prestigeHp(w.prestige) * bossPowerMult(w);
   } else if (lvl) hp *= bossPowerMult(w) * (lvl === 2 ? CHAMPION.hpMult : 1);
-  else hp *= adaptiveFor(w, 'hp') * itemEnemyHpMult(w);
+  else hp *= adaptiveFor(w, 'hp') * itemEnemyHpMult(w) * (w.greedT > 0 ? 1 + ALTARS.greed.enemyHp : 1);
   e.maxHp[i] = e.hp[i] = hp;
   // Chefes/vilões: o dano sobe com o tempo (rampa) e metade do escalonamento comum.
   const bossRamp = Math.min(BOSS_DMG_RAMP.max, BOSS_DMG_RAMP.base + BOSS_DMG_RAMP.perMin * w.powerMinutes());
