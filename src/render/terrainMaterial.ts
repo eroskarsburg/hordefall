@@ -7,7 +7,8 @@ import type { Assets } from './assets';
  * - chão de floresta (base), lama (pântano), cinzas (ruínas/manchas) — projetadas em XZ;
  * - rocha nas encostas, com projeção triplanar (não estica nos penhascos).
  * O atributo `splat` (rocha, lama, cinza) vem do gerador do terreno; `color` tinge por bioma.
- * Duas escalas de amostragem do chão quebram a repetição visível do ladrilho.
+ * Visual pixel art: texturas reduzidas a 32 px e posterizadas (pixelate.ts), amostradas sem
+ * filtro, 8 m por ladrilho (~4 texels/m).
  */
 export function makeTerrainMaterial(a: Assets, abyss = false): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -32,15 +33,15 @@ export function makeTerrainMaterial(a: Assets, abyss = false): THREE.MeshLambert
         '#include <map_fragment>',
         `
         vec2 p = vWPos.xz;
-        vec3 ground = mix(texture2D(tGround, p * 0.12).rgb, texture2D(tGround, p * 0.027 + 0.37).rgb, 0.35);
-        vec3 mud = texture2D(tMud, p * 0.1).rgb;
-        vec3 ash = texture2D(tAsh, p * 0.09).rgb;
+        vec3 ground = texture2D(tGround, p * 0.125).rgb;
+        vec3 mud = texture2D(tMud, p * 0.125).rgb;
+        vec3 ash = texture2D(tAsh, p * 0.125).rgb;
         vec3 n = abs(normalize(vWNrm));
         n = pow(n, vec3(4.0));
         n /= (n.x + n.y + n.z);
-        vec3 rock = texture2D(tRock, vWPos.zy * 0.09).rgb * n.x
-                  + texture2D(tRock, vWPos.xz * 0.09).rgb * n.y
-                  + texture2D(tRock, vWPos.xy * 0.09).rgb * n.z;
+        vec3 rock = texture2D(tRock, vWPos.zy * 0.125).rgb * n.x
+                  + texture2D(tRock, vWPos.xz * 0.125).rgb * n.y
+                  + texture2D(tRock, vWPos.xy * 0.125).rgb * n.z;
         vec3 col = ground;
         col = mix(col, ash, clamp(vSplat.z, 0.0, 1.0) * 0.85);
         col = mix(col, mud, clamp(vSplat.y, 0.0, 1.0));
