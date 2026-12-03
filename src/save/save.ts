@@ -54,6 +54,8 @@ export interface SaveData {
   prestige: number;
   seals: number;
   perks: Record<string, number>;
+  /** Tarefas: estilhaços acumulados, últimas vitórias, itens liberados e recarga do gelo ganha. */
+  tasks: { shatters: number; recentWins: { phase: number; pilot: string }[]; items: string[]; freezeCdr: number };
   /** Fases: a maior liberada (1–6), a escolhida para a próxima rodada e as já vencidas. */
   phaseMax: number;
   phaseSel: number;
@@ -93,6 +95,7 @@ export function defaultSave(): SaveData {
     prestige: 0,
     seals: 0,
     perks: {},
+    tasks: { shatters: 0, recentWins: [], items: [], freezeCdr: 0 },
     phaseMax: 1,
     phaseSel: 1,
     phasesBeaten: [],
@@ -118,6 +121,7 @@ export function migrate(raw: unknown): SaveData {
     prestige: typeof r.prestige === 'number' ? r.prestige : 0,
     seals: typeof r.seals === 'number' ? r.seals : 0,
     perks: { ...(r.perks ?? {}) },
+    tasks: { shatters: 0, recentWins: [], items: [], freezeCdr: 0, ...(r.tasks ?? {}) },
     phaseMax: typeof r.phaseMax === 'number' ? Math.max(1, Math.min(6, r.phaseMax)) : 1,
     phaseSel: typeof r.phaseSel === 'number' ? Math.max(1, Math.min(r.phaseMax ?? 1, r.phaseSel)) : 1,
     phasesBeaten: Array.isArray(r.phasesBeaten) ? r.phasesBeaten.filter((n) => typeof n === 'number') : [],

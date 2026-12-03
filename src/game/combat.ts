@@ -267,7 +267,11 @@ export function killEnemy(w: World, i: number, slot: number, dropLoot = true): v
   const champion = e.elite[i] === 2;
   const wanderer = e.elite[i] === 3;
   const burning = e.burnT[i] > 0;
-  if (e.frozenT[i] > 0) onShatter(w, i);
+  if (e.frozenT[i] > 0) {
+    if (e.burnT[i] > 0) w.thermalKills++;
+    onShatter(w, i);
+  }
+  if (e.elite[i] >= 1) w.elitesKilled++;
   if (e.hit0[i] >= 0) {
     const c = def.behavior === 'boss' ? 3 : def.behavior === 'miniboss' || def.behavior === 'villain' || champion ? 2 : elite ? 1 : 0;
     const tk = w.time - e.hit0[i];
@@ -359,6 +363,7 @@ export function damagePlayer(w: World, amount: number, source = 'contato', stron
   // Brann: 40% de redução por 3 s depois de congelar
   const dmg = amount * (COMBAT.armorK / (COMBAT.armorK + Math.max(0, armor))) * onItemHurt(w, strong) * (w.guardT > 0 ? 0.6 : 1);
   p.hp -= dmg;
+  w.lastHurtAt = w.time;
   p.iframes = COMBAT.hurtIframes;
   w.fx.playerHit(dmg);
   p.hurtFlash = 0.25;

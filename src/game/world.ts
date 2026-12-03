@@ -5,7 +5,7 @@ import { SpatialHash } from '../core/spatial';
 import { StatSheet, BASE_STATS, computeStat, scaleModifier, type Modifier, type StatId } from '../core/stats';
 import type { RunSummary } from '../content/achievements';
 import { ALTARS, CHEST, LEVELUP_HOLD_SEC, LAVA, MERCHANT, PRESTIGE, SITES, STILLNESS, UPGRADE_POOL, prestigeDmg, prestigeHp } from '../content/balance';
-import { ICE_ITEMS } from '../content/items';
+import { ICE_ITEMS, ITEMS } from '../content/items';
 import { ENEMIES, ENEMY_INDEX } from '../content/enemies';
 import { ITEM_BY_ID } from '../content/items';
 import { PASSIVE_BY_ID } from '../content/passives';
@@ -806,6 +806,7 @@ export class World {
   }
 
   reroll(): void {
+    this.rerollsUsed++;
     if (this.state === 'merchant') {
       this.rerollMerchant();
       return;
@@ -1147,6 +1148,17 @@ export class World {
   nextChestFree = false;
   /** Bônus de essência dos Altares do Sacrifício (×, até ALTARS.sacrifice.essenceCap). */
   sacrificeEssence = 1;
+  // ---- tarefas ----
+  elitesKilled = 0;
+  thermalKills = 0;
+  bossKilledAt = -1;
+  lastHurtAt = 0;
+  rerollsUsed = 0;
+  minSafetySec = 0;
+  bossFreezeHits = 0;
+  wardStartAt = -1;
+  wardFastest = -1;
+  arenaWinSec = -1;
   /** Altares usados nesta rodada, por tipo (tarefas). */
   readonly shrinesUsed: Record<string, number> = { frost: 0, greed: 0, sacrifice: 0 };
 
@@ -1222,6 +1234,8 @@ export class World {
   onBossDefeated(): void {
     this.magnetAll();
     this.phaseBossIdx = -1;
+    this.bossKilledAt = this.time;
+    if (this.arena) this.arenaWinSec = this.time;
     this.actsCleared = Math.max(this.actsCleared, this.stage);
     this.won = true;
     this.nightWin = this.endless;
@@ -1298,6 +1312,7 @@ export class World {
   wardBoss(i: number): void {
     if (!this.arena || this.bossWarded) return;
     this.bossWarded = true;
+    this.wardStartAt = this.time;
     this.enemies.immuneT[i] = 1e9;
     const a0 = this.rng.range(0, Math.PI * 2);
     const r = RUN.arenaRadius * 0.65;
@@ -1311,6 +1326,8 @@ export class World {
 
   private unwardBoss(): void {
     this.bossWarded = false;
+    const took = this.time - this.wardStartAt;
+    if (this.wardFastest < 0 || took < this.wardFastest) this.wardFastest = took;
     this.altars = [];
     for (const b of this.bosses) if (b.kind === 'boss') this.enemies.immuneT[b.idx] = 0;
     this.fx.toast('A proteção caiu! Ataque!', 'good');
@@ -1362,6 +1379,26 @@ export class World {
       nightEssenceMult: nightEssenceMult(this),
       sacrificeEssence: this.sacrificeEssence,
       shrinesUsed: { ...this.shrinesUsed },
+      shatters: this.shatters,
+      freezesUsed: this.freezesUsed,
+      peakChilled: this.peakChilled,
+      elitesKilled: this.elitesKilled,
+      thermalKills: this.thermalKills,
+      bossKilledAt: this.bossKilledAt,
+      sinceHurt: this.time - this.lastHurtAt,
+      lavaDamage: this.damageFrom['lava'] ?? 0,
+      iceItems: ICE_ITEMS.reduce((a, id) => a + (this.itemCounts[ITEM_INDEX[id]] ? 1 : 0), 0),
+      riskItems: ['blood_vial', 'blood_pact', 'reaper_shackles', 'living_ash', 'eclipse_crown'].reduce((a, id) => a + (this.itemCounts[ITEM_INDEX[id]] ? 1 : 0), 0),
+      rareItems: ITEMS.reduce((a, d) => a + (d.rarity >= 2 && this.itemCounts[ITEM_INDEX[d.id]] ? 1 : 0), 0),
+      rerollsUsed: this.rerollsUsed,
+      pilot: { ...this.pilot },
+      pilotTouched: this.pilotTouched,
+      manualSec: this.manualSec,
+      autoSec: this.autoSec,
+      minSafetySec: this.minSafetySec,
+      bossFreezeHits: this.bossFreezeHits,
+      wardFastest: this.wardFastest,
+      arenaWinSec: this.arenaWinSec,
       kills: this.player.kills,
       level: this.player.level,
       gold: this.player.gold,

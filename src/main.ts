@@ -13,7 +13,7 @@ import { PRESTIGE_PERKS } from './content/meta';
 import { LAST_STAGE } from './content/stages';
 import { CHARACTERS, CHARACTER_BY_ID } from './content/characters';
 import { ENEMIES } from './content/enemies';
-import { ITEMS } from './content/items';
+import { ITEMS, STARTER_ITEMS } from './content/items';
 import { BASE_BANISHES, BASE_REROLLS, BASE_SKIPS, SHOP, SHOP_BY_ID, shopCost } from './content/meta';
 import { spawnEnemyById } from './game/combat';
 import type { FxSink } from './game/fx';
@@ -340,6 +340,9 @@ function startRun(charId: string): void {
   world.player.gold += 40 * perk('rich_start');
   world.player.rerolls += perk('second_wind');
   ui.pilotBonus = 2 * perk('fine_pilot');
+  // itens fora do pool até a tarefa liberar; recarga do gelo ganha em tarefas
+  world.lockedItems = new Set(ITEMS.filter((d) => !STARTER_ITEMS.includes(d.id) && !save.tasks.items.includes(d.id)).map((d) => d.id));
+  world.freezeCdFlat += save.tasks.freezeCdr;
   if (params.has('god') || moveTest) world.godMode = true;
   if (moveTest) moveHud ??= new MoveHud();
   if (params.has('stress')) {
@@ -430,11 +433,19 @@ function endRun(): void {
   const essence = Math.floor(raw * overtime * s.sacrificeEssence * (s.won && !s.nightWin ? ESSENCE.winMult : 1) * (1 + (s.phase - 1) * ESSENCE.perPhase) * (1 + s.prestige * PRESTIGE.essence));
   let bonus = 0;
   const newAch: string[] = [];
+  // Tarefas (content/achievements.ts): essência única, itens, selos e recarga do gelo
+  const T = save.tasks;
+  T.shatters += s.shatters;
+  if (s.won) T.recentWins = [...T.recentWins, { phase: s.phase, pilot: `${s.pilot.approach}/${s.pilot.safety}/${s.pilot.target}` }].slice(-5);
+  const ctx = { prestige: save.prestige, heroesUnlocked: save.unlocked.length, heroesTotal: CHARACTERS.length, shatterTotal: T.shatters, recentWins: T.recentWins };
   for (const a of ACHIEVEMENTS) {
-    if (!save.achievements.includes(a.id) && a.check(s)) {
+    if (!save.achievements.includes(a.id) && a.check(s, ctx)) {
       save.achievements.push(a.id);
       newAch.push(a.id);
       bonus += a.essence;
+      if (a.unlockItem && !T.items.includes(a.unlockItem)) T.items.push(a.unlockItem);
+      if (a.seals) save.seals += a.seals;
+      if (a.freezeCdr) T.freezeCdr += a.freezeCdr;
     }
   }
   const unlockedChars: string[] = [];
@@ -642,6 +653,7 @@ function buildInput(): InputFrame {
       if (ap.dash && world.player.dashCd <= 0) frameInput.dash = true;
       world.autoSec += TICK;
     } else world.manualSec += TICK;
+    if (o.pilotSafety <= 1.6) world.minSafetySec += TICK;
     world.autoFreeze = o.autoFreeze;
   }
   frameInput.interact = input.take('interact');

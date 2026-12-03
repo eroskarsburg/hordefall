@@ -23,6 +23,7 @@ export function freezeEnemy(w: World, i: number, durMult = 1): boolean {
   if (!e.s.alive[i]) return false;
   const def = ENEMIES[e.type[i]];
   if (isBossLike(def)) {
+    if (i === w.phaseBossIdx) w.bossFreezeHits++;
     e.slowT[i] = Math.max(e.slowT[i], FREEZE.bossSlowSec * durMult);
     e.slowAmt[i] = Math.max(e.slowAmt[i], FREEZE.bossSlow);
     return false;
