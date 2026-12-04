@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: "lts/*"
@@ -45,7 +45,7 @@ jobs:
       UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
       HAS_LICENSE: ${{ secrets.UNITY_LICENSE != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Libera espaço em disco (a imagem do editor tem ~8 GB)
         if: env.HAS_LICENSE == 'true'
         uses: jlumbroso/free-disk-space@v1.3.1
