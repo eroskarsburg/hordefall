@@ -80,12 +80,10 @@ jobs:
           name: unity-webgl
           path: unity/build/WebGL
 
-  deploy:
+  # junta web + Unity num único artefato do Pages (job separado: re-executar o deploy não duplica o artefato)
+  site:
     needs: [web, unity]
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -99,5 +97,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
+  deploy:
+    needs: site
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
