@@ -323,6 +323,16 @@ export const PLAYER = {
   coyoteTime: 0.1,
   /** Pulo que sai até este tempo após o pouso conta como encadeado (s). */
   chainWindow: 0.3,
+  // --- Game feel opcional do pulo. Valor 1 = desligado: a referência medida é uma parábola
+  // simétrica de altura fixa (docs/REFERENCIA-MOVIMENTO.md, J3). Para um pulo de plataforma
+  // "clássico", experimente jumpCut 0,5, fallGravity 1,6 e apexGravity 0,6. ---
+  /** Soltar o pulo ainda subindo multiplica a velocidade vertical por isto (pulo de altura variável). */
+  jumpCut: 1,
+  /** Gravidade na queda ÷ gravidade na subida (>1 = cai mais rápido, menos "flutuante"). */
+  fallGravity: 1,
+  /** Gravidade perto do ápice (|vy| < apexBand × velocidade do pulo); <1 dá um "flutuar" no topo. */
+  apexGravity: 1,
+  apexBand: 0.15,
 
   // --- Chão: aceleração linear (×corrida/s) ---
   /** 0 → corrida em 1/groundAccel s. */

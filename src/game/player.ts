@@ -73,6 +73,8 @@ export class Player {
   chain = 0;
   /** Velocidade vertical no último pouso (para a câmera). */
   landVy = 0;
+  /** O pulo atual ainda pode ser cortado ao soltar a tecla (PLAYER.jumpCut). */
+  jumpCutArmed = false;
   /** O próximo deslize ganha o impulso de entrada (rearma ao soltar a tecla). */
   slideArmed = true;
   hurtFlash = 0;
@@ -176,6 +178,7 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
     p.onGround = false;
     p.coyote = 0;
     p.jumpBuffer = 0;
+    p.jumpCutArmed = true;
     w.fx.sfx('jump');
     onItemJump(w);
   }
@@ -340,12 +343,21 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
     }
   }
   if (!p.onGround) {
-    p.vy -= GRAVITY * dt;
+    // pulo variável: soltar a tecla na subida corta o impulso (uma vez por pulo)
+    if (p.jumpCutArmed && !input.jumpHeld && p.vy > 0) {
+      p.vy *= PLAYER.jumpCut;
+      p.jumpCutArmed = false;
+    }
+    let g = GRAVITY;
+    if (p.vy < 0) g *= PLAYER.fallGravity;
+    if (Math.abs(p.vy) < PLAYER.apexBand * JUMP_V) g *= PLAYER.apexGravity;
+    p.vy -= g * dt;
     p.y += p.vy * dt;
     if (p.y <= h) {
       p.y = h;
       p.landVy = p.vy;
       p.vy = 0;
+      p.jumpCutArmed = false;
       p.onGround = true;
       p.groundT = 0;
     }

@@ -3,6 +3,7 @@ import { PALETTE } from '../content/palette';
 import * as THREE from 'three';
 import { pixelateModelTextures, pixelateTexture, TERRAIN_LEVELS, TERRAIN_TEXELS } from './pixelate';
 import { applyPixelSkin, heroPixelLook, recolorPalette } from './pixelSkin';
+import { bindPoseFix, buildAdultModel } from './adultHero';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
@@ -26,6 +27,8 @@ export const MODEL_FILES = [
   // personagens (KayKit)
   'kk/Skeleton_Minion.glb', 'kk/Skeleton_Rogue.glb', 'kk/Skeleton_Warrior.glb', 'kk/Skeleton_Mage.glb',
   'kk/Mage.glb', 'kk/Knight.glb', 'kk/Rogue.glb', 'kk/Rogue_Hooded.glb', 'kk/Barbarian.glb',
+  // heróis adultos feitos no Blender (tools/blender/lowpoly.py)
+  'adult/renato.glb',
   // masmorra (KayKit)
   'dg/chest.glb', 'dg/chest_gold.glb', 'dg/torch_lit.glb', 'dg/candle_triple.glb', 'dg/pillar_decorated.glb',
   'dg/barrel_large.glb', 'dg/rubble_large.glb', 'dg/banner_patternA_red.glb', 'dg/sword_shield_broken.glb',
@@ -276,6 +279,8 @@ export function bakedMaterial(g: BakedGroup): THREE.Material {
 export interface HeroRig {
   root: THREE.Group;
   mixer: THREE.AnimationMixer;
+  /** Ações por nome do clipe (para a máquina de estados em heroAnimator.ts). */
+  actions: Map<string, THREE.AnimationAction>;
   play(name: HeroAnim, fade?: number): void;
   current: HeroAnim;
 }
@@ -292,6 +297,12 @@ export interface HeroLook {
   /** Repinta a textura: 'goth' = roupa preta e rosa (pele e metal preservados). */
   recolor?: 'goth';
   height: number;
+  /** Modelo adulto do Blender (adultHero.ts): sem pele pixelada, chapado, com contorno. */
+  adult?: boolean;
+  /** Conduz uma bola nos pés ao correr (dribble.ts). */
+  dribble?: boolean;
+  /** Contorno escuro (padrão: sim). A folha do Renato é low-poly chapado, sem contorno. */
+  outline?: boolean;
 }
 
 export const HERO_LOOKS: Record<string, HeroLook> = {
@@ -301,6 +312,8 @@ export const HERO_LOOKS: Record<string, HeroLook> = {
   lys: { model: 'kk/Rogue.glb', show: ['Knife', 'Knife_Offhand'], optional: ['Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Knife', 'Throwable'], height: 2.2 },
   ezra: { model: 'kk/Knight.glb', show: ['2H_Sword'], optional: ['1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', '1H_Sword', '2H_Sword'], tint: 0xfff0d0, height: 2.35 },
   duda: { model: 'kk/Rogue.glb', show: ['Knife', 'Throwable'], optional: ['Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Knife', 'Throwable'], recolor: 'goth', height: 2.15 },
+  // maior que os outros heróis (2,15–2,4)
+  renato: { model: 'adult/renato.glb', show: [], optional: ['1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', '1H_Sword', '2H_Sword'], height: 2.9, adult: true, dribble: true, outline: false },
   morgana: { model: 'kk/Rogue_Hooded.glb', show: ['Knife'], optional: ['Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Knife', 'Throwable'], tint: 0xb89adf, height: 2.25 },
 };
 
@@ -359,6 +372,10 @@ function gothTexture(src: THREE.Texture): THREE.Texture {
 export function makeHero(a: Assets, charId: string): HeroRig {
   const look = HERO_LOOKS[charId] ?? HERO_LOOKS.kael;
   const g = a.get(look.model);
+  if (look.adult) {
+    const model = buildAdultModel(g, look.height, look.show, look.optional, look.outline ?? true);
+    return rigFrom(model, g.animations, bindPoseFix(model));
+  }
   const model = SkeletonUtils.clone(g.scene) as THREE.Object3D;
   // Pele pixelada (pixelSkin.ts): tamanho do texel pela altura do corpo, nas unidades do modelo.
   const pix = heroPixelLook(charId);
@@ -391,14 +408,30 @@ export function makeHero(a: Assets, charId: string): HeroRig {
   const s = look.height / Math.max(1e-4, box.max.y - box.min.y);
   model.scale.setScalar(s);
   model.position.y = -box.min.y * s;
+  return rigFrom(model, g.animations, null);
+}
+
+/** Mixer, ações e troca de animação; `pose` corrige a pose a cada quadro (heróis adultos). */
+function rigFrom(model: THREE.Object3D, animations: THREE.AnimationClip[], pose: { pre(): void; post(): void; actions?: Map<string, THREE.AnimationAction> } | null): HeroRig {
   const root = new THREE.Group();
   root.add(model);
   const mixer = new THREE.AnimationMixer(model);
+  if (pose) {
+    const update = mixer.update.bind(mixer);
+    mixer.update = (dt: number) => {
+      pose.pre();
+      update(dt);
+      pose.post();
+      return mixer;
+    };
+  }
   const actions = new Map<string, THREE.AnimationAction>();
-  for (const c of g.animations) actions.set(c.name.split('|').pop()!, mixer.clipAction(c));
+  for (const c of animations) actions.set(c.name.split('|').pop()!, mixer.clipAction(c));
+  if (pose) pose.actions = actions;
   const rig: HeroRig = {
     root,
     mixer,
+    actions,
     current: 'Idle',
     play(name, fade = 0.18) {
       if (name === rig.current && actions.get(name)?.isRunning()) return;

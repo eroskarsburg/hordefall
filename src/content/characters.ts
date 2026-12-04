@@ -84,6 +84,18 @@ export const CHARACTERS: CharacterDef[] = [
     ability: { id: 'thorn_waltz', name: 'Valsa de Espinhos', desc: 'Gira e dispara duas coroas de espinhos rosa; fica intocável por um instante.', cooldown: 14 },
     rating: { vida: 2, dano: 4, velocidade: 4, controle: 3 },
   },
+  {
+    id: 'renato', name: 'Renato Clark Gaucho', title: 'Técnico Lendário', color: 0x9ec3ec, weapon: 'ricochet_disc',
+    desc: 'Grandalhão e casca-grossa. Chuta a bola que ricocheteia de morto em morto.',
+    lore: 'Trocou a areia de Ipanema pelo cemitério da vila. Garante que já marcou zagas piores que essa horda.',
+    passiveDesc: '+30 de vida, +6 de armadura, +1% de dano por nível',
+    mods: [{ stat: 'maxHp', flat: 30 }, { stat: 'armor', flat: 6 }, { stat: 'moveSpeed', pct: -0.05 }],
+    perLevel: [{ stat: 'damage', pct: 0.01 }], dashCooldown: 1.5,
+    unlock: {},
+    relic: { id: 'holy_rosary', name: 'Moral de Campeão', desc: '+30% de dano contra elites, vilões e chefes.' },
+    ability: { id: 'iron_wall', name: 'Retranca', desc: 'Fecha a defesa: fica invulnerável por 3s e repele a horda.', cooldown: 22 },
+    rating: { vida: 4, dano: 3, velocidade: 2, controle: 3 },
+  },
 ];
 
 export const CHARACTER_BY_ID: Record<string, CharacterDef> = Object.fromEntries(CHARACTERS.map((c) => [c.id, c]));

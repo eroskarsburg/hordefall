@@ -20,9 +20,11 @@ import type { AreaView } from './vfxStyles';
 import { InstanceBatch, StaticInstances, hexToRgb } from './instancing';
 import { altarModel, campfireModel, lairModel, shrineModel } from './models';
 import { stageDef } from '../content/stages';
-import { CAMERA } from '../content/balance';
+import { CAMERA, JUMP_VELOCITY } from '../content/balance';
+import { HeroAnimator } from './heroAnimator';
 import { ENEMY_ART, OBSTACLE_ART, DECOR_ART } from './art';
-import { bakedMaterial, makeHero, type Assets, type HeroRig } from './assets';
+import { bakedMaterial, HERO_LOOKS, makeHero, type Assets, type HeroRig } from './assets';
+import { Dribble } from './dribble';
 import { makeTerrainMaterial } from './terrainMaterial';
 
 /**
@@ -166,6 +168,9 @@ export class GameRenderer {
   private readonly cullSphere = new THREE.Sphere();
   assets: Assets | null = null;
   private hero: HeroRig | null = null;
+  private heroAnim: HeroAnimator | null = null;
+  /** Bola conduzida nos pés (heróis com `dribble` em HERO_LOOKS). */
+  private dribble: Dribble | null = null;
   private readonly eliteRings: InstanceBatch;
   private readonly gems: InstanceBatch;
   private readonly coins: InstanceBatch;
@@ -452,7 +457,16 @@ export class GameRenderer {
     });
     if (this.player) this.scene.remove(this.player);
     this.hero = makeHero(this.assets!, world.player.char.id);
+    this.heroAnim = new HeroAnimator(this.hero.actions);
+    if (this.dribble) this.scene.remove(this.dribble.ball);
+    this.dribble = null;
+    if (HERO_LOOKS[world.player.char.id]?.dribble) {
+      const terrain = world.terrain;
+      this.dribble = new Dribble((x, z) => terrain.height(x, z));
+      this.scene.add(this.dribble.ball);
+    }
     this.player = this.hero.root;
+    this.player.rotation.order = 'YXZ'; // giro do herói, depois inclinação (frente) e curva (lado)
     this.scene.add(this.player);
     this.yaw = 0;
     this.camTarget.set(world.player.x, world.player.y + 1.5, world.player.z);
@@ -989,21 +1003,30 @@ export class GameRenderer {
     const pl = this.player!;
     pl.position.set(px, py, pz);
     pl.rotation.y = p.facing;
-    const squash = p.sliding ? 0.75 : 1;
-    pl.scale.set(1, squash, 1);
-    if (this.hero) {
-      const spd = p.speed2d;
-      const base = p.stats.get('moveSpeed');
-      const anim =
-        w.state === 'dead' ? 'Death_A'
-          : w.state === 'victory' ? 'Cheer'
-            : p.dashT > 0 ? 'Dodge_Forward'
-              : !p.onGround ? 'Jump_Idle'
-                : w.abilityFlash > 0.3 ? 'Spellcast_Shoot'
-                  : spd > base * 0.55 ? 'Running_A'
-                    : spd > 0.6 ? 'Walking_A' : 'Idle';
-      this.hero.play(anim);
-      this.hero.mixer.update(dt * (anim === 'Running_A' ? Math.max(0.8, spd / (base * 0.9)) : 1));
+    if (this.hero && this.heroAnim) {
+      // máquina de estados (heroAnimator.ts): estado, mistura dos clipes e pose procedural
+      const an = this.heroAnim;
+      an.update(dt, {
+        onGround: p.onGround,
+        vy: p.vy,
+        speed: p.speed2d,
+        runSpeed: p.stats.get('moveSpeed'),
+        jumpV: JUMP_VELOCITY,
+        facing: p.facing,
+        dashing: p.dashT > 0,
+        sliding: p.sliding,
+        casting: w.abilityFlash > 0.3,
+        dead: w.state === 'dead',
+        victory: w.state === 'victory',
+      });
+      this.hero.mixer.update(dt);
+      pl.rotation.x = an.pose.pitch;
+      pl.rotation.z = an.pose.roll;
+      pl.scale.set(an.pose.scaleXZ, an.pose.scaleY, an.pose.scaleXZ);
+      this.dribble?.update(dt, {
+        x: px, y: py, z: pz, facing: p.facing, speed: p.speed2d, onGround: p.onGround,
+        phase: an.stridePhase, moving: an.state === 'locomotion' || an.state === 'land',
+      });
     }
     pl.visible = !(p.iframes > 0 && p.hurtFlash > 0 && Math.floor(this.time * 30) % 2 === 0);
     this.blob.position.set(px, w.terrain.height(px, pz) + 0.06, pz);

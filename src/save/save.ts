@@ -54,7 +54,7 @@ export interface RunLogEntry { at: number; char: string; seconds: number; level:
 export const SAVE_VERSION = 1;
 
 /** Heróis liberados desde o início (sem custo nem conquista). */
-export const FREE_HEROES = ['kael', 'duda'];
+export const FREE_HEROES = ['kael', 'duda', 'renato'];
 const KEY = 'hordefall.save';
 
 export function defaultOptions(): Options {
