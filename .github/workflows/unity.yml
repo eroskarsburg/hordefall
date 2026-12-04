@@ -1,0 +1,43 @@
+name: Unity
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["unity/**", "src/core/**", "src/content/**", "src/game/**", "tests/*.parity.ts", ".github/workflows/unity.yml"]
+  push:
+    branches: [main]
+    paths: ["unity/**", "src/core/**", "src/content/**", "src/game/**", "tests/*.parity.ts", ".github/workflows/unity.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unity-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Sem Unity: regenera as fixtures a partir do TypeScript, confere que estão commitadas
+  # e roda os testes de paridade da simulação C# no .NET (harness em unity/sim-harness).
+  sim-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "lts/*"
+          cache: npm
+      - run: npm ci
+      - run: npm run parity
+      - name: Fixtures e conteúdo gerado em dia
+        run: git diff --exit-code -- unity/Assets
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Testes de paridade (C#)
+        working-directory: unity/sim-harness/Harness
+        run: dotnet run -c Release
+      - name: Compilação do código Unity (Runtime + Editor) contra os stubs da API
+        working-directory: unity/sim-harness/UnityCheck
+        run: dotnet build -c Release

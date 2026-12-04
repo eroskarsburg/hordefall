@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Compila a simulação (Assets/Hordefall/Sim) fora da Unity, contra netstandard2.1 —
+    a mesma superfície de API que a Unity oferece. Se compila aqui, compila na Unity.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AssemblyName>Hordefall.Sim</AssemblyName>
+    <RootNamespace>Hordefall.Sim</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Assets/Hordefall/Sim/**/*.cs" />
+  </ItemGroup>
+</Project>

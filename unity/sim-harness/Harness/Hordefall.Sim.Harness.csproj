@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Roda os testes EditMode da simulação sem a Unity (no CI e localmente):
+      dotnet run (dentro de unity/sim-harness/Harness)
+    Os testes usam a API do NUnit. Aqui eles compilam contra um substituto mínimo (NUnitShim.cs),
+    para não depender de baixar pacotes; dentro da Unity usam o NUnit de verdade.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>Hordefall.Sim.Harness</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sim/Hordefall.Sim.csproj" />
+    <Compile Include="../../Assets/Hordefall/Tests/EditMode/**/*.cs" />
+    <Compile Include="NUnitShim.cs;Runner.cs" />
+  </ItemGroup>
+</Project>

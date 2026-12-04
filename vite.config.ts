@@ -6,7 +6,8 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: 'node',
     // `npm run sim` roda a simulação de balanceamento (lenta) em vez dos testes unitários.
-    include: mode === 'sim' ? ['tests/**/*.sim.ts'] : ['tests/**/*.test.ts'],
-    testTimeout: mode === 'sim' ? 600000 : 30000,
+    // `npm run parity` gera os valores de referência para os testes da versão Unity.
+    include: mode === 'sim' ? ['tests/**/*.sim.ts'] : mode === 'parity' ? ['tests/**/*.parity.ts'] : ['tests/**/*.test.ts'],
+    testTimeout: mode === 'sim' || mode === 'parity' ? 600000 : 30000,
   },
 }));
