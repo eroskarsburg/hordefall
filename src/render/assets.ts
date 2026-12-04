@@ -28,7 +28,8 @@ export const MODEL_FILES = [
   'kk/Skeleton_Minion.glb', 'kk/Skeleton_Rogue.glb', 'kk/Skeleton_Warrior.glb', 'kk/Skeleton_Mage.glb',
   'kk/Mage.glb', 'kk/Knight.glb', 'kk/Rogue.glb', 'kk/Rogue_Hooded.glb', 'kk/Barbarian.glb',
   // heróis adultos feitos no Blender (tools/blender/lowpoly.py)
-  'adult/renato.glb',
+  'adult/renato.glb', 'adult/kael.glb', 'adult/mira.glb', 'adult/brann.glb', 'adult/lys.glb', 'adult/ezra.glb', 'adult/duda.glb',
+  'adult/morgana.glb',
   // masmorra (KayKit)
   'dg/chest.glb', 'dg/chest_gold.glb', 'dg/torch_lit.glb', 'dg/candle_triple.glb', 'dg/pillar_decorated.glb',
   'dg/barrel_large.glb', 'dg/rubble_large.glb', 'dg/banner_patternA_red.glb', 'dg/sword_shield_broken.glb',
@@ -305,16 +306,24 @@ export interface HeroLook {
   outline?: boolean;
 }
 
+const MAGE_OPT = ['Spellbook', 'Spellbook_open', '1H_Wand', '2H_Staff'];
+const ROGUE_OPT = ['Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Knife', 'Throwable'];
+const KNIGHT_OPT = ['1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', '1H_Sword', '2H_Sword'];
+
+/**
+ * Heróis estilizados de ~5,5 cabeças (tools/blender/stylized.py). `height` é a altura da malha
+ * inteira (chapéu, laço e capuz incluídos): todos ficam com o alto da cabeça perto de 2,5.
+ */
 export const HERO_LOOKS: Record<string, HeroLook> = {
-  kael: { model: 'kk/Mage.glb', show: ['2H_Staff'], optional: ['Spellbook', 'Spellbook_open', '1H_Wand', '2H_Staff'], height: 2.3 },
-  mira: { model: 'kk/Mage.glb', show: ['1H_Wand', 'Spellbook_open'], optional: ['Spellbook', 'Spellbook_open', '1H_Wand', '2H_Staff'], tint: 0xffa090, height: 2.3 },
-  brann: { model: 'kk/Barbarian.glb', show: ['1H_Axe', 'Barbarian_Round_Shield'], optional: ['1H_Axe_Offhand', 'Barbarian_Round_Shield', '1H_Axe', '2H_Axe', 'Mug'], height: 2.4 },
-  lys: { model: 'kk/Rogue.glb', show: ['Knife', 'Knife_Offhand'], optional: ['Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Knife', 'Throwable'], height: 2.2 },
-  ezra: { model: 'kk/Knight.glb', show: ['2H_Sword'], optional: ['1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', '1H_Sword', '2H_Sword'], tint: 0xfff0d0, height: 2.35 },
-  duda: { model: 'kk/Rogue.glb', show: ['Knife', 'Throwable'], optional: ['Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Knife', 'Throwable'], recolor: 'goth', height: 2.15 },
-  // maior que os outros heróis (2,15–2,4)
-  renato: { model: 'adult/renato.glb', show: [], optional: ['1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', '1H_Sword', '2H_Sword'], height: 2.9, adult: true, dribble: true, outline: false },
-  morgana: { model: 'kk/Rogue_Hooded.glb', show: ['Knife'], optional: ['Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Knife', 'Throwable'], tint: 0xb89adf, height: 2.25 },
+  kael: { model: 'adult/kael.glb', show: ['2H_Staff'], optional: MAGE_OPT, height: 2.85, adult: true, outline: false },
+  mira: { model: 'adult/mira.glb', show: ['1H_Wand', 'Spellbook_open'], optional: MAGE_OPT, height: 2.52, adult: true, outline: false },
+  brann: { model: 'adult/brann.glb', show: ['1H_Axe', 'Barbarian_Round_Shield'], optional: ['1H_Axe_Offhand', 'Barbarian_Round_Shield', '1H_Axe', '2H_Axe', 'Mug'], height: 2.6, adult: true, outline: false },
+  lys: { model: 'adult/lys.glb', show: ['Knife', 'Knife_Offhand'], optional: ROGUE_OPT, height: 2.48, adult: true, outline: false },
+  ezra: { model: 'adult/ezra.glb', show: ['2H_Sword'], optional: KNIGHT_OPT, height: 2.52, adult: true, outline: false },
+  duda: { model: 'adult/duda.glb', show: ['Knife', 'Throwable'], optional: ROGUE_OPT, height: 2.45, adult: true, outline: false },
+  // maior que os outros heróis
+  renato: { model: 'adult/renato.glb', show: [], optional: KNIGHT_OPT, height: 2.9, adult: true, dribble: true, outline: false },
+  morgana: { model: 'adult/morgana.glb', show: ['Knife'], optional: ROGUE_OPT, height: 2.6, adult: true, outline: false },
 };
 
 const gothCache = new Map<string, THREE.Texture>();

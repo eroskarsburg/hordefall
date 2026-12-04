@@ -1,5 +1,5 @@
 // O herói na tela: modelo próprio (Renato: o low-poly do Blender com Correr/Pular/Deslizar; os demais:
-// KayKit, como em render/assets.ts → HERO_LOOKS), animação escolhida pelo estado do movimento.
+// os estilizados de tools/blender/stylized.py, como em render/assets.ts → HERO_LOOKS), animação escolhida pelo estado do movimento.
 // As poses são amostradas direto do clipe (AnimationClip.SampleAnimation), opcionalmente em degraus
 // de 12 quadros por segundo (o visual "choppy" do RetroAnimator).
 using System.Collections.Generic;
@@ -31,13 +31,14 @@ namespace Hordefall.View
 
         public static readonly Dictionary<string, HeroLook> Looks = new Dictionary<string, HeroLook>
         {
-            ["kael"] = new HeroLook { Model = "Models/kk/Mage", Show = new[] { "2H_Staff" }, Optional = MageOpt, Height = 2.3f },
-            ["mira"] = new HeroLook { Model = "Models/kk/Mage", Show = new[] { "1H_Wand", "Spellbook_open" }, Optional = MageOpt, Tint = 0xffa090, Height = 2.3f },
-            ["brann"] = new HeroLook { Model = "Models/kk/Barbarian", Show = new[] { "1H_Axe", "Barbarian_Round_Shield" }, Optional = new[] { "1H_Axe_Offhand", "Barbarian_Round_Shield", "1H_Axe", "2H_Axe", "Mug" }, Height = 2.4f },
-            ["lys"] = new HeroLook { Model = "Models/kk/Rogue", Show = new[] { "Knife", "Knife_Offhand" }, Optional = RogueOpt, Height = 2.2f },
-            ["ezra"] = new HeroLook { Model = "Models/kk/Knight", Show = new[] { "2H_Sword" }, Optional = KnightOpt, Tint = 0xfff0d0, Height = 2.35f },
-            ["duda"] = new HeroLook { Model = "Models/kk/Rogue", Show = new[] { "Knife", "Throwable" }, Optional = RogueOpt, Tint = 0xe8a0c8, Height = 2.15f },
-            ["morgana"] = new HeroLook { Model = "Models/kk/Rogue_Hooded", Show = new[] { "Knife" }, Optional = RogueOpt, Tint = 0xb89adf, Height = 2.25f },
+            // heróis estilizados de ~5,5 cabeças (tools/blender/stylized.py); Height = malha inteira
+            ["kael"] = new HeroLook { Model = "Models/adult/kael", Show = new[] { "2H_Staff" }, Optional = MageOpt, Height = 2.85f },
+            ["mira"] = new HeroLook { Model = "Models/adult/mira", Show = new[] { "1H_Wand", "Spellbook_open" }, Optional = MageOpt, Height = 2.52f },
+            ["brann"] = new HeroLook { Model = "Models/adult/brann", Show = new[] { "1H_Axe", "Barbarian_Round_Shield" }, Optional = new[] { "1H_Axe_Offhand", "Barbarian_Round_Shield", "1H_Axe", "2H_Axe", "Mug" }, Height = 2.6f },
+            ["lys"] = new HeroLook { Model = "Models/adult/lys", Show = new[] { "Knife", "Knife_Offhand" }, Optional = RogueOpt, Height = 2.48f },
+            ["ezra"] = new HeroLook { Model = "Models/adult/ezra", Show = new[] { "2H_Sword" }, Optional = KnightOpt, Height = 2.52f },
+            ["duda"] = new HeroLook { Model = "Models/adult/duda", Show = new[] { "Knife", "Throwable" }, Optional = RogueOpt, Height = 2.45f },
+            ["morgana"] = new HeroLook { Model = "Models/adult/morgana", Show = new[] { "Knife" }, Optional = RogueOpt, Height = 2.6f },
             // Renato: o modelo do Blender (1.942 triângulos, 21 ossos) com as três ações aprovadas
             ["renato"] = new HeroLook
             {
@@ -136,8 +137,11 @@ namespace Hordefall.View
             // altura: encaixa pela caixa do modelo na pose de repouso
             var b = new Bounds(inst.transform.position, Vector3.zero);
             bool any = false;
+            // só o corpo (malhas com esqueleto) conta para a altura, como na versão web; armas ficam de fora
+            bool skinned = inst.GetComponentInChildren<SkinnedMeshRenderer>() != null;
             foreach (var r in inst.GetComponentsInChildren<Renderer>())
             {
+                if (skinned && !(r is SkinnedMeshRenderer)) continue;
                 if (!any) { b = r.bounds; any = true; }
                 else b.Encapsulate(r.bounds);
             }

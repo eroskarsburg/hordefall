@@ -389,6 +389,9 @@ def renato():
 
 
 HEROES = {'renato': renato}
+# juntas por herói (sobrepõem J) e ganchos chamados logo após importar o esqueleto (armas etc.)
+HERO_J = {'renato': RENATO_J}
+PRE = {}
 
 
 # ---------------------------------------------------------------- pesos, pintura e exportação
@@ -700,8 +703,9 @@ def main():
     hf.reset()
     arm = hf.import_rig()
     weapons = [o for o in bpy.data.objects if o.type == 'MESH']
-    if hero == 'renato':
-        bb.J.update(RENATO_J)  # J (este módulo) é o mesmo dicionário
+    bb.J.update(HERO_J.get(hero, {}))  # J (este módulo) é o mesmo dicionário
+    if hero in PRE:
+        PRE[hero](arm)
     bb.rig_to_human(arm)
     bpy.context.view_layer.update()
     obs, extra = HEROES[hero]()
