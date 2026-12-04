@@ -321,7 +321,7 @@ export const HERO_LOOKS: Record<string, HeroLook> = {
   lys: { model: 'adult/lys.glb', show: ['Knife', 'Knife_Offhand'], optional: ROGUE_OPT, height: 2.48, adult: true, outline: false },
   ezra: { model: 'adult/ezra.glb', show: ['2H_Sword'], optional: KNIGHT_OPT, height: 2.52, adult: true, outline: false },
   duda: { model: 'adult/duda.glb', show: ['Knife', 'Throwable'], optional: ROGUE_OPT, height: 2.45, adult: true, outline: false },
-  // maior que os outros heróis
+  // maior que os outros heróis; o mesmo modelo detalhado da Unity (tools/blender/renato_web.py)
   renato: { model: 'adult/renato.glb', show: [], optional: KNIGHT_OPT, height: 2.9, adult: true, dribble: true, outline: false },
   morgana: { model: 'adult/morgana.glb', show: ['Knife'], optional: ROGUE_OPT, height: 2.6, adult: true, outline: false },
 };
@@ -437,16 +437,18 @@ function rigFrom(model: THREE.Object3D, animations: THREE.AnimationClip[], pose:
   const actions = new Map<string, THREE.AnimationAction>();
   for (const c of animations) actions.set(c.name.split('|').pop()!, mixer.clipAction(c));
   if (pose) pose.actions = actions;
+  // modelos só com clipes adultos (Renato detalhado): "Idle" do menu/retratos cai no Idle_Real
+  const get = (n: string) => actions.get(n) ?? (n === 'Idle' ? actions.get('Idle_Real') : undefined);
   const rig: HeroRig = {
     root,
     mixer,
     actions,
     current: 'Idle',
     play(name, fade = 0.18) {
-      if (name === rig.current && actions.get(name)?.isRunning()) return;
-      const next = actions.get(name);
+      if (name === rig.current && get(name)?.isRunning()) return;
+      const next = get(name);
       if (!next) return;
-      const prev = actions.get(rig.current);
+      const prev = get(rig.current);
       next.reset();
       if (name === 'Death_A' || name === 'Cheer') {
         next.setLoop(THREE.LoopOnce, 1);
@@ -457,6 +459,6 @@ function rigFrom(model: THREE.Object3D, animations: THREE.AnimationClip[], pose:
       rig.current = name;
     },
   };
-  actions.get('Idle')?.play();
+  get('Idle')?.play();
   return rig;
 }
