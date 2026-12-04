@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Node 22 (V8 12.4): o JsMath do C# reproduz a matemática desta V8. V8 mais novas mudaram
       # sin/cos/pow no último bit, o que mudaria as fixtures geradas.
       - uses: actions/setup-node@v4
