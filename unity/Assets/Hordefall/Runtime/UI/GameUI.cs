@@ -12,6 +12,7 @@ using Hordefall.View;
 using UnityEngine;
 using UnityEngine.UI;
 using B = Hordefall.Sim.Content.BalanceData;
+using Terrain = Hordefall.Sim.Game.Terrain; // UnityEngine também tem um Terrain
 
 namespace Hordefall.UI
 {

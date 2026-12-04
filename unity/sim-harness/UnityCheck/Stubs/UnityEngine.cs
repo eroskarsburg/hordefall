@@ -6,6 +6,8 @@ using System.Collections.Generic;
 
 namespace UnityEngine
 {
+    /// <summary>Existe no UnityEngine real: pega ambiguidade com Hordefall.Sim.Game.Terrain.</summary>
+    public class Terrain { }
     public class Object
     {
         public string name { get; set; }

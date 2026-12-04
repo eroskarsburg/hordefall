@@ -8,6 +8,7 @@ using Hordefall.Sim.Game;
 using UnityEngine;
 using static Hordefall.Sim.Game.Caps;
 using B = Hordefall.Sim.Content.BalanceData;
+using Terrain = Hordefall.Sim.Game.Terrain; // UnityEngine também tem um Terrain
 
 namespace Hordefall.View
 {
