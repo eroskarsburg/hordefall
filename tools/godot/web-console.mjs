@@ -3,9 +3,17 @@
 // Abre uma URL no Chrome headless via CDP e imprime as mensagens do console por N segundos.
 import { spawn } from 'node:child_process';
 const [url, secs = '120', shot = ''] = process.argv.slice(2);
-const chrome = spawn('google-chrome', ['--headless=new', '--no-sandbox', '--user-data-dir=/tmp/chrome-' + Date.now(), '--remote-debugging-port=9333', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--window-size=1280,720', 'about:blank'], { stdio: 'ignore' });
-await new Promise((r) => setTimeout(r, 2500));
-const targets = await (await fetch('http://127.0.0.1:9333/json')).json();
+const chrome = spawn(process.env.CHROME || 'google-chrome', ['--headless=new', '--no-sandbox', '--user-data-dir=/tmp/chrome-' + Date.now(), '--remote-debugging-port=9333', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--window-size=1280,720', 'about:blank'], { stdio: 'ignore' });
+let targets = null;
+for (let k = 0; k < 40 && !targets; k++) {
+  await new Promise((r) => setTimeout(r, 500));
+  try {
+    targets = await (await fetch('http://127.0.0.1:9333/json')).json();
+  } catch {
+    // o Chrome ainda está subindo
+  }
+}
+if (!targets) throw new Error('o Chrome não respondeu na porta 9333');
 const page = targets.find((t) => t.type === 'page');
 const ws = new WebSocket(page.webSocketDebuggerUrl);
 let id = 0;
