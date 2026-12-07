@@ -325,4 +325,4 @@ static func update(w, input: InputFrame, dt: float) -> void:
 	if input.ability: Abilities.use_ability(w)
 
 	var regen := p.stats.get_stat("regen")
-	if regen > 0.0: p.hp = minf(p.stats.get_stat("maxHp"), p.hp + regen * dt)
+	if regen > 0.0 and w.challenge != "no_heal": p.hp = minf(p.stats.get_stat("maxHp"), p.hp + regen * dt)

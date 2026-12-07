@@ -1,0 +1,16 @@
+#!/usr/bin/env python
+# Núcleo em C++ (GDExtension). Precisa do godot-cpp em native/godot-cpp (ou GODOT_CPP=caminho):
+#   git clone -b godot-4.5-stable https://github.com/godotengine/godot-cpp native/godot-cpp
+#   scons -C native platform=linux target=template_release
+import os
+
+cpp = os.environ.get("GODOT_CPP", "godot-cpp")
+env = SConscript(os.path.join(cpp, "SConstruct"))
+env.Append(CPPPATH=["src/"])
+# sem contração em FMA: o resultado precisa ser igual ao do GDScript, bit a bit
+env.Append(CCFLAGS=["-ffp-contract=off"] if env["platform"] != "windows" or env.get("use_mingw") else [])
+sources = Glob("src/*.cpp")
+lib = "../bin/libhordecore{}{}".format(env["suffix"], env["SHLIBSUFFIX"])
+if env["platform"] == "web":
+    lib = "../bin/libhordecore{}.wasm".format(env["suffix"])
+Default(env.SharedLibrary(lib, source=sources))

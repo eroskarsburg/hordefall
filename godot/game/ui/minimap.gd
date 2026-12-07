@@ -48,7 +48,7 @@ func _draw() -> void:
 	for s in w.terrain.shrines:
 		if s.used: continue
 		var v: Vector2 = to.call(s.x, s.z)
-		if inside.call(v): draw_circle(v, 4, Color("#40c4ff") if s.kind == "power" else (Color("#ffd740") if s.kind == "greed" else Color("#ff1744")))
+		if inside.call(v): draw_circle(v, 4, { "power": Color("#40c4ff"), "greed": Color("#ffd740"), "golden": Color("#ffab00") }.get(s.kind, Color("#ff1744")))
 	var font := UiKit.title_font
 	for l in w.terrain.lairs:
 		if l.state == 2: continue

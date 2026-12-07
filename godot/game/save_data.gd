@@ -28,6 +28,11 @@ static func default_save() -> Dictionary:
 		"nightmare": 0,
 		"nightmareSel": 0,
 		"runLog": [],
+		"unlocks": [],
+		"questsDone": [],
+		"counters": {},
+		"questBest": {},
+		"challengeSel": "",
 	}
 
 static func migrate(raw) -> Dictionary:
@@ -59,6 +64,11 @@ static func migrate(raw) -> Dictionary:
 		"nightmare": nm,
 		"nightmareSel": mini(int(r.get("nightmareSel", 0)), nm),
 		"runLog": log.slice(-30),
+		"unlocks": (r.get("unlocks", []) as Array).duplicate(),
+		"questsDone": (r.get("questsDone", []) as Array).duplicate(),
+		"counters": (r.get("counters", {}) as Dictionary).duplicate(),
+		"questBest": (r.get("questBest", {}) as Dictionary).duplicate(),
+		"challengeSel": str(r.get("challengeSel", "")),
 	}
 
 static func load_save() -> Dictionary:

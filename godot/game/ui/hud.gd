@@ -412,6 +412,12 @@ func update_hud(w: World, manual_aim: bool, dt: float) -> void:
 	if w.blood_moon > 0: st = "%s %ds" % ["ECLIPSE DE SANGUE" if w.stage > 1 else "LUA DE SANGUE", ceili(w.blood_moon)]
 	elif w.fog_t > 0: st = "NÉVOA %ds" % ceili(w.fog_t)
 	elif w.still_t >= 3: st = "A TERRA PUXA QUEM FICA PARADO"
+	elif w.bell_active: st = "SINO DO DESAFIO: %d ELITES" % w.bell_left
+	if w.megabonk and (w.difficulty > 0 or w.challenge != ""):
+		var extra := ""
+		if w.difficulty > 0: extra = "Dificuldade +%d%%" % roundi(w.difficulty * 100.0)
+		if w.challenge != "": extra += ("  ·  " if extra != "" else "") + "Desafio: " + Quests.challenge(w.challenge).name
+		st = (st + "\n" if st != "" else "") + extra
 	status.visible = st != ""
 	status.text = st
 	warn.visible = w.boss_warning > 0
@@ -506,6 +512,10 @@ func _prompt(w: World) -> String:
 		var s: Dictionary = w.terrain.sites[w.near_site]
 		if s.kind == "campfire": return "Fogueira: recuperando vida… (%d%%)" % roundi(s.charge / 0.6 * 100.0)
 		if s.kind == "merchant": return "[E] Mercador Encapuzado — trocar ouro por itens"
+		if s.kind == "angel": return "[E] Anjo de Pedra — escolha um item, de graça"
+		if s.kind == "cauldron": return "[E] Caldeirão da Bruxa — copie um item seu por ouro (%d usos)" % int(s.get("uses", 3))
+		if s.kind == "bell": return "[E] Sino do Desafio — chama uma onda de elites; vença e ganhe um relicário dourado"
+		if s.kind == "tomb": return "[E] Lápide Maldita — desperta um vilão (+10% de dificuldade, +✦20 ao vencer)"
 		return "[E] Altar de Sangue — sacrifique %d de vida por uma bênção" % roundi(p.stats.get_stat("maxHp") * 0.25)
 	if w.near_portal:
 		if w.portal_state == "open": return "[E] Atravessar o portal — %s" % ("próxima fase" if w.has_next_stage() else "fim")
@@ -520,20 +530,31 @@ func _prompt(w: World) -> String:
 		return ("Tomando o altar… %d%%" % roundi(near.charge / 3.0 * 100.0)) if near != null else "O chefe está protegido: tome os altares (%d restantes)" % left
 	if w.active_shrine >= 0:
 		var s: Dictionary = w.terrain.shrines[w.active_shrine]
-		var nm: String = { "power": "Santuário do Poder", "greed": "Santuário da Ganância", "curse": "Santuário Maldito" }[s.kind]
+		var nm: String = { "power": "Santuário do Poder", "greed": "Santuário da Ganância", "curse": "Santuário Maldito", "golden": "Santuário Dourado" }[s.kind]
 		return "%s… %d%%" % [nm, roundi(w.shrine_progress(w.active_shrine) * 100.0)]
 	return ""
 
 func _draw_orb() -> void:
 	var c := Vector2(75, 75)
 	var r := 70.0
-	hp_orb.draw_circle(c, r + 4, Color(0.05, 0.02, 0.04, 0.95))
-	hp_orb.draw_arc(c, r + 3, 0, TAU, 48, UiKit.GOLD_LINE, 3.0, true)
+	# moldura de ossos/espinhos (como o orbe da versão web)
+	for k in 12:
+		var a := TAU * k / 12.0 - PI / 2.0
+		var d := Vector2(cos(a), sin(a))
+		var side := Vector2(-d.y, d.x)
+		var tip := 13.0 if k % 3 == 0 else 8.0
+		hp_orb.draw_colored_polygon(PackedVector2Array([c + d * (r + 2) + side * 6.0, c + d * (r + 2 + tip), c + d * (r + 2) - side * 6.0]), Color("#d8c9a8"))
+	hp_orb.draw_circle(c, r + 5, Color(0.05, 0.02, 0.04, 0.95))
+	hp_orb.draw_arc(c, r + 4, 0, TAU, 64, Color("#8a6a3a"), 4.0, true)
+	hp_orb.draw_arc(c, r + 1.5, 0, TAU, 64, UiKit.GOLD_LINE, 1.5, true)
 	# líquido: preenchido de baixo para cima (fantasma atrasado por trás)
 	_fill_circle(c, r, _ghost, Color("#ffd0b0"))
 	_fill_circle(c, r, _hp_frac, Color("#c4001a").lerp(Color("#4cff8f"), _heal_glow))
 	if _shield > 0: hp_orb.draw_arc(c, r - 2, 0, TAU, 48, Color("#ffd54f", 0.4 + _shield * 0.5), 5.0, true)
 	hp_orb.draw_circle(c + Vector2(-22, -30), 14, Color(1, 1, 1, 0.12))
+	# gema de sangue embaixo
+	hp_orb.draw_colored_polygon(PackedVector2Array([c + Vector2(0, r - 4), c + Vector2(9, r + 6), c + Vector2(0, r + 16), c + Vector2(-9, r + 6)]), Color("#e8203a"))
+	hp_orb.draw_polyline(PackedVector2Array([c + Vector2(0, r - 4), c + Vector2(9, r + 6), c + Vector2(0, r + 16), c + Vector2(-9, r + 6), c + Vector2(0, r - 4)]), UiKit.GOLD_LINE, 1.5, true)
 
 func _fill_circle(c: Vector2, r: float, frac: float, col: Color) -> void:
 	if frac <= 0.0: return

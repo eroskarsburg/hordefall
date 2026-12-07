@@ -27,7 +27,7 @@ static func spawn_enemy(w, def_idx: int, x: float, z: float, elite: int = 0) -> 
 	if is_boss:
 		var kind := "boss" if def.behavior == "boss" else "mini"
 		var pm: float = w.power_minutes()
-		hp = B.TTK_TARGET[kind] * C.expected_dps(pm) * B.TTK_TARGET.focusShare[kind] * (1.0 + w.nightmare * B.NIGHTMARE.hp) * Scaling.boss_power_mult(w)
+		hp = B.TTK_TARGET[kind] * C.expected_dps(pm) * B.TTK_TARGET.focusShare[kind] * (1.0 + w.nightmare * B.NIGHTMARE.hp + w.difficulty) * Scaling.boss_power_mult(w)
 	elif lvl: hp *= Scaling.boss_power_mult(w) * (B.CHAMPION.hpMult if lvl == 2 else 1.0)
 	else: hp *= Scaling.adaptive_for(w, "hp")
 	e.maxHp[i] = hp; e.hp[i] = hp

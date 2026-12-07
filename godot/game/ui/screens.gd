@@ -134,6 +134,15 @@ func _nightmare_row(save: Dictionary) -> Control:
 		row.add_child(hint)
 	return row
 
+func _challenge_row(save: Dictionary) -> Control:
+	var row := UiKit.hbox(6, true)
+	row.add_child(UiKit.label("Desafio", 14, UiKit.GOLD, UiKit.title_font))
+	for c in Quests.CHALLENGES:
+		var b := UiKit.button(c.name, (func(k): return func(): h.set_challenge.call(k)).call(c.id), String(save.get("challengeSel", "")) == c.id, true)
+		b.tooltip_text = c.desc
+		row.add_child(b)
+	return row
+
 func chars(save: Dictionary, gallery: bool = false) -> void:
 	if not C.CHARACTER_BY_ID.has(sel_char): sel_char = "kael"
 	var p := UiKit.panel(1100)
@@ -174,7 +183,7 @@ func chars(save: Dictionary, gallery: bool = false) -> void:
 	var w: Dictionary = C.WEAPON_BY_ID[c.weapon]
 	var sheet := UiKit.hbox(18)
 	var art := TextureRect.new()
-	art.custom_minimum_size = Vector2(260, 330)
+	art.custom_minimum_size = Vector2(240, 290)
 	art.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -209,6 +218,7 @@ func chars(save: Dictionary, gallery: bool = false) -> void:
 	sheet.add_child(info)
 	v.add_child(sheet)
 	v.add_child(_nightmare_row(save))
+	v.add_child(_challenge_row(save))
 	var row := UiKit.hbox(10, true)
 	if unlocked: row.add_child(UiKit.button("Jogar com %s" % c.name, func(): h.play.call(c.id), true))
 	elif c.unlock.has("cost"):
@@ -237,13 +247,14 @@ func progress(save: Dictionary) -> void:
 	var p := UiKit.panel(1000)
 	var v := UiKit.vbox(10)
 	var tabs := UiKit.hbox(6, true)
-	for t in [["shop", "Santuário"], ["ach", "Conquistas"], ["bestiary", "Bestiário"]]:
+	for t in [["shop", "Santuário"], ["quests", "Missões"], ["ach", "Conquistas"], ["bestiary", "Bestiário"]]:
 		tabs.add_child(UiKit.button(t[1], (func(id): return func():
 			progress_tab = id
 			h.nav.call("progress")).call(t[0]), progress_tab == t[0], true))
 	v.add_child(tabs)
 	match progress_tab:
 		"ach": _achievements(v, save)
+		"quests": _quests(v, save)
 		"bestiary": _bestiary(v, save)
 		_: _shop(v, save)
 	v.add_child(UiKit.button("Voltar", _nav("menu"), false, true))
@@ -275,6 +286,51 @@ func _shop(v: VBoxContainer, save: Dictionary) -> void:
 		card.add_child(cv)
 		g.add_child(card)
 	v.add_child(UiKit.scroll(g, 520))
+
+## Missões (estilo Megabonk): cada feito libera um item ou arma, comprado depois com essência.
+func _quests(v: VBoxContainer, save: Dictionary) -> void:
+	var done: Array = save.get("questsDone", [])
+	v.add_child(UiKit.title("Missões"))
+	v.add_child(UiKit.label("%d/%d completas · ✦ %d de essência" % [done.size(), Quests.LIST.size(), int(save.essence)], 16, UiKit.ESSENCE, null, HORIZONTAL_ALIGNMENT_CENTER))
+	var list := UiKit.vbox(6)
+	for q in Quests.LIST:
+		var ok: bool = q.id in done
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", UiKit.box(Color(0.1, 0.08, 0.04, 0.95) if ok else Color(0.06, 0.05, 0.06, 0.9), UiKit.GOLD if ok else UiKit.LINE, 1, 6, 8))
+		var row := UiKit.hbox(12)
+		var reward: Control
+		if q.has("unlock"):
+			var is_w: bool = C.WEAPON_BY_ID.has(q.unlock)
+			reward = UiKit.icon("w" if is_w else "i", q.unlock, 44)
+			reward.tooltip_text = (C.WEAPON_BY_ID[q.unlock].name if is_w else C.ITEM_BY_ID[q.unlock].name)
+		else: reward = UiKit.label("✦", 30, UiKit.ESSENCE, null, HORIZONTAL_ALIGNMENT_CENTER)
+		reward.custom_minimum_size = Vector2(48, 48)
+		row.add_child(reward)
+		var info := UiKit.vbox(2)
+		info.custom_minimum_size.x = 520
+		info.add_child(UiKit.label(("★ " if ok else "") + q.name, 17, UiKit.BONE, UiKit.title_font))
+		info.add_child(UiKit.text(q.desc, 14))
+		var prog := minf(Quests.progress(q, save), q.goal)
+		var bar := ProgressBar.new()
+		bar.max_value = q.goal
+		bar.value = prog
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(320, 8)
+		info.add_child(bar)
+		var what := ""
+		if q.has("unlock"): what = "Libera: " + (C.WEAPON_BY_ID[q.unlock].name + " (arma)" if C.WEAPON_BY_ID.has(q.unlock) else C.ITEM_BY_ID[q.unlock].name)
+		else: what = "Recompensa: ✦%d" % int(q.reward)
+		info.add_child(UiKit.label("%d/%d · %s" % [int(prog), int(q.goal), what], 13, Color(0.8, 0.75, 0.7)))
+		row.add_child(info)
+		if q.has("unlock"):
+			if q.unlock in save.get("unlocks", []): row.add_child(UiKit.label("Liberado", 15, Color("#69f0ae"), UiKit.title_font))
+			else:
+				var b := UiKit.button("Desbloquear ✦%d" % int(q.cost), (func(id): return func(): h.buy_unlock.call(id)).call(q.id), false, true)
+				b.disabled = not ok or save.essence < q.cost
+				row.add_child(b)
+		card.add_child(row)
+		list.add_child(card)
+	v.add_child(UiKit.scroll(list, 500))
 
 func _achievements(v: VBoxContainer, save: Dictionary) -> void:
 	v.add_child(UiKit.title("Conquistas"))
@@ -607,8 +663,13 @@ func _focus_card(cards: Control) -> void:
 func merchant(w: World) -> void:
 	focus = mini(focus, w.options.size() - 1)
 	var v := UiKit.vbox(12)
-	v.add_child(UiKit.title("O Mercador Encapuzado", 38, Color("#d1b3ff")))
-	v.add_child(UiKit.label("“Ouro não serve para os mortos. Para você, ainda serve.” · Seu ouro: %d" % int(w.player.gold), 16, UiKit.BONE, null, HORIZONTAL_ALIGNMENT_CENTER))
+	var kind: String = w.terrain.sites[w.merchant_site].kind if w.merchant_site >= 0 and w.merchant_site < w.terrain.sites.size() else "merchant"
+	var titles := { "merchant": ["O Mercador Encapuzado", "“Ouro não serve para os mortos. Para você, ainda serve.”"],
+		"angel": ["O Anjo de Pedra", "“Escolha uma dádiva. Só uma.”"],
+		"cauldron": ["O Caldeirão da Bruxa", "“Jogue ouro no caldo e ele devolve uma cópia do que você já tem.”"] }
+	var tt: Array = titles.get(kind, titles.merchant)
+	v.add_child(UiKit.title(tt[0], 38, Color("#ffe082") if kind == "angel" else (Color("#b2ff59") if kind == "cauldron" else Color("#d1b3ff"))))
+	v.add_child(UiKit.label("%s · Seu ouro: %d" % [tt[1], int(w.player.gold)], 16, UiKit.BONE, null, HORIZONTAL_ALIGNMENT_CENTER))
 	var cards := UiKit.hbox(14, true)
 	for i in w.options.size():
 		var o: Dictionary = w.options[i]
@@ -616,13 +677,14 @@ func merchant(w: World) -> void:
 		var rc: Color = UiKit.RARITY_COLORS[int(d.rarity)]
 		var sold: bool = o.get("sold", false)
 		var can: bool = not sold and w.player.gold >= o.get("price", 0)
-		var price := UiKit.label("VENDIDO" if sold else "● %d" % int(o.price), 18, UiKit.GOLD if can else Color("#ff5252"), UiKit.title_font, HORIZONTAL_ALIGNMENT_CENTER)
+		var price := UiKit.label("VENDIDO" if sold else ("GRÁTIS" if o.price == 0 else "● %d" % int(o.price)), 18, UiKit.GOLD if can else Color("#ff5252"), UiKit.title_font, HORIZONTAL_ALIGNMENT_CENTER)
 		cards.add_child(_choice_card(i, rc, C.B.RARITY.names[int(d.rarity)], UiKit.icon("i", d.id, 72), d.name, "", [d.desc], price, sold))
 	v.add_child(cards)
 	var row := UiKit.hbox(10, true)
-	var rr := UiKit.button("↻ Novas ofertas (%d ouro) [R]" % int(C.B.MERCHANT.rerollCost), func(): h.reroll.call(), false, true)
-	rr.disabled = w.player.gold < C.B.MERCHANT.rerollCost
-	row.add_child(rr)
+	if kind == "merchant":
+		var rr := UiKit.button("↻ Novas ofertas (%d ouro) [R]" % int(C.B.MERCHANT.rerollCost), func(): h.reroll.call(), false, true)
+		rr.disabled = w.player.gold < C.B.MERCHANT.rerollCost
+		row.add_child(rr)
 	row.add_child(UiKit.button("Sair [X]", func(): h.skip.call(), false, true))
 	v.add_child(row)
 	_show("merchant", UiKit.center(v), true)
@@ -661,6 +723,9 @@ func results(d: Dictionary) -> void:
 	for id in d.new_achievements:
 		for a in C.ACHIEVEMENTS:
 			if a.id == id: v.add_child(UiKit.label("★ %s +✦%d" % [a.name, int(a.essence)], 17, Color("#69f0ae"), UiKit.title_font, HORIZONTAL_ALIGNMENT_CENTER))
+	for id in d.get("new_quests", []):
+		var q := Quests.by_id(id)
+		v.add_child(UiKit.label("✔ Missão: %s%s" % [q.name, (" — libera " + (C.WEAPON_BY_ID[q.unlock].name if C.WEAPON_BY_ID.has(q.unlock) else C.ITEM_BY_ID[q.unlock].name)) if q.has("unlock") else ""], 16, Color("#ffd54f"), UiKit.title_font, HORIZONTAL_ALIGNMENT_CENTER))
 	for id in d.unlocked_chars: v.add_child(UiKit.label("Novo herói: " + C.CHARACTER_BY_ID[id].name, 18, Color("#ff5252"), UiKit.title_font, HORIZONTAL_ALIGNMENT_CENTER))
 	var dmg := []
 	for k in s.damageByWeapon:

@@ -25,6 +25,10 @@ static var summon_idx := PackedInt32Array()
 static var _ready := false
 
 const SEP_CAP := 24
+## Velocidade desejada (comportamento) e quem anda neste tick, por índice de inimigo.
+static var move_vx := PackedFloat64Array()
+static var move_vz := PackedFloat64Array()
+static var moving := PackedByteArray()
 
 static func _ibuf(n: int) -> PackedInt32Array:
 	var b := PackedInt32Array()
@@ -39,6 +43,9 @@ static func ensure() -> void:
 	boss_like.resize(n)
 	glow.resize(n)
 	summon_idx.resize(n)
+	move_vx.resize(Stores.ENEMY_CAP)
+	move_vz.resize(Stores.ENEMY_CAP)
+	moving.resize(Stores.ENEMY_CAP)
 	for i in n:
 		var d: Dictionary = C.ENEMIES[i]
 		beh[i] = BEHAVIORS.find(d.behavior)
@@ -101,21 +108,6 @@ static func update_enemies(w, dt: float) -> void:
 	var dmg := e.dmg
 
 	var slots := e.s
-	# terreno em locais: altura e grade de obstáculos calculadas aqui mesmo (sem chamada por inimigo)
-	var hts := t.heights
-	var h_head := hash.head
-	var h_next := hash.next
-	var h_minx := hash.min_x
-	var h_minz := hash.min_z
-	var h_inv := hash.inv
-	var h_cols := hash.cols
-	var h_rows := hash.rows
-	var hn := t.n
-	var hmax := hn - 1.001
-	var mhalf := float(Terrain.MAP_HALF)
-	var grid := t.grid
-	var gcell := float(t.grid_cell)
-	var gcols := t.grid_cols
 	# o laço relê `count` a cada passo (como no TS): invocados neste tick também andam
 	var i := -1
 	while true:
@@ -259,7 +251,77 @@ static func update_enemies(w, dt: float) -> void:
 			vx = (mvx / ml) * sp
 			vz = (mvz / ml) * sp
 
-		# Separação (empurra vizinhos sobrepostos).
+		move_vx[i] = vx
+		move_vz[i] = vz
+		moving[i] = 1
+
+	if HordeCore.available():
+		HordeCore.move_enemies(w, dt, kb_decay, climb, wtime)
+	else:
+		_move_enemies(w, dt, kb_decay, climb, wtime)
+
+	# Dano de contato (depois de todos andarem).
+	var radius2 := e.radius
+	i = -1
+	while true:
+		i += 1
+		if i >= e.s.count: break
+		if not moving[i]: continue
+		moving[i] = 0
+		if not e.s.alive[i] or e.atkT[i] > 0: continue
+		var ti := e.type[i]
+		var pdx := px - e.x[i]
+		var pdz := pz - e.z[i]
+		var r := radius2[i]
+		var rr := r + pr
+		if pdx * pdx + pdz * pdz < rr * rr and absf(p.y - e.y[i]) < 2.0 + r:
+			e.atkT[i] = 1
+			if beh[ti] == B_BOMBER:
+				_explode_bomber(w, i)
+				continue
+			Combat.damage_player(w, e.dmg[i], C.ENEMIES[ti].name, e.elite[i] >= 1 or boss_like[ti] == 1)
+
+## Movimento (src/game/enemies.ts → moveEnemies): separação contra as posições do começo do tick
+## (px/pz), empurrão, escalada, obstáculos e altura. Versão GDScript; HordeCore faz o mesmo em C++.
+static func _move_enemies(w, dt: float, kb_decay: float, climb: float, wtime: float) -> void:
+	var e: Stores.EnemyStore = w.enemies
+	var t: Terrain = w.terrain
+	var hash: SpatialHash = w.hash
+	var alive := e.s.alive
+	var typ := e.type
+	var ex := e.x
+	var ey := e.y
+	var ez := e.z
+	var epx := e.px
+	var epz := e.pz
+	var radius := e.radius
+	var kbx := e.kbx
+	var kbz := e.kbz
+	var facing := e.facing
+	var phase := e.phase
+	var ph := float(Terrain.PLAY_HALF)
+	var hts := t.heights
+	var hn := t.n
+	var hmax := hn - 1.001
+	var mhalf := float(Terrain.MAP_HALF)
+	var grid := t.grid
+	var gcell := float(t.grid_cell)
+	var gcols := t.grid_cols
+	var h_head := hash.head
+	var h_next := hash.next
+	var h_minx := hash.min_x
+	var h_minz := hash.min_z
+	var h_inv := hash.inv
+	var h_cols := hash.cols
+	var h_rows := hash.rows
+	var mv := moving
+	var wvx := move_vx
+	var wvz := move_vz
+	for i in e.s.count:
+		if not mv[i] or not alive[i]: continue
+		var flyer := beh[typ[i]] == B_FLYER
+		var vx := wvx[i]
+		var vz := wvz[i]
 		var r := radius[i]
 		var xi := ex[i]
 		var zi := ez[i]
@@ -281,8 +343,8 @@ static func update_enemies(w, dt: float) -> void:
 					if seen >= SEP_CAP: break
 					seen += 1
 					if j != i and alive[j]:
-						var ox := xi - ex[j]
-						var oz := zi - ez[j]
+						var ox := xi - epx[j]
+						var oz := zi - epz[j]
 						var mn := r + radius[j]
 						var d2 := ox * ox + oz * oz
 						if d2 < mn * mn and d2 >= 1e-6:
@@ -301,40 +363,11 @@ static func update_enemies(w, dt: float) -> void:
 		var nx := xi + vx * dt
 		var nz := zi + vz * dt
 		# Inimigos escalam penhascos, mas devagar.
-		if b != B_FLYER:
+		if not flyer:
 			var sl := sqrt((nx - xi) * (nx - xi) + (nz - zi) * (nz - zi))
 			if sl > 1e-5:
-				# Terrain.height(nx, nz) e Terrain.height(xi, zi), em linha
-				var fx := nx + mhalf
-				var fz := nz + mhalf
-				if fx < 0.0: fx = 0.0
-				elif fx > hmax: fx = hmax
-				if fz < 0.0: fz = 0.0
-				elif fz > hmax: fz = hmax
-				var ix := int(fx)
-				var iz := int(fz)
-				var tx := fx - ix
-				var tz := fz - iz
-				var hi := iz * hn + ix
-				var ha := hts[hi]
-				var hb := hts[hi + 1]
-				var hc := hts[hi + hn]
-				var h1 := ha + (hb - ha) * tx + (hc - ha) * tz + (ha - hb - hc + hts[hi + hn + 1]) * tx * tz
-				fx = xi + mhalf
-				fz = zi + mhalf
-				if fx < 0.0: fx = 0.0
-				elif fx > hmax: fx = hmax
-				if fz < 0.0: fz = 0.0
-				elif fz > hmax: fz = hmax
-				ix = int(fx)
-				iz = int(fz)
-				tx = fx - ix
-				tz = fz - iz
-				hi = iz * hn + ix
-				ha = hts[hi]
-				hb = hts[hi + 1]
-				hc = hts[hi + hn]
-				var h0 := ha + (hb - ha) * tx + (hc - ha) * tz + (ha - hb - hc + hts[hi + hn + 1]) * tx * tz
+				var h1 := _h(hts, hn, hmax, mhalf, nx, nz)
+				var h0 := _h(hts, hn, hmax, mhalf, xi, zi)
 				if (h1 - h0) / sl > 1.0:
 					nx = xi + (nx - xi) * climb
 					nz = zi + (nz - zi) * climb
@@ -345,40 +378,29 @@ static func update_enemies(w, dt: float) -> void:
 				if t.push_out(nx, nz, r):
 					nx = t.out_x
 					nz = t.out_z
-		nx = clampf(nx, -ph, ph)
-		nz = clampf(nz, -ph, ph)
-		ex[i] = nx
-		ez[i] = nz
-		# Terrain.height(ex[i], ez[i]) em linha (lido do array float32, como no original)
-		var gfx := ex[i] + mhalf
-		var gfz := ez[i] + mhalf
-		if gfx < 0.0: gfx = 0.0
-		elif gfx > hmax: gfx = hmax
-		if gfz < 0.0: gfz = 0.0
-		elif gfz > hmax: gfz = hmax
-		var gix := int(gfx)
-		var giz := int(gfz)
-		var gtx := gfx - gix
-		var gtz := gfz - giz
-		var ghi := giz * hn + gix
-		var ga := hts[ghi]
-		var gb := hts[ghi + 1]
-		var gc := hts[ghi + hn]
-		var gh := ga + (gb - ga) * gtx + (gc - ga) * gtz + (ga - gb - gc + hts[ghi + hn + 1]) * gtx * gtz
-		ey[i] = gh + FLY_HEIGHT + sin(wtime * 2.0 + phase[i]) * 0.4 if b == B_FLYER else gh
+		ex[i] = clampf(nx, -ph, ph)
+		ez[i] = clampf(nz, -ph, ph)
+		var gh := _h(hts, hn, hmax, mhalf, ex[i], ez[i])
+		ey[i] = gh + FLY_HEIGHT + sin(wtime * 2.0 + phase[i]) * 0.4 if flyer else gh
 		if vx * vx + vz * vz > 0.05: facing[i] = atan2(vx, vz)
 
-		# Dano de contato.
-		if atk[i] <= 0:
-			var pdx := px - ex[i]
-			var pdz := pz - ez[i]
-			var rr := r + pr
-			if pdx * pdx + pdz * pdz < rr * rr and absf(p.y - ey[i]) < 2.0 + r:
-				atk[i] = 1
-				if b == B_BOMBER:
-					_explode_bomber(w, i)
-					continue
-				Combat.damage_player(w, dmg[i], C.ENEMIES[ti].name, elite[i] >= 1 or boss_like[ti] == 1)
+## Terrain.height com o array em mãos.
+static func _h(hts: PackedFloat32Array, hn: int, hmax: float, mhalf: float, x: float, z: float) -> float:
+	var fx := x + mhalf
+	var fz := z + mhalf
+	if fx < 0.0: fx = 0.0
+	elif fx > hmax: fx = hmax
+	if fz < 0.0: fz = 0.0
+	elif fz > hmax: fz = hmax
+	var ix := int(fx)
+	var iz := int(fz)
+	var tx := fx - ix
+	var tz := fz - iz
+	var hi := iz * hn + ix
+	var a := hts[hi]
+	var b := hts[hi + 1]
+	var c := hts[hi + hn]
+	return a + (b - a) * tx + (c - a) * tz + (a - b - c + hts[hi + hn + 1]) * tx * tz
 
 static func _explode_bomber(w, i: int) -> void:
 	var e: Stores.EnemyStore = w.enemies

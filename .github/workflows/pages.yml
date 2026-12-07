@@ -5,6 +5,8 @@ name: Deploy GitHub Pages
 on:
   push:
     branches: [main]
+  pull_request:
+    paths: ["godot/**", "src/**", "tools/godot/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -48,6 +50,16 @@ jobs:
       - run: npm ci
       - name: Assets, conteúdo, ícones e sons para o projeto Godot
         run: bash tools/godot/sync-assets.sh
+      - name: Núcleo em C++ (GDExtension) para Linux e Web
+        run: |
+          pip install scons
+          git clone -q --depth 1 -b godot-4.5-stable https://github.com/godotengine/godot-cpp godot/native/godot-cpp
+          scons -C godot/native platform=linux target=template_release -j4
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.20
+      - name: Núcleo em C++ para a Web (wasm, sem threads)
+        run: scons -C godot/native platform=web target=template_release threads=no -j4
       - name: Godot + modelos de exportação
         run: |
           base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
@@ -61,6 +73,7 @@ jobs:
         run: |
           godot --headless --import || true
           godot --headless --script res://tests/check_scripts.gd
+          godot --headless --script res://tests/hordecore_eq.gd
       - name: Teste de fumaça (telas, run, atos, arena, resultado)
         working-directory: godot
         run: timeout 600 godot --headless --script res://tests/smoke.gd
@@ -72,6 +85,11 @@ jobs:
         run: |
           mkdir -p build/web
           godot --headless --export-release "Web" build/web/index.html
+      - name: Medir a simulação na Web (Chrome)
+        run: |
+          (cd godot/build/web && python3 -m http.server 8765 > /dev/null 2>&1 &)
+          sleep 2
+          timeout 180 node tools/godot/web-console.mjs "http://localhost:8765/index.html?bench" 90 | grep -E "bench|exception|ERROR" || true
       - uses: actions/upload-artifact@v4
         with:
           name: godot-web
@@ -79,6 +97,7 @@ jobs:
 
   # monta o artefato do Pages (job separado: re-executar o deploy não duplica o artefato)
   site:
+    if: github.event_name != 'pull_request'
     needs: [web, godot]
     runs-on: ubuntu-latest
     steps:
@@ -96,6 +115,7 @@ jobs:
           path: site
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: site
     runs-on: ubuntu-latest
     environment:

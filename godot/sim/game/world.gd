@@ -61,6 +61,24 @@ var evolutions := 0
 var curse := 0
 var chests_opened := 0
 var max_gold := 0.0
+## Mecânicas no estilo Megabonk (Bonk): desligadas nas runs de paridade com a versão Three.js.
+var megabonk := false
+var challenge := ""
+var locked := {}
+var difficulty := 0.0
+var run_essence := 0.0
+var urns: Array = []
+var urns_broken := 0
+var chests_opened_total := 0
+var bell_active := false
+var bell_site := -1
+var bell_enemies: Array = []
+var bell_left := 0
+var bells_done := 0
+var tomb_boss := -1
+var tombs_done := 0
+var angels_used := 0
+var cauldrons_used := 0
 var damage_taken := 0.0
 var near_chest := -1
 var near_site := -1
@@ -182,6 +200,14 @@ func _init(cfg: Dictionary) -> void:
 	if relic == "whispering_skull": stats.add({ "stat": "xpGain", "pct": 0.15 })
 	ability_cd = 5
 	ability_cd_max = 5
+	megabonk = cfg.get("megabonk", false)
+	challenge = cfg.get("challenge", "")
+	locked = cfg.get("locked", {}).duplicate()
+	if challenge == "one_weapon":
+		for d in C.BASE_WEAPONS: locked[d.id] = true
+	for id in locked:
+		if C.WEAPON_BY_ID.has(id): banished[id] = true
+	if megabonk: Bonk.setup_map(self)
 
 # ---------------- Loop ----------------
 
@@ -236,6 +262,7 @@ func step(input: Player.InputFrame, dt: float = TICK) -> void:
 	_update_tracking(dt)
 	t0 = _toc("tracking", t0)
 	_update_interactables(input, dt)
+	if megabonk: Bonk.update(self, dt)
 	t0 = _toc("interact", t0)
 
 	# Level up: um instante de 'câmera lenta' antes das cartas.
@@ -421,9 +448,9 @@ func scaling_ctx() -> Dictionary:
 		"playerLevel": player.level,
 		"endlessSec": endless_sec(),
 		"waves": stage_def.waves,
-		"hpMult": stage_def.hpMult * (1.0 + nightmare * N.hp) * Scaling.adaptive_for(self, "hp"),
+		"hpMult": stage_def.hpMult * (1.0 + nightmare * N.hp + difficulty) * Scaling.adaptive_for(self, "hp"),
 		"powerOffsetSec": power_offset_sec(),
-		"dmgMult": stage_def.dmgMult * (1.0 + nightmare * N.dmg) * Scaling.adaptive_for(self, "dmg"),
+		"dmgMult": stage_def.dmgMult * (1.0 + nightmare * N.dmg + difficulty * 0.6) * Scaling.adaptive_for(self, "dmg"),
 	}
 
 ## Segundos de linha de poder vividos antes desta fase (a arena vem depois da última).
@@ -698,6 +725,7 @@ func open_merchant(idx: int) -> void:
 
 func _buy(index: int) -> void:
 	if index < 0 or index >= options.size(): return
+	if megabonk and Bonk.buy(self, index): return
 	var o: Dictionary = options[index]
 	if o.get("sold", false) or not o.has("price"): return
 	if player.gold < o.price:
@@ -712,6 +740,7 @@ func _buy(index: int) -> void:
 func _reroll_merchant() -> void:
 	if merchant_site < 0 or merchant_site >= terrain.sites.size(): return
 	var s: Dictionary = terrain.sites[merchant_site]
+	if s.kind != "merchant": return
 	if player.gold < C.B.MERCHANT.rerollCost: return
 	player.gold -= C.B.MERCHANT.rerollCost
 	s.offers = _roll_merchant_offers()
@@ -787,7 +816,9 @@ func open_chest(idx: int) -> void:
 
 	p.gold -= cost
 	# só baús pagos com ouro encarecem os próximos
-	if cost > 0: chests_opened += 1
+	if cost > 0:
+		chests_opened += 1
+		chests_opened_total += 1
 	fx.sfx("chest")
 	fx.burst(c.x, y + 1, c.z, 0xffd54f if c.kind == "gold" else (0xff1744 if c.kind == "blood" else 0xd7ccc8), 30, 8)
 
@@ -864,7 +895,7 @@ func _update_interactables(input: Player.InputFrame, dt: float) -> void:
 			if d < 4.5:
 				near_site = i
 				var mx := p.stats.get_stat("maxHp")
-				if p.hp < mx:
+				if p.hp < mx and challenge != "no_heal":
 					var heal := minf(minf(mx * SI.campfireHealPerSec * dt, mx - p.hp), s.charge * mx)
 					p.hp += heal
 					s.charge -= heal / mx
@@ -882,6 +913,7 @@ func _update_interactables(input: Player.InputFrame, dt: float) -> void:
 			var kind: String = sites[near_site].kind
 			if kind == "altar": use_altar(near_site)
 			elif kind == "merchant": open_merchant(near_site)
+			elif megabonk: Bonk.interact(self, near_site)
 		elif near_portal: use_portal()
 
 	# Arena: altares que quebram a proteção do chefe final (ficar dentro carrega).
@@ -919,27 +951,32 @@ func _update_interactables(input: Player.InputFrame, dt: float) -> void:
 			continue
 		active_shrine = i
 		s.charge += dt
-		if s.charge >= SI.shrineTime[s.kind]:
+		if s.charge >= SI.shrineTime.get(s.kind, SI.shrineTime.power * 1.5):
 			s.used = true
 			_activate_shrine(s.kind, s.x, s.z)
 
 func shrine_progress(i: int) -> float:
 	if i < 0 or i >= terrain.shrines.size(): return 0.0
 	var s: Dictionary = terrain.shrines[i]
-	return minf(1.0, s.charge / C.B.SITES.shrineTime[s.kind])
+	return minf(1.0, s.charge / C.B.SITES.shrineTime.get(s.kind, C.B.SITES.shrineTime.power * 1.5))
 
 func _activate_shrine(kind: String, x: float, z: float) -> void:
 	var SI: Dictionary = C.B.SITES
 	fx.sfx("shrine")
 	fx.burst(x, terrain.height(x, z) + 1, z, 0xb71c1c if kind == "curse" else 0x80d8ff, 40, 9)
-	if kind == "power":
-		options = Upgrades.roll_shrine_buffs(rng, player.stats.get_stat("luck"))
+	if kind == "power" or kind == "golden":
+		# Santuário Dourado (Bonk): as três bênçãos vêm com sorte altíssima (quase sempre lendárias)
+		options = Upgrades.roll_shrine_buffs(rng, player.stats.get_stat("luck") + (4.0 if kind == "golden" else 0.0))
 		state = "shrine"
 	elif kind == "greed":
 		var g := Js.round((SI.greedGold.base + time * SI.greedGold.perSec) * player.stats.get_stat("goldGain"))
 		player.gold += g
 		max_gold = maxf(max_gold, player.gold)
 		fx.toast("Santuário da Ganância: +%d de ouro… e eles ouviram." % int(g), "warn")
+		if megabonk:
+			difficulty += 0.05
+			run_essence += 3
+			fx.toast("Dificuldade +5% · +✦3", "warn")
 		var ring: String = stage_def.waves[0].mix[0].id
 		spawner.run_event(self, { "at": time, "type": "ring", "enemy": ring, "count": 20, "message": "" })
 	else:
@@ -1065,6 +1102,7 @@ func advance_stage() -> void:
 	_swarm_warned = false
 	portal_state = "idle"
 	terrain = Terrain.new(Rng.new(_seed ^ ((0x9e3779b9 * stage) & 0xFFFFFFFF)), stage)
+	if megabonk: Bonk.setup_map(self)
 	_reset_map()
 	var p := player
 	p.x = 0; p.px = 0
@@ -1122,4 +1160,13 @@ func summary() -> Dictionary:
 		"killsByEnemy": kills_by_enemy.duplicate(),
 		"killsByWeapon": kills_by.duplicate(),
 		"damageByWeapon": damage_by.duplicate(),
+		"urns": urns_broken,
+		"chests": chests_opened_total,
+		"bells": bells_done,
+		"angels": angels_used,
+		"cauldrons": cauldrons_used,
+		"tombs": tombs_done,
+		"difficultyPct": roundi(difficulty * 100.0),
+		"challenge": challenge,
+		"essenceBonus": run_essence,
 	}

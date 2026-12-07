@@ -310,7 +310,12 @@ func biome_at(x: float, z: float) -> String:
 	if a > 0.18: return "forest"
 	return "cemetery" if biome_noise.sample(x / 80.0 + 40.0, z / 80.0 + 11.0) > -0.05 else "ruins"
 
+## Versão da grade de obstáculos (o núcleo em C++ recebe uma cópia achatada quando muda).
+var obs_version := 0
+var obs_sent := -1
+
 func _insert_grid(idx: int, o: Obstacle) -> void:
+	obs_version += 1
 	var c := float(grid_cell)
 	var x0 := int(floor((o.x - o.r + MAP_HALF) / c))
 	var x1 := int(floor((o.x + o.r + MAP_HALF) / c))
@@ -403,3 +408,30 @@ static func arena_height(x: float, z: float) -> float:
 	var d := Js.hypot(x, z)
 	var ar: float = C.B.RUN.arenaRadius
 	return smoothstep(ar, ar + 6, d) * 14.0 + smoothstep(ar + 6, ar + 40, d) * 24.0
+
+## Grade de obstáculos achatada para o núcleo em C++: início de cada célula em `flat_grid_items`.
+func flat_grid_start() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	out.resize(grid.size() + 1)
+	var acc := 0
+	for k in grid.size():
+		out[k] = acc
+		acc += (grid[k] as PackedInt32Array).size()
+	out[grid.size()] = acc
+	return out
+
+func flat_grid_items() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for c in grid: out.append_array(c)
+	return out
+
+## x, z, r de cada obstáculo (em double, como no GDScript).
+func flat_obs() -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	out.resize(obstacles.size() * 3)
+	for k in obstacles.size():
+		var o := obstacles[k]
+		out[k * 3] = o.x
+		out[k * 3 + 1] = o.z
+		out[k * 3 + 2] = o.r
+	return out

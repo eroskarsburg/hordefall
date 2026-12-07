@@ -17,7 +17,6 @@ var t := 0.0
 var bolt_t := 3.0
 var flash := 0.0
 var on_thunder: Callable
-var _rain: Array = []  # [x, y, z]
 var _r := RandomNumberGenerator.new()
 
 const CANDLES := [Vector2(0, -10), Vector2(5, -10), Vector2(1.2, -18), Vector2(3.8, -18), Vector2(5.2, -2.5)]
@@ -97,7 +96,6 @@ func _ready() -> void:
 	md.position = Vector3(-30, 34, -90)
 	add_child(md)
 	vfx = Vfx.new(self)
-	for k in 220: _rain.append(Vector3((_r.randf() - 0.5) * 34.0, _r.randf() * 14.0, -12.0 + _r.randf() * 22.0))
 
 ## Peça estática na pose de repouso (escala absoluta como na web: altura do modelo × s).
 func _place(path: String, x: float, z: float, s: float, ry: float = 0.0, rx: float = 0.0, rz: float = 0.0, tint: int = -1) -> void:
@@ -148,8 +146,8 @@ func update(dt: float) -> void:
 		bolt_t = 4.0 + randf() * 6.0
 		flash = 1.0
 		var x := (randf() - 0.5) * 60.0
-		vfx.lightning(x, 40, -70, x + (randf() - 0.5) * 10.0, 0, -60, 0xc8d8ff)
-		vfx.lightning(x, 40, -70, x + (randf() - 0.5) * 18.0, 12, -64, 0xc8d8ff)
+		vfx.lightning(x, 40, -70, x + (randf() - 0.5) * 10.0, 0, -60, 0xc8d8ff, 4)
+		vfx.lightning(x, 40, -70, x + (randf() - 0.5) * 18.0, 12, -64, 0xc8d8ff, 2.5)
 		if on_thunder.is_valid(): get_tree().create_timer(0.3 + randf() * 0.6).timeout.connect(on_thunder)
 	flash = maxf(0.0, flash - dt * 3.5)
 	var f := flash * (0.6 + randf() * 0.4)
@@ -157,24 +155,12 @@ func update(dt: float) -> void:
 		env.ambient_light_energy = 0.7 + f * 2.5
 		env.background_color = Color(0.027 + f * 0.25, 0.031 + f * 0.27, 0.05 + f * 0.33)
 		env.fog_light_color = env.background_color
-	vfx.begin(t, cam.global_transform.basis)
-	# chuva
-	var rc := Color("#9fb4d8")
-	rc.a = 0.35
-	for i in _rain.size():
-		var p: Vector3 = _rain[i]
-		p.y -= 32.0 * dt
-		p.x -= 2.0 * dt
-		if p.y < 0.0: p = Vector3((randf() - 0.5) * 34.0, 14.0, -12.0 + randf() * 22.0)
-		_rain[i] = p
-		vfx.axis(Vfx.CELL_SPARK, p.x, p.y, p.z, 0.06, 0.6, -0.06, -1.0, 0.0, rc, 1.0)
-	if randf() < 0.4: vfx.spawn((randf() - 0.5) * 20.0, 6.0, -10.0 + randf() * 14.0, 0x9a9aa8, 1, 0.4, Vfx.CELL_DOT, 0.1, -0.1, 6.0)
-	for c in CANDLES:
-		var gc := Color("#ffb74d")
-		gc.a = 0.55
-		vfx.bill(Vfx.CELL_DOT, c.x, 0.9, c.y, 1.2 + sin(t * 9.0 + c.x) * 0.1, 0.0, gc, 1.2)
-	for x in [-0.7, 5.7]:
-		var fc := Color("#ff9e40")
-		fc.a = 0.9
-		vfx.bill(Vfx.CELL_FLAME, x, 2.55, -10.55, 0.9 + sin(t * 11.0 + x) * 0.12, sin(t * 5.0 + x) * 0.15, fc, 1.4)
+	# chuva, cinzas e névoa (menuScene.ts)
+	vfx.begin(t)
+	for k in 9:
+		vfx.fx.emit(Vfx.SPARK, Vfx.P_ADD | Vfx.P_STRETCH, (randf() - 0.5) * 34.0, 14, -12.0 + randf() * 22.0, -2, -32, 0, 0.6, 0.06, 0.06, 0x9fb4d8, 0x9fb4d8, 0.35)
+	if randf() < 0.4: vfx.fx.emit(Vfx.GLOW, 0, (randf() - 0.5) * 20.0, 6, -10.0 + randf() * 14.0, 0.3, -0.6, 0, 6, 0.12, 0.08, 0x9a9aa8, 0x9a9aa8, 0.6)
+	if randf() < 0.06: vfx.fx.emit(Vfx.SMOKE, 0, (randf() - 0.5) * 24.0, 0.6, -14.0 + randf() * 18.0, 0.25, 0, 0, 9, 6, 11, 0x5a6478, 0x2a3040, 0.16, 0, 0, 0)
+	for c in CANDLES: vfx.add.bill(Vfx.GLOW, c.x, 0.9, c.y, 1.2 + sin(t * 9.0 + c.x) * 0.1, 0, 0xffb74d, 0.55, 1.2)
+	for x in [-0.7, 5.7]: vfx.add.bill(Vfx.FLAME, x, 2.55, -10.55, 0.9 + sin(t * 11.0 + x) * 0.12, sin(t * 5.0 + x) * 0.15, 0xff9e40, 0.9, 1.4)
 	vfx.end(dt)

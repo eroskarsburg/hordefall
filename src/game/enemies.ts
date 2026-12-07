@@ -5,13 +5,18 @@ import { ENEMIES, ENEMY_INDEX, isBossLike } from '../content/enemies';
 import { enemySpeedMult } from './items';
 import { damagePlayer, hitEnemy, killEnemy, spawnArea, spawnEnemy, spawnEnemyShot } from './combat';
 import { PLAYER_RADIUS } from './player';
-import { AR_TELEGRAPH } from './stores';
+import { AR_TELEGRAPH, ENEMY_CAP } from './stores';
 import { PLAY_HALF } from './terrain';
 import type { World } from './world';
 
 const FLY_HEIGHT = 2.4;
 const sepBuf = new Int32Array(24);
 const tmp = { x: 0, z: 0 };
+/** Velocidade desejada (comportamento) e quem anda neste tick, por índice de inimigo. */
+const moveVx = new Float64Array(ENEMY_CAP);
+const moveVz = new Float64Array(ENEMY_CAP);
+const moving = new Uint8Array(ENEMY_CAP);
+const BEHAVIOR_FLYER = ENEMIES.map((d) => d.behavior === 'flyer');
 
 export function updateEnemies(w: World, dt: number): void {
   const e = w.enemies;
@@ -185,16 +190,57 @@ export function updateEnemies(w: World, dt: number): void {
       vz = (mvz / ml) * sp;
     }
 
-    // Separação (empurra vizinhos sobrepostos).
+    moveVx[i] = vx;
+    moveVz[i] = vz;
+    moving[i] = 1;
+  }
+
+  moveEnemies(w, dt, kbDecay);
+
+  // Dano de contato (depois de todos andarem).
+  for (let i = 0; i < e.s.count; i++) {
+    if (!moving[i]) continue;
+    moving[i] = 0;
+    if (!e.s.alive[i] || e.atkT[i] > 0) continue;
+    const def = ENEMIES[e.type[i]];
+    const pdx = p.x - e.x[i];
+    const pdz = p.z - e.z[i];
+    const rr = e.radius[i] + PLAYER_RADIUS;
+    if (pdx * pdx + pdz * pdz < rr * rr && Math.abs(p.y - e.y[i]) < 2 + e.radius[i]) {
+      e.atkT[i] = 1;
+      if (def.behavior === 'bomber') {
+        explodeBomber(w, i);
+        continue;
+      }
+      damagePlayer(w, e.dmg[i], def.name, e.elite[i] >= 1 || isBossLike(def));
+    }
+  }
+}
+
+/**
+ * Movimento: separação, empurrão, escalada, obstáculos e altura. A separação usa as posições do
+ * começo do tick (px/pz) dos vizinhos, então o resultado não depende da ordem dos inimigos
+ * (a versão Godot faz este passo em C++ quando a extensão está disponível).
+ */
+function moveEnemies(w: World, dt: number, kbDecay: number): void {
+  const e = w.enemies;
+  const t = w.terrain;
+  for (let i = 0; i < e.s.count; i++) {
+    if (!moving[i] || !e.s.alive[i]) continue;
+    const flyer = BEHAVIOR_FLYER[e.type[i]];
+    let vx = moveVx[i];
+    let vz = moveVz[i];
     const r = e.radius[i];
-    const n = w.hash.query(e.x[i], e.z[i], r * 2 + 0.6, sepBuf);
+    const xi = e.x[i];
+    const zi = e.z[i];
+    const n = w.hash.query(xi, zi, r * 2 + 0.6, sepBuf);
     let sx = 0;
     let sz = 0;
     for (let k = 0; k < n; k++) {
       const j = sepBuf[k];
       if (j === i || !e.s.alive[j]) continue;
-      const ox = e.x[i] - e.x[j];
-      const oz = e.z[i] - e.z[j];
+      const ox = xi - e.px[j];
+      const oz = zi - e.pz[j];
       const min = r + e.radius[j];
       const d2 = ox * ox + oz * oz;
       if (d2 >= min * min || d2 < 1e-6) continue;
@@ -208,40 +254,25 @@ export function updateEnemies(w: World, dt: number): void {
     e.kbx[i] *= kbDecay;
     e.kbz[i] *= kbDecay;
 
-    let nx = e.x[i] + vx * dt;
-    let nz = e.z[i] + vz * dt;
+    let nx = xi + vx * dt;
+    let nz = zi + vz * dt;
     // Inimigos escalam penhascos, mas devagar: subir num platô dá fôlego, não imunidade.
-    if (def.behavior !== 'flyer') {
-      const sl = Math.hypot(nx - e.x[i], nz - e.z[i]);
-      if (sl > 1e-5 && (t.height(nx, nz) - t.height(e.x[i], e.z[i])) / sl > 1.0) {
-        nx = e.x[i] + (nx - e.x[i]) * PLAYER.enemyClimb;
-        nz = e.z[i] + (nz - e.z[i]) * PLAYER.enemyClimb;
+    if (!flyer) {
+      const sl = Math.hypot(nx - xi, nz - zi);
+      if (sl > 1e-5 && (t.height(nx, nz) - t.height(xi, zi)) / sl > 1.0) {
+        nx = xi + (nx - xi) * PLAYER.enemyClimb;
+        nz = zi + (nz - zi) * PLAYER.enemyClimb;
       }
-    }
-    if (def.behavior !== 'flyer' && t.pushOut(nx, nz, r, tmp)) {
-      nx = tmp.x;
-      nz = tmp.z;
+      if (t.pushOut(nx, nz, r, tmp)) {
+        nx = tmp.x;
+        nz = tmp.z;
+      }
     }
     e.x[i] = clamp(nx);
     e.z[i] = clamp(nz);
     const gh = t.height(e.x[i], e.z[i]);
-    e.y[i] = def.behavior === 'flyer' ? gh + FLY_HEIGHT + Math.sin(w.time * 2 + e.phase[i]) * 0.4 : gh;
+    e.y[i] = flyer ? gh + FLY_HEIGHT + Math.sin(w.time * 2 + e.phase[i]) * 0.4 : gh;
     if (vx * vx + vz * vz > 0.05) e.facing[i] = Math.atan2(vx, vz);
-
-    // Dano de contato.
-    if (e.atkT[i] <= 0) {
-      const pdx = p.x - e.x[i];
-      const pdz = p.z - e.z[i];
-      const rr = r + PLAYER_RADIUS;
-      if (pdx * pdx + pdz * pdz < rr * rr && Math.abs(p.y - e.y[i]) < 2 + r) {
-        e.atkT[i] = 1;
-        if (def.behavior === 'bomber') {
-          explodeBomber(w, i);
-          continue;
-        }
-        damagePlayer(w, e.dmg[i], def.name, e.elite[i] >= 1 || isBossLike(def));
-      }
-    }
   }
 }
 
