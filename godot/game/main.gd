@@ -779,7 +779,7 @@ static func bench_sim(n: int, detail: bool = false):
 		if detail:
 			for k in w.timings: sums[k] = sums.get(k, 0.0) + w.timings[k]
 	var ms := (Time.get_ticks_usec() - t0) / 1000.0 / 600.0
-	var text := "[bench] %s · inimigos vivos %d · %.2f ms por passo (%.0f%% de um quadro de 16,7 ms)" % [OS.get_name(), w.enemies.s.alive_count, ms, ms / 16.67 * 100.0]
+	var text := "[bench] %s%s · inimigos vivos %d · %.2f ms por passo (%.0f%% de um quadro de 16,7 ms)" % [OS.get_name(), " + C++" if HordeCore.available() else " (só GDScript)", w.enemies.s.alive_count, ms, ms / 16.67 * 100.0]
 	if not detail: return text
 	var parts := ""
 	var keys := sums.keys()
