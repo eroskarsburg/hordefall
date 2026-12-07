@@ -737,7 +737,8 @@ func _process(_delta: float) -> void:
 	else: hud.debug_lbl.visible = false
 
 ## Custo da simulação por passo com a horda forçada a `n` inimigos (?bench; tests/bench.gd).
-static func bench_sim(n: int) -> String:
+## Com `detail`, devolve { text, ms, parts } (tempo médio por sistema).
+static func bench_sim(n: int, detail: bool = false):
 	var w := World.new({ "seed": 7, "character": C.CHARACTER_BY_ID.kael })
 	w.god_mode = true
 	w.spawner.stress_target = n
@@ -746,14 +747,24 @@ static func bench_sim(n: int) -> String:
 	for i in 600:
 		w.step(inp)
 		if w.state != "playing": w.choose(0)
+	w.profile = detail
+	var sums := {}
 	var t0 := Time.get_ticks_usec()
 	for i in 600:
 		inp.mx = sin(i * 0.01)
 		inp.mz = cos(i * 0.013)
 		w.step(inp)
 		if w.state != "playing": w.choose(0)
+		if detail:
+			for k in w.timings: sums[k] = sums.get(k, 0.0) + w.timings[k]
 	var ms := (Time.get_ticks_usec() - t0) / 1000.0 / 600.0
-	return "[bench] %s · inimigos vivos %d · %.2f ms por passo (%.0f%% de um quadro de 16,7 ms)" % [OS.get_name(), w.enemies.s.alive_count, ms, ms / 16.67 * 100.0]
+	var text := "[bench] %s · inimigos vivos %d · %.2f ms por passo (%.0f%% de um quadro de 16,7 ms)" % [OS.get_name(), w.enemies.s.alive_count, ms, ms / 16.67 * 100.0]
+	if not detail: return text
+	var parts := ""
+	var keys := sums.keys()
+	keys.sort_custom(func(a, b): return sums[a] > sums[b])
+	for k in keys: parts += "%s %.2f  " % [k, sums[k] / 600.0]
+	return { "text": text, "ms": ms, "parts": parts }
 
 # ---------------------------------------------------------------- painel de desenvolvedor (F4 ou ?dev)
 

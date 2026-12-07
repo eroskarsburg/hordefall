@@ -230,11 +230,13 @@ func step(input: Player.InputFrame, dt: float = TICK) -> void:
 	Entities.update_areas(self, dt)
 	t0 = _toc("areas", t0)
 	_flush_deferred()
-	t0 = _tic()
+	t0 = _toc("deferred", t0)
 	Entities.update_pickups(self, dt)
 	t0 = _toc("pickups", t0)
 	_update_tracking(dt)
+	t0 = _toc("tracking", t0)
 	_update_interactables(input, dt)
+	t0 = _toc("interact", t0)
 
 	# Level up: um instante de 'câmera lenta' antes das cartas.
 	if state == "playing" and pending_levels > 0:

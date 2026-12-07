@@ -1,16 +1,19 @@
 class_name SpatialHash
 extends RefCounted
 ## Grade de hash espacial reconstruída a cada tick (src/core/spatial.ts).
+## Listas encadeadas por célula (head/next) e só as células ocupadas são limpas: o mapa tem ~30 mil
+## células e varrê-las inteiras a cada tick custava ~0,5 ms em GDScript. A ordem dos resultados é a
+## mesma da versão TS (células linha a linha; dentro da célula, índices crescentes).
 
 var cell_size: float
 var min_x: float
 var min_z: float
 var cols: int
 var rows: int
-var cell_start: PackedInt32Array
-var cursor: PackedInt32Array
-var items: PackedInt32Array
-var cell_of: PackedInt32Array
+var head: PackedInt32Array
+var next: PackedInt32Array
+var used: PackedInt32Array
+var used_n := 0
 var inv: float
 
 func _init(cs: float, mx: float, mz: float, width: float, depth: float, capacity: int) -> void:
@@ -19,11 +22,10 @@ func _init(cs: float, mx: float, mz: float, width: float, depth: float, capacity
 	min_z = mz
 	cols = int(ceil(width / cs))
 	rows = int(ceil(depth / cs))
-	var cells := cols * rows
-	cell_start.resize(cells + 1)
-	cursor.resize(cells + 1)
-	items.resize(capacity)
-	cell_of.resize(capacity)
+	head.resize(cols * rows)
+	head.fill(-1)
+	next.resize(capacity)
+	used.resize(capacity)
 	inv = 1.0 / cs
 
 func _cell_index(x: float, z: float) -> int:
@@ -36,21 +38,35 @@ func _cell_index(x: float, z: float) -> int:
 	return cz * cols + cx
 
 func build(count: int, xs: PackedFloat32Array, zs: PackedFloat32Array, alive: PackedByteArray) -> void:
-	cell_start.fill(0)
-	for i in count:
-		if not alive[i]:
-			cell_of[i] = -1
-			continue
-		var c := _cell_index(xs[i], zs[i])
-		cell_of[i] = c
-		cell_start[c + 1] += 1
-	for c in range(1, cell_start.size()): cell_start[c] += cell_start[c - 1]
-	cursor = cell_start.duplicate()
-	for i in count:
-		var c := cell_of[i]
-		if c < 0: continue
-		items[cursor[c]] = i
-		cursor[c] += 1
+	var hd := head
+	var nx := next
+	var us := used
+	for k in used_n: hd[us[k]] = -1
+	var un := 0
+	var mx := min_x
+	var mz := min_z
+	var iv := inv
+	var cl := cols
+	var rw := rows
+	# de trás para a frente: cada célula fica com os índices em ordem crescente
+	var i := count - 1
+	while i >= 0:
+		if alive[i]:
+			var cx := int(floor((xs[i] - mx) * iv))
+			var cz := int(floor((zs[i] - mz) * iv))
+			if cx < 0: cx = 0
+			elif cx >= cl: cx = cl - 1
+			if cz < 0: cz = 0
+			elif cz >= rw: cz = rw - 1
+			var c := cz * cl + cx
+			var h := hd[c]
+			if h < 0:
+				us[un] = c
+				un += 1
+			nx[i] = h
+			hd[c] = i
+		i -= 1
+	used_n = un
 
 ## Preenche `out` com índices nas células que tocam o círculo; retorna a quantidade.
 func query(x: float, z: float, r: float, out: PackedInt32Array) -> int:
@@ -60,12 +76,19 @@ func query(x: float, z: float, r: float, out: PackedInt32Array) -> int:
 	var z1 := mini(rows - 1, int(floor((z + r - min_z) * inv)))
 	var n := 0
 	var cap := out.size()
-	for cz in range(z0, z1 + 1):
-		for cx in range(x0, x1 + 1):
-			var c := cz * cols + cx
-			var e := cell_start[c + 1]
-			for k in range(cell_start[c], e):
+	var hd := head
+	var nx := next
+	var cz := z0
+	while cz <= z1:
+		var c := cz * cols + x0
+		var ce := cz * cols + x1
+		while c <= ce:
+			var j := hd[c]
+			while j >= 0:
 				if n >= cap: return n
-				out[n] = items[k]
+				out[n] = j
 				n += 1
+				j = nx[j]
+			c += 1
+		cz += 1
 	return n
