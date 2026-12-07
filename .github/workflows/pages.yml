@@ -1,8 +1,6 @@
 name: Deploy GitHub Pages
 
-# Publica a versão web (Three.js) na raiz e a versão Unity WebGL em /unity/.
-# O build do Unity roda no GameCI e precisa dos segredos UNITY_LICENSE, UNITY_EMAIL e UNITY_PASSWORD;
-# sem eles, /unity/ mostra um aviso e a versão web é publicada normalmente.
+# Publica a versão web (Three.js) na raiz e a versão Godot (exportação Web) em /godot/.
 
 on:
   push:
@@ -36,53 +34,49 @@ jobs:
           name: web
           path: dist
 
-  unity:
+  godot:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
     env:
-      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-      HAS_LICENSE: ${{ secrets.UNITY_LICENSE != '' }}
+      GODOT_VERSION: "4.7"
     steps:
       - uses: actions/checkout@v4
-      - name: Libera espaço em disco (a imagem do editor tem ~8 GB)
-        if: env.HAS_LICENSE == 'true'
-        uses: jlumbroso/free-disk-space@v1.3.1
+      - uses: actions/setup-node@v4
         with:
-          tool-cache: false
-          android: true
-          dotnet: false
-          haskell: true
-          large-packages: false
-      - uses: actions/cache@v4
-        if: env.HAS_LICENSE == 'true'
-        with:
-          path: unity/Library
-          key: Library-WebGL-${{ hashFiles('unity/Assets/**', 'unity/Packages/**', 'unity/ProjectSettings/**') }}
-          restore-keys: Library-WebGL-
-      - name: Build WebGL (GameCI)
-        if: env.HAS_LICENSE == 'true'
-        uses: game-ci/unity-builder@v4
-        with:
-          projectPath: unity
-          unityVersion: 6000.3.8f1
-          targetPlatform: WebGL
-          buildMethod: Hordefall.EditorTools.BuildScript.BuildWebGL
-      - name: Aviso (sem licença do Unity)
-        if: env.HAS_LICENSE != 'true'
+          node-version: "lts/*"
+          cache: npm
+      - run: npm ci
+      - name: Assets, conteúdo, ícones e sons para o projeto Godot
+        run: bash tools/godot/sync-assets.sh
+      - name: Godot + modelos de exportação
         run: |
-          echo "::warning::Segredos UNITY_LICENSE/UNITY_EMAIL/UNITY_PASSWORD ausentes: /unity/ vai mostrar um aviso."
-          mkdir -p unity/build/WebGL
-          cp tools/pages/unity-pending.html unity/build/WebGL/index.html
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q godot.zip && mv Godot_v*_linux.x86_64 /usr/local/bin/godot
+          dest="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest" && unzip -q templates.tpz && mv templates/* "$dest/"
+      - name: Importar e checar scripts
+        working-directory: godot
+        run: |
+          godot --headless --import || true
+          godot --headless --script res://tests/check_scripts.gd
+      - name: Teste de fumaça (telas, run, atos, arena, resultado)
+        working-directory: godot
+        run: timeout 600 godot --headless --script res://tests/smoke.gd
+      - name: Exportar para a Web
+        working-directory: godot
+        run: |
+          mkdir -p build/web
+          godot --headless --export-release "Web" build/web/index.html
       - uses: actions/upload-artifact@v4
         with:
-          name: unity-webgl
-          path: unity/build/WebGL
+          name: godot-web
+          path: godot/build/web
 
-  # junta web + Unity num único artefato do Pages (job separado: re-executar o deploy não duplica o artefato)
+  # monta o artefato do Pages (job separado: re-executar o deploy não duplica o artefato)
   site:
-    needs: [web, unity]
+    needs: [web, godot]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -91,8 +85,8 @@ jobs:
           path: site
       - uses: actions/download-artifact@v4
         with:
-          name: unity-webgl
-          path: site/unity
+          name: godot-web
+          path: site/godot
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -1,23 +1,31 @@
-; Hordefall em Godot 4 (protótipo de personagem: Renato Clark Gaucho)
+; Hordefall — versão Godot 4 (GDScript). A simulação em sim/ é um porte fiel de src/game da
+; versão web; a apresentação (render, áudio, UI) fica em game/.
 config_version=5
 
 [application]
 
-config/name="Hordefall (Godot 4)"
+config/name="Hordefall"
+config/description="Sobreviva à horda até o amanhecer."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
+boot_splash/bg_color=Color(0.027, 0.024, 0.039, 1)
+boot_splash/show_image=false
 
 [display]
 
-window/size/viewport_width=960
-window/size/viewport_height=600
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/vsync/vsync_mode=1
 
-[physics]
+[input_devices]
 
-common/physics_ticks_per_second=60
+pointing/emulate_touch_from_mouse=false
 
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 anti_aliasing/quality/msaa_3d=2
+textures/vram_compression/import_etc2_astc=true
