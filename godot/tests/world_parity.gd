@@ -113,8 +113,9 @@ func run_scenario(s: Dictionary, max_ticks: int = -1) -> Dictionary:
 	var ms := (Time.get_ticks_usec() - t0) / 1000.0 / maxi(1, ticks)
 	return { "snaps": snaps, "ms": ms }
 
-## Campos comparados (índices em `fields`) e o quanto podem diferir no fim (relativo).
-const END_FIELDS := { "p.level": 0.25, "p.kills": 0.35, "enemies": 0.5, "weapons": 0.0, "stage": 0.0 }
+## Uma run longa pode se separar por caos, mas tem de andar junto por pelo menos isto (ticks).
+const MIN_TOGETHER := 1800
+const DISCRETE := ["state", "stage", "p.level", "p.kills", "enemies", "proj", "pickups", "areas", "rng", "weapons", "passives", "items", "bosses"]
 
 func run(t, full: bool) -> void:
 	var f: Dictionary = t._json("res://tests/fixtures/world.json")
@@ -127,11 +128,12 @@ func run(t, full: bool) -> void:
 		var got: Array = res.snaps
 		var want: Array = s.snaps
 		var n := mini(got.size(), want.size())
-		# primeira foto em que algo difere
+		# primeira foto em que um campo discreto difere (estado, contagens, Rng): daí em diante é caos
 		var first := -1
 		var first_field := ""
 		for k in n:
 			for fi in fields.size():
+				if not (fields[fi] in DISCRETE): continue
 				if got[k][fi] != want[k][fi]:
 					first = k
 					first_field = fields[fi]
@@ -145,9 +147,31 @@ func run(t, full: bool) -> void:
 			for fi in fields.size():
 				if fields[fi].begins_with("hash") or fields[fi] == "rng": continue
 				t.eq(got[k][fi], want[k][fi], "%s tick %d %s" % [s.name, want[k][0], fields[fi]], 1e-6)
-		# o fim da run precisa ter o mesmo "tamanho" (nível, abates, inimigos, armas, ato)
-		var last_g: Array = got[n - 1]
-		var last_w: Array = want[n - 1]
-		for fname in END_FIELDS:
-			var fi: int = fields.find(fname)
-			t.eq(last_g[fi], last_w[fi], "%s fim %s" % [s.name, fname], END_FIELDS[fname])
+		t.eq(first < 0 or int(want[first][0]) >= mini(MIN_TOGETHER, int(want[n - 1][0])), true, "%s anda junto por %d ticks" % [s.name, MIN_TOGETHER])
+		t.eq(STATES.find(w_state(got[n - 1])) >= 0, true, "%s estado final válido" % s.name)
+	if full: _stats(t, f)
+
+func w_state(snap: Array) -> String:
+	return STATES[int(snap[2])]
+
+## Distribuição: nível e abates médios de várias sementes (as runs se separam por caos).
+func _stats(t, f: Dictionary) -> void:
+	var lv := [0.0, 0.0]
+	var kl := [0.0, 0.0]
+	for row in f.stats:
+		var w := World.new({ "seed": row[0], "character": C.CHARACTER_BY_ID.kael })
+		w.god_mode = true
+		var c := 0
+		for n in int(f.statTicks):
+			if w.state != "playing" and w.state != "dead":
+				script_choose(w, c)
+				c += 1
+			w.step(script_input(n))
+		lv[0] += w.player.level
+		kl[0] += w.player.kills
+		lv[1] += row[1]
+		kl[1] += row[2]
+	var k: float = f.stats.size()
+	print("  estatística (%d sementes, %d ticks): nível %.1f (TS %.1f), abates %.0f (TS %.0f)" % [k, f.statTicks, lv[0] / k, lv[1] / k, kl[0] / k, kl[1] / k])
+	t.eq(lv[0] / k, lv[1] / k, "nível médio", 0.15)
+	t.eq(kl[0] / k, kl[1] / k, "abates médios", 0.15)

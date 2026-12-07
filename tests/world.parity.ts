@@ -114,6 +114,10 @@ export const SNAPSHOT_FIELDS = [
   'adaptive', 'powerIndex', 'director', 'chestsOpened', 'evolutions', 'weapons', 'passives', 'items', 'bosses', 'damageTaken', 'dpsEma',
 ];
 
+/** Runs curtas de várias sementes para comparar distribuições (Kael, modo deus). */
+export const STAT_SEEDS = [100, 101, 102, 103, 104, 105, 106, 107];
+export const STAT_TICKS = 20000;
+
 const shouldSnap = (n: number) => (n < 600 ? n % 10 === 0 : n < 14400 ? n % 60 === 0 : n % 180 === 0);
 
 function runScenario(s: Scenario): number[][] {
@@ -158,6 +162,19 @@ test('gera runs douradas do mundo', () => {
     const last = snaps[snaps.length - 1];
     console.log(`${s.name}: ${snaps.length} fotos, ${(performance.now() - t0).toFixed(0)} ms, fim: nível ${last[12]}, abates ${last[14]}, inimigos ${last[15]}, estado ${STATES[last[2]]}, evol ${last[29]}, armas ${last[30]}, tomos ${last[31]}, itens ${last[32]}, baús ${last[28]}, chefes ${last[33]}, ato ${last[3]}`);
   }
+  // Estatística: a simulação Godot usa a matemática do sistema (não a da V8) e as runs longas
+  // se separam por caos; o que precisa bater é a distribuição (nível e abates médios).
+  const stats: number[][] = [];
+  for (const seed of STAT_SEEDS) {
+    const w = new World({ seed, character: CHARACTER_BY_ID.kael });
+    w.godMode = true;
+    let c = 0;
+    for (let n = 0; n < STAT_TICKS; n++) {
+      if (w.state !== 'playing' && w.state !== 'dead') scriptChoose(w, c++);
+      w.step(scriptInput(n));
+    }
+    stats.push([seed, w.player.level, w.player.kills]);
+  }
   mkdirSync(dirname(OUT), { recursive: true });
-  writeFileSync(OUT, JSON.stringify({ fields: SNAPSHOT_FIELDS, runs }));
+  writeFileSync(OUT, JSON.stringify({ fields: SNAPSHOT_FIELDS, runs, statTicks: STAT_TICKS, stats }));
 });
