@@ -398,11 +398,9 @@ func _build_terrain(t: Terrain) -> void:
 		elif st.kind == "angel":
 			# Anjo de Pedra: estátua clara sobre pedestal, com auréola dourada
 			g = Node3D.new()
-			g.add_child(_prop_instance("dg/pillar_decorated.glb", 1.4, "height", 0xd8d2c4))
-			var statue := _prop_instance("kk/Skeleton_Mage.glb", 2.4, "height", 0xe8e2d6)
-			statue.position.y = 1.3
-			g.add_child(statue)
-			anim = Props.part(g, Props.disc(0.9, 0.7), Props.glow_mat(0xffd54f, 0.85), Vector3(0, 4.0, 0), Vector3(PI / 2, 0, 0))
+			g.add_child(_prop_instance("hw/shrine.gltf", 3.2, "height", 0xe0dccf))
+			anim = Props.part(g, Props.disc(0.9, 0.7), Props.glow_mat(0xffd54f, 0.85), Vector3(0, 3.9, 0), Vector3(PI / 2, 0, 0))
+			Props.part(g, Props.cyl(1.2, 1.2, 12.0, 12), Props.glow_mat(0xffe082, 0.08), Vector3(0, 6, 0))
 		elif st.kind == "cauldron":
 			# Caldeirão da Bruxa: caldeirão escuro com caldo verde borbulhando
 			g = Node3D.new()
@@ -468,7 +466,16 @@ func _pixel_tex(path: String) -> Texture2D:
 	var t: Texture2D = load(path)
 	var img := t.get_image()
 	if img.is_compressed(): img.decompress()
-	img.resize(32, 32, Image.INTERPOLATE_BILINEAR)
+	# como pixelate.ts: cada texel é a média da região (reduções sucessivas pela metade) e a cor é
+	# posterizada em 12 níveis por canal; mipmaps para não cintilar ao longe
+	img.convert(Image.FORMAT_RGBA8)
+	while img.get_width() > 32: img.resize(maxi(32, img.get_width() / 2), maxi(32, img.get_height() / 2), Image.INTERPOLATE_BILINEAR)
+	var k := 11.0
+	for y in 32:
+		for x in 32:
+			var c := img.get_pixel(x, y)
+			img.set_pixel(x, y, Color(roundf(c.r * k) / k, roundf(c.g * k) / k, roundf(c.b * k) / k, 1.0))
+	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
 ## Cópia simples de um modelo (peças únicas): MeshInstance com a malha assada.
@@ -866,7 +873,7 @@ func _draw_props(w: World) -> void:
 			(m.anim.material_override as StandardMaterial3D).albedo_color.a = 0.1 + sin(time * 2.0 + i) * 0.04
 		elif m.kind == "angel":
 			m.anim.rotation.z = time * 0.8
-			m.anim.position.y = 4.0 + sin(time * 1.5 + i) * 0.1
+			m.anim.position.y = 3.9 + sin(time * 1.5 + i) * 0.1
 		elif m.kind == "cauldron":
 			m.anim.position.y = 1.26 + sin(time * 4.0 + i) * 0.02
 			if randf() < 0.15: vfx.fx.emit(Vfx.BUBBLES if randf() < 0.3 else Vfx.GLOW, Vfx.P_ADD, s.x + randf_range(-0.8, 0.8), t.height(s.x, s.z) + 1.4, s.z + randf_range(-0.8, 0.8), 0, randf_range(0.6, 1.4), 0, 0.8, 0.3, 0.6, 0xb2ff59, 0x33691e, 0.8)

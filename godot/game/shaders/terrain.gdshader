@@ -4,10 +4,10 @@
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 
-uniform sampler2D t_ground : source_color, filter_nearest, repeat_enable;
-uniform sampler2D t_rock : source_color, filter_nearest, repeat_enable;
-uniform sampler2D t_mud : source_color, filter_nearest, repeat_enable;
-uniform sampler2D t_ash : source_color, filter_nearest, repeat_enable;
+uniform sampler2D t_ground : source_color, filter_nearest_mipmap, repeat_enable;
+uniform sampler2D t_rock : source_color, filter_nearest_mipmap, repeat_enable;
+uniform sampler2D t_mud : source_color, filter_nearest_mipmap, repeat_enable;
+uniform sampler2D t_ash : source_color, filter_nearest_mipmap, repeat_enable;
 
 varying vec3 v_wpos;
 varying vec3 v_wnrm;
