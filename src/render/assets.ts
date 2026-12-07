@@ -321,7 +321,7 @@ export const HERO_LOOKS: Record<string, HeroLook> = {
   lys: { model: 'adult/lys.glb', show: ['Knife', 'Knife_Offhand'], optional: ROGUE_OPT, height: 2.48, adult: true, outline: false },
   ezra: { model: 'adult/ezra.glb', show: ['2H_Sword'], optional: KNIGHT_OPT, height: 2.52, adult: true, outline: false },
   duda: { model: 'adult/duda.glb', show: ['Knife', 'Throwable'], optional: ROGUE_OPT, height: 2.45, adult: true, outline: false },
-  // maior que os outros heróis; o mesmo modelo detalhado da Unity (tools/blender/renato_web.py)
+  // maior que os outros heróis; modelo detalhado gerado por tools/blender/renato_web.py
   renato: { model: 'adult/renato.glb', show: [], optional: KNIGHT_OPT, height: 2.9, adult: true, dribble: true, outline: false },
   morgana: { model: 'adult/morgana.glb', show: ['Knife'], optional: ROGUE_OPT, height: 2.6, adult: true, outline: false },
 };

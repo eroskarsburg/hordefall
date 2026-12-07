@@ -1,8 +1,6 @@
 name: Deploy GitHub Pages
 
-# Publica a versão web (Three.js) na raiz e a versão Unity WebGL em /unity/.
-# O build do Unity roda no GameCI e precisa dos segredos UNITY_LICENSE, UNITY_EMAIL e UNITY_PASSWORD;
-# sem eles, /unity/ mostra um aviso e a versão web é publicada normalmente.
+# Publica a versão web (Three.js) na raiz.
 
 on:
   push:
@@ -36,63 +34,15 @@ jobs:
           name: web
           path: dist
 
-  unity:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-      HAS_LICENSE: ${{ secrets.UNITY_LICENSE != '' }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Libera espaço em disco (a imagem do editor tem ~8 GB)
-        if: env.HAS_LICENSE == 'true'
-        uses: jlumbroso/free-disk-space@v1.3.1
-        with:
-          tool-cache: false
-          android: true
-          dotnet: false
-          haskell: true
-          large-packages: false
-      - uses: actions/cache@v4
-        if: env.HAS_LICENSE == 'true'
-        with:
-          path: unity/Library
-          key: Library-WebGL-${{ hashFiles('unity/Assets/**', 'unity/Packages/**', 'unity/ProjectSettings/**') }}
-          restore-keys: Library-WebGL-
-      - name: Build WebGL (GameCI)
-        if: env.HAS_LICENSE == 'true'
-        uses: game-ci/unity-builder@v4
-        with:
-          projectPath: unity
-          unityVersion: 6000.3.8f1
-          targetPlatform: WebGL
-          buildMethod: Hordefall.EditorTools.BuildScript.BuildWebGL
-      - name: Aviso (sem licença do Unity)
-        if: env.HAS_LICENSE != 'true'
-        run: |
-          echo "::warning::Segredos UNITY_LICENSE/UNITY_EMAIL/UNITY_PASSWORD ausentes: /unity/ vai mostrar um aviso."
-          mkdir -p unity/build/WebGL
-          cp tools/pages/unity-pending.html unity/build/WebGL/index.html
-      - uses: actions/upload-artifact@v4
-        with:
-          name: unity-webgl
-          path: unity/build/WebGL
-
-  # junta web + Unity num único artefato do Pages (job separado: re-executar o deploy não duplica o artefato)
+  # monta o artefato do Pages (job separado: re-executar o deploy não duplica o artefato)
   site:
-    needs: [web, unity]
+    needs: [web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: web
           path: site
-      - uses: actions/download-artifact@v4
-        with:
-          name: unity-webgl
-          path: site/unity
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

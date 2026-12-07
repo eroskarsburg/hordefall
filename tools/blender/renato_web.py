@@ -1,5 +1,5 @@
 """
-Exporta o Renato detalhado (o mesmo FBX da versão Unity: Resources/Retro/Renato/Renato.fbx, com as ações
+Exporta o Renato detalhado (fonte: tools/blender/source/renato/Renato.fbx, com as ações
 Correr/Pular/Deslizar) para o GLB da versão web, com os nomes de clipe que o heroAnimator.ts procura:
 
     Run_Real  = Correr            Walk_Real = Correr
@@ -8,7 +8,7 @@ Correr/Pular/Deslizar) para o GLB da versão web, com os nomes de clipe que o he
     Slide_Real = Deslizar
 
 No pulo e na queda a translação do quadril sai do clipe: quem sobe e desce é a física do jogo.
-A textura é a de 256 px da Unity, com filtro "pixel" (Closest).
+A textura é tools/blender/source/renato/renato_basecolor.png (256 px), com filtro "pixel" (Closest).
 
     python tools/blender/renato_web.py -- <Renato.fbx> <textura.png> <saida.glb>
 """
