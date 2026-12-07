@@ -1,6 +1,6 @@
 name: Deploy GitHub Pages
 
-# Publica a versão web (Three.js) na raiz.
+# Publica a versão web (Three.js) na raiz e a versão Godot (exportação Web) em /godot/.
 
 on:
   push:
@@ -34,15 +34,59 @@ jobs:
           name: web
           path: dist
 
+  godot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GODOT_VERSION: "4.7"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "lts/*"
+          cache: npm
+      - run: npm ci
+      - name: Assets, conteúdo, ícones e sons para o projeto Godot
+        run: bash tools/godot/sync-assets.sh
+      - name: Godot + modelos de exportação
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q godot.zip && mv Godot_v*_linux.x86_64 /usr/local/bin/godot
+          dest="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest" && unzip -q templates.tpz && mv templates/* "$dest/"
+      - name: Importar e checar scripts
+        working-directory: godot
+        run: |
+          godot --headless --import || true
+          godot --headless --script res://tests/check_scripts.gd
+      - name: Teste de fumaça (telas, run, atos, arena, resultado)
+        working-directory: godot
+        run: timeout 600 godot --headless --script res://tests/smoke.gd
+      - name: Exportar para a Web
+        working-directory: godot
+        run: |
+          mkdir -p build/web
+          godot --headless --export-release "Web" build/web/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godot-web
+          path: godot/build/web
+
   # monta o artefato do Pages (job separado: re-executar o deploy não duplica o artefato)
   site:
-    needs: [web]
+    needs: [web, godot]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: web
           path: site
+      - uses: actions/download-artifact@v4
+        with:
+          name: godot-web
+          path: site/godot
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
