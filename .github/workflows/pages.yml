@@ -5,6 +5,8 @@ name: Deploy GitHub Pages
 on:
   push:
     branches: [main]
+  pull_request:
+    paths: ["godot/**", "src/**", "tools/godot/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -90,6 +92,7 @@ jobs:
 
   # monta o artefato do Pages (job separado: re-executar o deploy não duplica o artefato)
   site:
+    if: github.event_name != 'pull_request'
     needs: [web, godot]
     runs-on: ubuntu-latest
     steps:
@@ -107,6 +110,7 @@ jobs:
           path: site
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: site
     runs-on: ubuntu-latest
     environment:
