@@ -176,7 +176,9 @@ static func _circle_texture() -> ImageTexture:
 func set_quality(q: String) -> void:
 	quality = q
 	moon.shadow_enabled = q == "high"
-	get_viewport().msaa_3d = Viewport.MSAA_2X if q != "low" else Viewport.MSAA_DISABLED
+	# na Web o MSAA pesa (WebGL2 resolve a cada quadro): só no "Alta"
+	var msaa := q == "high" if OS.has_feature("web") else q != "low"
+	get_viewport().msaa_3d = Viewport.MSAA_2X if msaa else Viewport.MSAA_DISABLED
 
 func set_bloom(amount: float) -> void:
 	env.glow_enabled = amount > 0.0 and quality != "low"

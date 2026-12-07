@@ -64,6 +64,9 @@ jobs:
       - name: Teste de fumaça (telas, run, atos, arena, resultado)
         working-directory: godot
         run: timeout 600 godot --headless --script res://tests/smoke.gd
+      - name: Custo da simulação (informativo)
+        working-directory: godot
+        run: timeout 600 godot --headless --script res://tests/bench.gd
       - name: Exportar para a Web
         working-directory: godot
         run: |

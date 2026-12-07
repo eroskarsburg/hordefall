@@ -24,7 +24,7 @@ static var glow := PackedInt32Array()
 static var summon_idx := PackedInt32Array()
 static var _ready := false
 
-static var sep_buf := _ibuf(24)
+const SEP_CAP := 24
 
 static func _ibuf(n: int) -> PackedInt32Array:
 	var b := PackedInt32Array()
@@ -101,6 +101,21 @@ static func update_enemies(w, dt: float) -> void:
 	var dmg := e.dmg
 
 	var slots := e.s
+	# terreno em locais: altura e grade de obstáculos calculadas aqui mesmo (sem chamada por inimigo)
+	var hts := t.heights
+	var h_head := hash.head
+	var h_next := hash.next
+	var h_minx := hash.min_x
+	var h_minz := hash.min_z
+	var h_inv := hash.inv
+	var h_cols := hash.cols
+	var h_rows := hash.rows
+	var hn := t.n
+	var hmax := hn - 1.001
+	var mhalf := float(Terrain.MAP_HALF)
+	var grid := t.grid
+	var gcell := float(t.grid_cell)
+	var gcols := t.grid_cols
 	# o laço relê `count` a cada passo (como no TS): invocados neste tick também andam
 	var i := -1
 	while true:
@@ -248,21 +263,36 @@ static func update_enemies(w, dt: float) -> void:
 		var r := radius[i]
 		var xi := ex[i]
 		var zi := ez[i]
-		var n := hash.query(xi, zi, r * 2.0 + 0.6, sep_buf)
+		# SpatialHash.query(xi, zi, r * 2 + 0.6) com limite de 24, fundido com a separação
 		var sx := 0.0
 		var sz := 0.0
-		for k in n:
-			var j := sep_buf[k]
-			if j == i or not alive[j]: continue
-			var ox := xi - ex[j]
-			var oz := zi - ez[j]
-			var mn := r + radius[j]
-			var d2 := ox * ox + oz * oz
-			if d2 >= mn * mn or d2 < 1e-6: continue
-			var d := sqrt(d2)
-			var push := (mn - d) / mn
-			sx += (ox / d) * push
-			sz += (oz / d) * push
+		var qr := r * 2.0 + 0.6
+		var qx0 := maxi(0, int(floor((xi - qr - h_minx) * h_inv)))
+		var qx1 := mini(h_cols - 1, int(floor((xi + qr - h_minx) * h_inv)))
+		var qz := maxi(0, int(floor((zi - qr - h_minz) * h_inv)))
+		var qz1 := mini(h_rows - 1, int(floor((zi + qr - h_minz) * h_inv)))
+		var seen := 0
+		while qz <= qz1 and seen < SEP_CAP:
+			var qc := qz * h_cols + qx0
+			var qce := qz * h_cols + qx1
+			while qc <= qce and seen < SEP_CAP:
+				var j := h_head[qc]
+				while j >= 0:
+					if seen >= SEP_CAP: break
+					seen += 1
+					if j != i and alive[j]:
+						var ox := xi - ex[j]
+						var oz := zi - ez[j]
+						var mn := r + radius[j]
+						var d2 := ox * ox + oz * oz
+						if d2 < mn * mn and d2 >= 1e-6:
+							var d := sqrt(d2)
+							var push := (mn - d) / mn
+							sx += (ox / d) * push
+							sz += (oz / d) * push
+					j = h_next[j]
+				qc += 1
+			qz += 1
 		vx += sx * 6.0 + kbx[i]
 		vz += sz * 6.0 + kbz[i]
 		kbx[i] *= kb_decay
@@ -273,15 +303,68 @@ static func update_enemies(w, dt: float) -> void:
 		# Inimigos escalam penhascos, mas devagar.
 		if b != B_FLYER:
 			var sl := sqrt((nx - xi) * (nx - xi) + (nz - zi) * (nz - zi))
-			if sl > 1e-5 and (t.height(nx, nz) - t.height(xi, zi)) / sl > 1.0:
-				nx = xi + (nx - xi) * climb
-				nz = zi + (nz - zi) * climb
-			if t.push_out(nx, nz, r):
-				nx = t.out_x
-				nz = t.out_z
-		ex[i] = clampf(nx, -ph, ph)
-		ez[i] = clampf(nz, -ph, ph)
-		var gh := t.height(ex[i], ez[i])
+			if sl > 1e-5:
+				# Terrain.height(nx, nz) e Terrain.height(xi, zi), em linha
+				var fx := nx + mhalf
+				var fz := nz + mhalf
+				if fx < 0.0: fx = 0.0
+				elif fx > hmax: fx = hmax
+				if fz < 0.0: fz = 0.0
+				elif fz > hmax: fz = hmax
+				var ix := int(fx)
+				var iz := int(fz)
+				var tx := fx - ix
+				var tz := fz - iz
+				var hi := iz * hn + ix
+				var ha := hts[hi]
+				var hb := hts[hi + 1]
+				var hc := hts[hi + hn]
+				var h1 := ha + (hb - ha) * tx + (hc - ha) * tz + (ha - hb - hc + hts[hi + hn + 1]) * tx * tz
+				fx = xi + mhalf
+				fz = zi + mhalf
+				if fx < 0.0: fx = 0.0
+				elif fx > hmax: fx = hmax
+				if fz < 0.0: fz = 0.0
+				elif fz > hmax: fz = hmax
+				ix = int(fx)
+				iz = int(fz)
+				tx = fx - ix
+				tz = fz - iz
+				hi = iz * hn + ix
+				ha = hts[hi]
+				hb = hts[hi + 1]
+				hc = hts[hi + hn]
+				var h0 := ha + (hb - ha) * tx + (hc - ha) * tz + (ha - hb - hc + hts[hi + hn + 1]) * tx * tz
+				if (h1 - h0) / sl > 1.0:
+					nx = xi + (nx - xi) * climb
+					nz = zi + (nz - zi) * climb
+			# Terrain.push_out só quando a célula da grade tem obstáculos
+			var gx := int(floor((nx + mhalf) / gcell))
+			var gz := int(floor((nz + mhalf) / gcell))
+			if gx >= 0 and gz >= 0 and gx < gcols and gz < gcols and (grid[gz * gcols + gx] as PackedInt32Array).size() > 0:
+				if t.push_out(nx, nz, r):
+					nx = t.out_x
+					nz = t.out_z
+		nx = clampf(nx, -ph, ph)
+		nz = clampf(nz, -ph, ph)
+		ex[i] = nx
+		ez[i] = nz
+		# Terrain.height(ex[i], ez[i]) em linha (lido do array float32, como no original)
+		var gfx := ex[i] + mhalf
+		var gfz := ez[i] + mhalf
+		if gfx < 0.0: gfx = 0.0
+		elif gfx > hmax: gfx = hmax
+		if gfz < 0.0: gfz = 0.0
+		elif gfz > hmax: gfz = hmax
+		var gix := int(gfx)
+		var giz := int(gfz)
+		var gtx := gfx - gix
+		var gtz := gfz - giz
+		var ghi := giz * hn + gix
+		var ga := hts[ghi]
+		var gb := hts[ghi + 1]
+		var gc := hts[ghi + hn]
+		var gh := ga + (gb - ga) * gtx + (gc - ga) * gtz + (ga - gb - gc + hts[ghi + hn + 1]) * gtx * gtz
 		ey[i] = gh + FLY_HEIGHT + sin(wtime * 2.0 + phase[i]) * 0.4 if b == B_FLYER else gh
 		if vx * vx + vz * vz > 0.05: facing[i] = atan2(vx, vz)
 

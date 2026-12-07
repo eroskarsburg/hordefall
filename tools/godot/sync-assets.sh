@@ -10,3 +10,20 @@ cp "$ROOT/public/assets/CREDITS.md" "$ROOT/godot/CREDITS.md"  # fora do git (có
 echo "assets copiados para $DEST"
 node "$ROOT/tools/godot/render-audio.mjs"
 ( cd "$ROOT" && npx vitest run --mode parity tests/godot-content.parity.ts tests/godot-icons.parity.ts >/dev/null ) && echo "conteúdo e ícones exportados"
+# Texturas do terreno: WebP com perdas + mipmaps (o download da Web cai ~6 MB; sem isso o Godot
+# importa sem perdas e sem mipmaps, porque elas são carregadas por código e não por material)
+for f in "$DEST"/textures/*.jpg; do
+  cat > "$f.import" <<'IMP'
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+
+[params]
+
+compress/mode=1
+compress/lossy_quality=0.8
+mipmaps/generate=true
+detect_3d/compress_to=0
+IMP
+done
