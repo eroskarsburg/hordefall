@@ -8,7 +8,7 @@ extends Node3D
 const TERRAIN_SEG := {"low": 160, "medium": 240, "high": 320}
 const TERRAIN_TILES := 8
 const ENEMY_LOD_DIST := {"low": 40.0, "medium": 60.0, "high": 90.0}
-const SHRINE_COLORS := { "power": 0x40c4ff, "greed": 0xffd740, "curse": 0xff1744 }
+const SHRINE_COLORS := { "power": 0x40c4ff, "greed": 0xffd740, "curse": 0xff1744, "golden": 0xffab00 }
 const LAIR_COLORS := { "butcher": 0xff5252, "bride": 0xe1f5fe, "witch": 0x76ff03, "flayed_lord": 0xff3d00, "cinder_witch": 0xff9100, "reaper": 0xb388ff }
 
 var cam := Camera3D.new()
@@ -395,6 +395,37 @@ func _build_terrain(t: Terrain) -> void:
 			g.add_child(lamp)
 			anim = Props.part(g, Props.cyl(1.4, 1.4, 16.0, 12), Props.glow_mat(0xffc94a, 0.12), Vector3(0, 8, 0))
 			g.rotation.y = atan2(-st.x, -st.z)
+		elif st.kind == "angel":
+			# Anjo de Pedra: estátua clara sobre pedestal, com auréola dourada
+			g = Node3D.new()
+			g.add_child(_prop_instance("dg/pillar_decorated.glb", 1.4, "height", 0xd8d2c4))
+			var statue := _prop_instance("kk/Skeleton_Mage.glb", 2.4, "height", 0xe8e2d6)
+			statue.position.y = 1.3
+			g.add_child(statue)
+			anim = Props.part(g, Props.disc(0.9, 0.7), Props.glow_mat(0xffd54f, 0.85), Vector3(0, 4.0, 0), Vector3(PI / 2, 0, 0))
+		elif st.kind == "cauldron":
+			# Caldeirão da Bruxa: caldeirão escuro com caldo verde borbulhando
+			g = Node3D.new()
+			Props.part(g, Props.cyl(1.25, 0.9, 1.3, 14), Props.mat(0x23262b), Vector3(0, 0.65, 0))
+			Props.part(g, Props.cyl(1.32, 1.32, 0.16, 14), Props.mat(0x3a3f46), Vector3(0, 1.3, 0))
+			anim = Props.part(g, Props.cyl(1.12, 1.12, 0.06, 14), Props.mat(0x76ff03, 1.4), Vector3(0, 1.26, 0))
+			var lamp := _prop_instance("hw/skull_candle.gltf", 0.8, "height")
+			lamp.position = Vector3(1.6, 0, 0.3)
+			g.add_child(lamp)
+		elif st.kind == "bell":
+			# Sino do Desafio: poste com sino de bronze e fogo-fátuo vermelho
+			g = Node3D.new()
+			g.add_child(_prop_instance("hw/post_skull.gltf", 3.6, "height"))
+			anim = Props.part(g, Props.cyl(0.35, 0.75, 0.9, 12), Props.mat(0xb08d57, 0.15), Vector3(0.0, 2.6, 0.55))
+			Props.part(g, Props.cyl(1.4, 1.4, 14.0, 12), Props.glow_mat(0xff1744, 0.1), Vector3(0, 7, 0))
+		elif st.kind == "tomb":
+			# Lápide Maldita: túmulo rachado com chamas roxas
+			g = Node3D.new()
+			g.add_child(_prop_instance("hw/coffin_decorated.gltf", 1.2, "height", 0x6a5a78))
+			var stone := _prop_instance("hw/gravestone.gltf", 2.2, "height", 0x8a7aa0)
+			stone.position = Vector3(0, 0, -1.4)
+			g.add_child(stone)
+			anim = Props.part(g, Props.sphere(0.35, 8), Props.glow_mat(0xb388ff, 0.8), Vector3(0, 2.6, -1.4))
 		else:
 			var m := Props.altar()
 			g = m.group
@@ -833,6 +864,17 @@ func _draw_props(w: World) -> void:
 		if s.used: continue
 		if m.kind == "merchant":
 			(m.anim.material_override as StandardMaterial3D).albedo_color.a = 0.1 + sin(time * 2.0 + i) * 0.04
+		elif m.kind == "angel":
+			m.anim.rotation.z = time * 0.8
+			m.anim.position.y = 4.0 + sin(time * 1.5 + i) * 0.1
+		elif m.kind == "cauldron":
+			m.anim.position.y = 1.26 + sin(time * 4.0 + i) * 0.02
+			if randf() < 0.15: vfx.fx.emit(Vfx.BUBBLES if randf() < 0.3 else Vfx.GLOW, Vfx.P_ADD, s.x + randf_range(-0.8, 0.8), t.height(s.x, s.z) + 1.4, s.z + randf_range(-0.8, 0.8), 0, randf_range(0.6, 1.4), 0, 0.8, 0.3, 0.6, 0xb2ff59, 0x33691e, 0.8)
+		elif m.kind == "bell":
+			m.anim.rotation.x = sin(time * (6.0 if w.bell_active and w.bell_site == i else 1.2)) * (0.35 if w.bell_active and w.bell_site == i else 0.08)
+		elif m.kind == "tomb":
+			m.anim.position.y = 2.6 + sin(time * 2.0 + i) * 0.15
+			if randf() < 0.2: vfx.fx.emit(Vfx.FLAME, Vfx.P_ADD, s.x + randf_range(-0.5, 0.5), t.height(s.x, s.z) + 0.3, s.z - 1.4 + randf_range(-0.4, 0.4), 0, randf_range(1, 2), 0, 0.7, 0.6, 0.1, 0xe1bee7, 0x7c4dff, 0.8, -1, 1)
 		elif m.kind == "campfire":
 			var f: float = 0.6 + s.charge / 0.6 * 0.4
 			m.anim.scale = Vector3(f * (1.0 + sin(time * 17.0 + i) * 0.08), f * (1.0 + sin(time * 11.0 + i) * 0.15), f)
@@ -849,6 +891,7 @@ func _draw_props(w: World) -> void:
 		portal_view.swirl.scale = Vector3.ONE * (1.0 + sin(time * 3.0) * 0.06)
 		(portal_view.beam.material_override as StandardMaterial3D).albedo_color.a = (0.3 if w.portal_state == "open" else 0.14) + sin(time * 2.0) * 0.04
 	_sync_altars(w)
+	_draw_urns(w)
 	for i in lairs.size():
 		var l: Dictionary = t.lairs[i]
 		var m: Dictionary = lairs[i]
@@ -860,6 +903,29 @@ func _draw_props(w: World) -> void:
 		var bm: StandardMaterial3D = m.beam.material_override
 		if l.state == 0: bm.albedo_color.a = 0.1 + sin(time * 1.5 + i) * 0.04
 		elif l.state == 1: bm.albedo_color.a = 0.22 + sin(time * 8.0) * 0.08
+
+## Urnas funerárias (Bonk): um lote instanciado; as quebradas somem.
+var _urn_batch: InstBatch = null
+var _urn_src = null
+var _urns_broken := -1
+func _draw_urns(w: World) -> void:
+	if _urn_src != w.urns:
+		_urn_src = w.urns
+		_urns_broken = -1
+		if _urn_batch: _urn_batch.node.queue_free()
+		_urn_batch = null
+		if w.urns.is_empty(): return
+		var baked := assets.bake("dg/barrel_large.glb", { "tint": 0x9c7b5a, "height": 0.9 }, self)
+		_urn_batch = InstBatch.new(baked.frames[0], w.urns.size(), null, false)
+		static_root.add_child(_urn_batch.node)
+	if _urn_batch == null or _urns_broken == w.urns_broken: return
+	_urns_broken = w.urns_broken
+	_urn_batch.begin()
+	for u in w.urns:
+		if u.broken: continue
+		var k: float = 0.8 + u.kind * 0.12
+		_urn_batch.push(u.x, w.terrain.height(u.x, u.z), u.z, u.rot, k, k, k)
+	_urn_batch.end()
 
 func _sync_altars(w: World) -> void:
 	if _altar_src != w.altars:

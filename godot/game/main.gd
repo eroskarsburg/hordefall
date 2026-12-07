@@ -138,7 +138,7 @@ func _ready() -> void:
 		"resume": resume, "open_map": _open_map, "quit_run": end_run, "choose": _choose, "reroll": _reroll,
 		"banish": _banish, "skip": _skip, "continue_endless": _continue_endless, "set_nightmare": _set_nightmare,
 		"end_victory": end_run, "hover": func(): audio.play("uiHover"), "click": func(): audio.play("uiConfirm"),
-		"rebind": func(id): input.rebinding = id, "reset_keys": _reset_keys, "nav": nav, "close_game": _close_game,
+		"rebind": func(id): input.rebinding = id, "buy_unlock": _buy_unlock, "set_challenge": _set_challenge, "reset_keys": _reset_keys, "nav": nav, "close_game": _close_game,
 	}
 	l2.add_child(screens)
 	_build_dev()
@@ -293,6 +293,21 @@ func _buy_char(id: String) -> void:
 	audio.play("evolve")
 	screens.chars(save, screens.screen == "gallery")
 
+func _buy_unlock(qid: String) -> void:
+	var q := Quests.by_id(qid)
+	if q.is_empty() or not q.has("unlock") or not (qid in save.questsDone) or q.unlock in save.unlocks: return
+	if save.essence < q.cost: return
+	save.essence -= q.cost
+	save.unlocks.append(q.unlock)
+	SaveData.write_save(save)
+	audio.play("evolve")
+	screens.progress(save)
+
+func _set_challenge(id: String) -> void:
+	save.challengeSel = id
+	SaveData.write_save(save)
+	screens.chars(save, screens.screen == "gallery")
+
 func _set_nightmare(n: int) -> void:
 	if n > int(save.nightmare): return
 	save.nightmareSel = n
@@ -440,6 +455,9 @@ func start_run(char_id: String) -> void:
 		"revives": int(save.shop.get("revive", 0)),
 		"nightmare": int(params.nightmare) if params.has("nightmare") else int(save.nightmareSel),
 		"movetest": movetest,
+		"megabonk": not params.has("classic"),
+		"challenge": "" if params.has("classic") else String(save.challengeSel),
+		"locked": {} if params.has("classic") else Quests.locked_for(save),
 	})
 	world.manual_aim = save.options.manualAim
 	if params.has("god") or movetest: world.god_mode = true
@@ -526,6 +544,8 @@ func end_run() -> void:
 	var raw: float = minf(s.gold, E.goldCap) * E.perGold + s.kills / E.killsPer + (s.seconds / 60.0) * E.perMinute
 	var overtime: float = minf(R.overtimeEssenceCap, 1.0 + (s.overtimeSec / 60.0) * R.overtimeEssencePerMin)
 	var essence := floorf(raw * overtime * (E.winMult if s.won else 1.0) * (1.0 + maxf(0.0, s.acts - 1) * E.perAct) * (1.0 + s.nightmare * C.B.NIGHTMARE.essence))
+	# Bonk: essência achada na run (urnas, sinos, lápides) e bônus de desafio
+	essence = floorf((essence + float(s.get("essenceBonus", 0.0))) * (Quests.CHALLENGE_ESSENCE if s.get("challenge", "") != "" else 1.0))
 	var bonus := 0.0
 	var new_ach: Array = []
 	for a in C.ACHIEVEMENTS:
@@ -540,6 +560,7 @@ func end_run() -> void:
 			unlocked_chars.append(c.id)
 	if s.won and s.nightmare >= save.nightmare and save.nightmare < C.B.NIGHTMARE.max: save.nightmare = s.nightmare + 1
 	save.essence += essence + bonus
+	var new_quests := Quests.apply_run(save, s)
 	for id in s.killsByEnemy: save.bestiary[id] = save.bestiary.get(id, 0) + s.killsByEnemy[id]
 	save.totals.runs += 1
 	save.totals.kills += s.kills
@@ -561,7 +582,7 @@ func end_run() -> void:
 	hud.visible = false
 	renderer.visible = false
 	if menu_scene: menu_scene.enter(renderer.env)
-	screens.results({ "summary": s, "essence": essence + bonus, "new_achievements": new_ach, "unlocked_chars": unlocked_chars, "killed_by": cause })
+	screens.results({ "summary": s, "essence": essence + bonus, "new_achievements": new_ach, "unlocked_chars": unlocked_chars, "killed_by": cause, "new_quests": new_quests })
 	world = null
 	overlay.world = null
 

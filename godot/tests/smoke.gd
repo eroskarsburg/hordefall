@@ -54,6 +54,23 @@ func _process(_dt: float) -> bool:
 				_log("pausa/mapa ok")
 				for a in m._dev_actions(): a[1].call(w)
 				_log("ações do dev ok")
+				# mecânicas no estilo Megabonk: urnas e locais novos
+				var kinds := {}
+				for i in w.terrain.sites.size():
+					var st: Dictionary = w.terrain.sites[i]
+					if st.kind in ["angel", "cauldron", "bell", "tomb"] and not kinds.has(st.kind):
+						kinds[st.kind] = true
+						w.player.gold = 5000
+						Items.add_item(w, "sharp_bone")
+						Bonk.interact(w, i)
+						if w.state == "merchant":
+							m.refresh_modal(w)
+							m._choose(0)
+							if w.state == "merchant": w.close_merchant()
+				var u: Dictionary = w.urns[0]
+				w.player.x = u.x; w.player.z = u.z
+				w.step(Player.InputFrame.new())
+				_log("bonk: urnas %d (quebradas %d), locais %s, dificuldade %.2f, sino %s" % [w.urns.size(), w.urns_broken, kinds.keys(), w.difficulty, w.bell_active])
 				step = 2
 		2:
 			var w = m.world

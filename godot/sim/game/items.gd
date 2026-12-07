@@ -29,8 +29,9 @@ static func add_item(w, id: String) -> void:
 ## Itens que ainda podem ser obtidos (respeitando `max`).
 static func available_items(w) -> Array:
 	var out := []
+	if w.challenge == "no_items": return out
 	for d in C.ITEMS:
-		if w.item_counts[C.ITEM_INDEX[d.id]] < item_max(d): out.append(d)
+		if w.item_counts[C.ITEM_INDEX[d.id]] < item_max(d) and not w.locked.has(d.id): out.append(d)
 	return out
 
 ## Multiplicador de dano de itens + embalo contra o inimigo `i`.
@@ -174,7 +175,7 @@ static func update_items(w, dt: float) -> void:
 
 ## Velocidade extra dos inimigos (Coroa do Eclipse).
 static func enemy_speed_mult(w) -> float:
-	return 1.0 + item_count(w, "eclipse_crown") * n("eclipse_crown", "enemySpeed")
+	return (1.0 + item_count(w, "eclipse_crown") * n("eclipse_crown", "enemySpeed")) * (1.3 if w.challenge == "swift_horde" else 1.0)
 
 ## Redução de recarga da habilidade (Ampulheta Rachada).
 static func ability_cd_mult(w) -> float:

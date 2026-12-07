@@ -241,7 +241,7 @@ static func _collect(w, i: int, xp_gain: float) -> void:
 			w.max_gold = maxf(w.max_gold, p.gold)
 			w.fx.sfx("gold")
 		Stores.PU_HEART:
-			p.hp = minf(p.stats.get_stat("maxHp"), p.hp + p.stats.get_stat("maxHp") * 0.2)
+			if w.challenge != "no_heal": p.hp = minf(p.stats.get_stat("maxHp"), p.hp + p.stats.get_stat("maxHp") * 0.2)
 			w.fx.sfx("heal")
 		Stores.PU_MAGNET:
 			for k in g.s.count:

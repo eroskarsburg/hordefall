@@ -95,7 +95,7 @@ func update(w, dt: float) -> void:
 			w.fx.toast("Um CAMPEÃO surgiu: %s %s" % [C.ENEMY_BY_ID[heavy.id].name, Scaling.affix_label(w.enemies.affix[ci])], "boss")
 			w.fx.sfx("bell")
 
-	var rate: float = seg.rate * director * Scaling.adaptive_for(w, "rate") * (1.0 + w.curse * B.SPAWN.cursePerStack.rate) * (1.4 if w.blood_moon > 0 else 1.0) * (1.0 + w.nightmare * B.NIGHTMARE.rate)
+	var rate: float = seg.rate * director * Scaling.adaptive_for(w, "rate") * (1.0 + w.curse * B.SPAWN.cursePerStack.rate) * (1.4 if w.blood_moon > 0 else 1.0) * (1.0 + w.nightmare * B.NIGHTMARE.rate + w.difficulty * 0.5)
 	if w.endless: rate *= 1.0 + w.endless_sec() / B.ENDLESS.rateRampSec
 	if w.bosses.size() > 0: rate *= B.SPAWN.bossAliveRate
 	if w.horde_t > 0: rate *= B.RUN.horde.rateMult
