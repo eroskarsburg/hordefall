@@ -1,0 +1,8 @@
+<!doctype html>
+<meta charset="utf-8" />
+<!-- Página auxiliar de tools/godot/export-atlas.mjs: desenha o atlas de VFX da versão web. -->
+<script type="module">
+  import { vfxAtlas, CELL, ATLAS_COLS, ATLAS_ROWS } from '/src/render/vfxAtlas.ts';
+  const { canvas } = vfxAtlas();
+  window.__atlas = { png: canvas.toDataURL('image/png'), cell: CELL, cols: ATLAS_COLS, rows: ATLAS_ROWS };
+</script>

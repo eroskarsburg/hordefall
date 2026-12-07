@@ -3,3 +3,8 @@
 *.tmp
 /assets/game/
 /CREDITS.md
+/native/godot-cpp
+/native/**/*.o
+/native/**/*.os
+/native/.sconsign.dblite
+/bin/

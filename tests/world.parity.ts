@@ -115,7 +115,8 @@ export const SNAPSHOT_FIELDS = [
 ];
 
 /** Runs curtas de várias sementes para comparar distribuições (Kael, modo deus). */
-export const STAT_SEEDS = [100, 101, 102, 103, 104, 105, 106, 107];
+// 16 sementes: depois que as runs se separam (caos), uma escolha diferente muda tudo; com 8 a média oscilava ~20%
+export const STAT_SEEDS = Array.from({ length: 16 }, (_, k) => 100 + k);
 export const STAT_TICKS = 20000;
 
 const shouldSnap = (n: number) => (n < 600 ? n % 10 === 0 : n < 14400 ? n % 60 === 0 : n % 180 === 0);

@@ -173,5 +173,5 @@ func _stats(t, f: Dictionary) -> void:
 		kl[1] += row[2]
 	var k: float = f.stats.size()
 	print("  estatística (%d sementes, %d ticks): nível %.1f (TS %.1f), abates %.0f (TS %.0f)" % [k, f.statTicks, lv[0] / k, lv[1] / k, kl[0] / k, kl[1] / k])
-	t.eq(lv[0] / k, lv[1] / k, "nível médio", 0.15)
-	t.eq(kl[0] / k, kl[1] / k, "abates médios", 0.15)
+	t.eq(lv[0] / k, lv[1] / k, "nível médio", 0.2)
+	t.eq(kl[0] / k, kl[1] / k, "abates médios", 0.2)

@@ -589,14 +589,14 @@ func render_frame(alpha: float, dt: float) -> void:
 	blob.position = Vector3(px, w.terrain.height(px, pz) + 0.06, pz)
 	_update_ball(dt, px, py, pz, p)
 
-	vfx.begin(time, cam.global_transform.basis)
+	vfx.begin(time, env.fog_depth_begin, fog_far)
 	_draw_enemies(w, alpha)
 	_draw_projectiles(w, alpha)
 	_draw_pickups(w, alpha)
 	_draw_areas(w)
 	_draw_weapons(w, px, py, pz)
 	_draw_props(w)
-	vfx.ambient(w.stage, px, py, pz, dt)
+	vfx.ambient(w.stage, px, py, pz, dt, w.terrain)
 	if p.dash_t > 0: vfx.spawn(px, py + 1.0, pz, int(p.char.color), 3, 1.5)
 	ravens.update(dt, time, px, pz)
 	vfx.end(dt)
@@ -719,7 +719,7 @@ func _draw_pickups(w: World, alpha: float) -> void:
 			var dz := gp.z[i] - gp.pz[i]
 			var len := minf(2.4, sqrt(dx * dx + dz * dz) * 4.0 + 0.3)
 			var col := 0xffc94a if type == Stores.PU_GOLD else (0x5ff0ff if type == Stores.PU_XP else 0xff4d6d)
-			vfx.axis(Vfx.CELL_SPARK, x - dx * len * 0.3, y, z - dz * len * 0.3, 0.3, len * 1.6, dx, 0, dz, Vfx.rgb(col, 0.7), 1.2)
+			vfx.add.axis(Vfx.SPARK, x - dx * len * 0.3, y, z - dz * len * 0.3, 0.3, len * 1.6, dx, 0, dz, col, 0.7, 1.2)
 		if type == Stores.PU_GOLD:
 			var bounce := absf(sin(gp.age[i] * 9.0)) * 0.7 * exp(-gp.age[i] * 2.5)
 			var gv := gp.value[i]

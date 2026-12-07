@@ -14,7 +14,7 @@ func _init() -> void:
 
 func _walk(dir: String, out: Array) -> void:
 	for d in DirAccess.get_directories_at(dir):
-		if d.begins_with("."): continue
+		if d.begins_with(".") or FileAccess.file_exists(dir.path_join(d).path_join(".gdignore")): continue
 		_walk(dir.path_join(d), out)
 	for f in DirAccess.get_files_at(dir):
 		if f.ends_with(".gd"): out.append(dir.path_join(f))

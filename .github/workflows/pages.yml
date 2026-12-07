@@ -48,6 +48,16 @@ jobs:
       - run: npm ci
       - name: Assets, conteúdo, ícones e sons para o projeto Godot
         run: bash tools/godot/sync-assets.sh
+      - name: Núcleo em C++ (GDExtension) para Linux e Web
+        run: |
+          pip install scons
+          git clone -q --depth 1 -b godot-4.5-stable https://github.com/godotengine/godot-cpp godot/native/godot-cpp
+          scons -C godot/native platform=linux target=template_release -j4
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.20
+      - name: Núcleo em C++ para a Web (wasm, sem threads)
+        run: scons -C godot/native platform=web target=template_release threads=no -j4
       - name: Godot + modelos de exportação
         run: |
           base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
@@ -61,6 +71,7 @@ jobs:
         run: |
           godot --headless --import || true
           godot --headless --script res://tests/check_scripts.gd
+          godot --headless --script res://tests/hordecore_eq.gd
       - name: Teste de fumaça (telas, run, atos, arena, resultado)
         working-directory: godot
         run: timeout 600 godot --headless --script res://tests/smoke.gd
