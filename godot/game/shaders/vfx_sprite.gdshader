@@ -9,6 +9,12 @@ uniform sampler2D atlas : filter_linear_mipmap, repeat_disable;
 uniform vec2 grid = vec2(8.0, 4.0);
 uniform float fog_near = 60.0;
 uniform float fog_far = 160.0;
+// visual cartunesco (Godot): recorta o degradê do sprite numa forma chapada com borda escura,
+// em vez de somar luz. A forma encolhe conforme o alfa da partícula cai.
+uniform bool toon = true;
+uniform float toon_cut = 0.33;
+uniform float toon_edge = 0.38;
+uniform float toon_alpha = 0.92;
 
 varying vec4 v_col;
 varying float v_depth;
@@ -48,8 +54,17 @@ void vertex() {
 void fragment() {
 	vec4 t = texture(atlas, UV);
 	float f = 1.0 - smoothstep(fog_near, fog_far, v_depth);
-	float a = t.a * v_col.a * f;
+	float a0 = t.a * v_col.a;
+	vec3 rgb = t.rgb * v_col.rgb;
+	if (toon) {
+		float w = fwidth(a0) + 0.01;
+		float inside = smoothstep(toon_cut - w, toon_cut + w, a0);
+		float core = smoothstep(toon_cut + 0.06 - w, toon_cut + 0.06 + w, a0);
+		rgb = mix(rgb * toon_edge, rgb, core);
+		a0 = inside * toon_alpha;
+	}
+	float a = a0 * f;
 	if (a < 0.004) discard;
-	ALBEDO = t.rgb * v_col.rgb;
+	ALBEDO = rgb;
 	ALPHA = a;
 }

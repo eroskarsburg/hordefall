@@ -2,7 +2,10 @@
 // chão, lama, cinza (projetadas em XZ) e rocha nas encostas (triplanar). O "splat" (rocha, lama,
 // cinza) vem do gerador no canal CUSTOM0. Texturas pixeladas (32 px, sem filtro).
 shader_type spatial;
-render_mode diffuse_lambert, specular_disabled;
+render_mode diffuse_toon, specular_disabled;
+// visual cartunesco (Godot): luz em faixas e cores mais vivas
+uniform float saturation = 1.25;
+uniform float lift = 1.15;
 
 uniform sampler2D t_ground : source_color, filter_nearest_mipmap, repeat_enable;
 uniform sampler2D t_rock : source_color, filter_nearest_mipmap, repeat_enable;
@@ -33,5 +36,8 @@ void fragment() {
 	col = mix(col, ash, clamp(v_splat.z, 0.0, 1.0) * 0.85);
 	col = mix(col, mud, clamp(v_splat.y, 0.0, 1.0));
 	col = mix(col, rock * 0.9, smoothstep(0.15, 0.75, v_splat.x));
-	ALBEDO = COLOR.rgb * col * 0.95;
+	vec3 c = COLOR.rgb * col * 0.95;
+	float l = dot(c, vec3(0.299, 0.587, 0.114));
+	ALBEDO = clamp(mix(vec3(l), c, saturation) * lift, 0.0, 1.0);
+	ROUGHNESS = 0.4;
 }

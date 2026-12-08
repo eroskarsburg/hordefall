@@ -22,7 +22,6 @@ var items_box: HFlowContainer
 var ability: Control
 var ability_icon: TextureRect
 var ability_txt: Label
-var dash_fill: ColorRect
 var mom_fill: ColorRect
 var status: Label
 var warn: Label
@@ -202,7 +201,6 @@ func _init() -> void:
 	ability.add_child(key)
 	arow.add_child(ability)
 	var meters := UiKit.vbox(6)
-	dash_fill = _meter(meters, "DASH", Color("#7fd4ff"))
 	mom_fill = _meter(meters, "EMBALO", Color("#ff9100"))
 	arow.add_child(meters)
 
@@ -389,7 +387,6 @@ func update_hud(w: World, manual_aim: bool, dt: float) -> void:
 	else: _gold_shown = g
 	gold.text = str(int(_gold_shown))
 
-	dash_fill.size.x = 120.0 * clampf(1.0 - p.dash_cd / p.char.dashCooldown, 0.0, 1.0)
 	mom_fill.size.x = 120.0 * minf(1.0, w.momentum_bonus / 0.55)
 	crosshair.visible = manual_aim
 

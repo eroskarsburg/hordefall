@@ -17,6 +17,7 @@ var world_env := WorldEnvironment.new()
 var moon := DirectionalLight3D.new()
 var lantern := OmniLight3D.new()
 var sky_root := Node3D.new()
+var sky_mat := ProceduralSkyMaterial.new()
 var static_root := Node3D.new()
 var assets := GameAssets.new()
 var vfx: Vfx
@@ -60,14 +61,27 @@ func _ready() -> void:
 	cam.far = 900.0
 	add_child(cam)
 	cam.current = true
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Vfx.rgb(0x0b0a14)
+	# céu azul de dia (gradiente procedural; a névoa usa a cor do horizonte)
+	sky_mat.sky_top_color = Vfx.rgb(0x3f8fe0)
+	sky_mat.sky_horizon_color = Vfx.rgb(0xbfe3f7)
+	sky_mat.ground_horizon_color = Vfx.rgb(0xbfe3f7)
+	sky_mat.ground_bottom_color = Vfx.rgb(0x8aa8c0)
+	sky_mat.sky_curve = 0.12
+	sky_mat.sun_angle_max = 6.0
+	sky_mat.sky_energy_multiplier = 1.0
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	env.sky = sky
+	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Vfx.rgb(0x6f7fb0)
+	env.ambient_light_color = Vfx.rgb(0xb4c8e8)
 	env.ambient_light_energy = 0.9
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Vfx.rgb(0x0b0a14)
+	env.fog_sky_affect = 0.0
+	env.fog_light_color = Vfx.rgb(0xbfe3f7)
 	env.fog_density = 1.0
 	env.fog_depth_begin = 30.0
 	env.fog_depth_end = 135.0
@@ -80,8 +94,8 @@ func _ready() -> void:
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	world_env.environment = env
 	add_child(world_env)
-	moon.light_color = Vfx.rgb(0xa8bcff)
-	moon.light_energy = 1.1
+	moon.light_color = Vfx.rgb(0xfff2d8)
+	moon.light_energy = 1.25
 	moon.shadow_enabled = false
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	moon.directional_shadow_max_distance = 60.0
@@ -162,6 +176,7 @@ func _build_sky() -> void:
 	sm.point_size = 1.6
 	stars.material_override = sm
 	stars.name = "Stars"
+	stars.visible = false
 	sky_root.add_child(stars)
 
 static func _circle_texture() -> ImageTexture:
@@ -169,7 +184,7 @@ static func _circle_texture() -> ImageTexture:
 	for y in 64:
 		for x in 64:
 			var d := Vector2(x - 31.5, y - 31.5).length() / 31.5
-			var a := 1.0 if d < 0.5 else clampf((1.0 - d) * 0.25, 0.0, 0.25)
+			var a := clampf((0.5 - d) * 40.0 + 0.5, 0.0, 1.0)  # disco chapado, sem halo
 			img.set_pixel(x, y, Color(1, 1, 1, a))
 	return ImageTexture.create_from_image(img)
 
@@ -620,7 +635,7 @@ func render_frame(alpha: float, dt: float) -> void:
 	hero.position = Vector3(px, py, pz)
 	hero_view.update(dt, {
 		"on_ground": p.on_ground, "vy": p.vy, "speed": p.speed2d(), "run_speed": p.stats.get_stat("moveSpeed"),
-		"jump_v": C.B.JUMP_VELOCITY, "facing": p.facing, "dashing": p.dash_t > 0, "sliding": p.sliding,
+		"jump_v": C.B.JUMP_VELOCITY, "facing": p.facing, "sliding": p.sliding,
 		"casting": w.ability_flash > 0.3, "dead": w.state == "dead", "victory": w.state == "victory",
 	})
 	hero.visible = not (p.iframes > 0 and p.hurt_flash > 0 and int(time * 30.0) % 2 == 0)
@@ -660,9 +675,14 @@ func _update_ball(dt: float, px: float, py: float, pz: float, p: Player) -> void
 func _atmosphere(w: World, dt: float) -> void:
 	var blood := 1.0 if w.blood_moon > 0 else 0.0
 	var fogk := 1.0 if w.fog_t > 0 else 0.0
-	var sky := Vfx.rgb(pal.sky).lerp(Vfx.rgb(pal.skyEvent), blood * 0.8)
-	env.background_color = env.background_color.lerp(sky, minf(1.0, dt * 2.0))
-	env.fog_light_color = env.background_color
+	var k := minf(1.0, dt * 2.0)
+	var top := Vfx.rgb(pal.sky).lerp(Vfx.rgb(pal.skyEvent), blood * 0.8)
+	var hor := Vfx.rgb(pal.get("horizon", pal.sky)).lerp(Vfx.rgb(pal.skyEvent).lightened(0.35), blood * 0.7)
+	sky_mat.sky_top_color = sky_mat.sky_top_color.lerp(top, k)
+	sky_mat.sky_horizon_color = sky_mat.sky_horizon_color.lerp(hor, k)
+	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
+	env.background_color = sky_mat.sky_horizon_color
+	env.fog_light_color = sky_mat.sky_horizon_color
 	env.ambient_light_color = Vfx.rgb(pal.hemiSky).lerp(Color(0.6, 0.15, 0.15), blood * 0.5)
 	moon.light_color = Vfx.rgb(pal.moon).lerp(Color(1.0, 0.3, 0.25), blood)
 	var far: float = pal.fogFar * (0.55 if fogk > 0 else 1.0)
