@@ -36,6 +36,8 @@ var nightmare := 0
 ## playing | levelup | shrine | merchant | dead | victory
 var state := "playing"
 var pending_levels := 0
+## XP total ganho na run (só leitura, para testes e resumo)
+var xp_total := 0.0
 var _level_hold := -1.0
 var options: Array = []
 var banished := {}
@@ -182,7 +184,8 @@ func _init(cfg: Dictionary) -> void:
 	qbuf.resize(2048)
 	var mh := Terrain.MAP_HALF
 	hash = SpatialHash.new(4, -mh, -mh, mh * 2, mh * 2, Stores.ENEMY_CAP)
-	terrain = Terrain.new(Rng.new(_seed ^ 0x5bd1e995), 1, "movetest" if movetest else "run")
+	# cfg.terrain: reaproveita um terreno já gerado (testes que criam muitos mundos)
+	terrain = cfg.terrain if cfg.has("terrain") else Terrain.new(Rng.new(_seed ^ 0x5bd1e995), 1, "movetest" if movetest else "run")
 	var stats := Stats.new()
 	var ch: Dictionary = cfg.character
 	stats.add(ch.mods)
@@ -515,6 +518,7 @@ func magnet_all() -> void:
 
 func add_xp(v: float) -> void:
 	var p := player
+	xp_total += v
 	p.xp += v
 	while p.xp >= p.xp_next:
 		p.xp -= p.xp_next

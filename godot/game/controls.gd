@@ -9,8 +9,7 @@ const BINDABLE := {
 	"left": { "label": "Mover para a esquerda", "key": "KeyA" },
 	"right": { "label": "Mover para a direita", "key": "KeyD" },
 	"jump": { "label": "Pular", "key": "Space" },
-	"dash": { "label": "Dash / deslizar", "key": "ShiftLeft" },
-	"slide": { "label": "Deslizar", "key": "KeyC" },
+	"slide": { "label": "Deslizar", "key": "AltLeft" },
 	"ability": { "label": "Habilidade", "key": "KeyF" },
 	"interact": { "label": "Interagir", "key": "KeyE" },
 	"toggleAim": { "label": "Alternar mira", "key": "KeyQ" },
@@ -18,13 +17,13 @@ const BINDABLE := {
 }
 
 const KEY_ACTIONS := {
-	"Space": "jump", "ShiftLeft": "dash", "ShiftRight": "dash", "KeyE": "interact", "KeyF": "ability", "KeyP": "pause", "Escape": "pause",
+	"Space": "jump", "KeyE": "interact", "KeyF": "ability", "KeyP": "pause", "Escape": "pause",
 	"KeyQ": "toggleAim", "KeyM": "map", "F3": "debug", "F4": "dev", "Digit1": "pick1", "Digit2": "pick2", "Digit3": "pick3", "KeyR": "reroll", "KeyX": "skip",
 	"ArrowLeft": "left", "ArrowRight": "right", "Enter": "confirm",
 }
 
 ## Botões do controle (layout padrão do navegador) → ação. 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 9 Start, 14/15 D-pad.
-const PAD_BUTTONS := [[JOY_BUTTON_A, "jump"], [JOY_BUTTON_B, "dash"], [JOY_BUTTON_RIGHT_SHOULDER, "dash"], [JOY_BUTTON_X, "interact"],
+const PAD_BUTTONS := [[JOY_BUTTON_A, "jump"], [JOY_BUTTON_X, "interact"],
 	[JOY_BUTTON_LEFT_SHOULDER, "ability"], [JOY_BUTTON_START, "pause"], [JOY_BUTTON_Y, "reroll"], [JOY_BUTTON_DPAD_LEFT, "left"], [JOY_BUTTON_DPAD_RIGHT, "right"]]
 
 var down := {}
@@ -52,7 +51,7 @@ func set_bindings(keys: Dictionary) -> void:
 	for id in BINDABLE: bind[id] = keys.get(id, BINDABLE[id].key)
 	var m := KEY_ACTIONS.duplicate()
 	# remove as teclas padrão das ações remapeadas e aplica as novas
-	for id in ["jump", "dash", "ability", "interact", "toggleAim", "pause"]:
+	for id in ["jump", "ability", "interact", "toggleAim", "pause"]:
 		if bind[id] != BINDABLE[id].key: m.erase(BINDABLE[id].key)
 		m[bind[id]] = id
 	key_map = m
@@ -169,11 +168,12 @@ func _pad_held(b: int) -> bool:
 		if Input.is_joy_button_pressed(d, b): return true
 	return false
 
+## Sem dash nesta versão: Shift não faz nada (o deslize fica no Alt esquerdo / B / RB / gatilho).
 func dash_held() -> bool:
-	return down.has(bind.dash) or down.has("ShiftRight") or _pad_held(JOY_BUTTON_B) or _pad_held(JOY_BUTTON_RIGHT_SHOULDER)
+	return false
 
 func slide_held() -> bool:
-	if down.has(bind.slide): return true
+	if down.has(bind.slide) or _pad_held(JOY_BUTTON_B) or _pad_held(JOY_BUTTON_RIGHT_SHOULDER): return true
 	for d in Input.get_connected_joypads():
 		if Input.get_joy_axis(d, JOY_AXIS_TRIGGER_LEFT) > 0.5: return true
 	return false

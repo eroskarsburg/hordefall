@@ -412,13 +412,13 @@ func options(o: Dictionary, back: String = "menu", tab: String = "video") -> voi
 	var body := UiKit.vbox(8)
 	match tab:
 		"video":
-			body.add_child(_select(o, "quality", "Qualidade gráfica", [["low", "Baixa (sem bloom)"], ["medium", "Média"], ["high", "Alta (sombras)"]]))
+			body.add_child(_select(o, "quality", "Qualidade gráfica", [["low", "Baixa (sem contornos)"], ["medium", "Média"], ["high", "Alta (sombras)"]]))
 			body.add_child(_range(o, "renderScale", "Resolução interna", 0.5, 1.0, 0.05))
 			body.add_child(_check(o, "autoRes", "Resolução automática (baixa quando o jogo pesa)"))
 			body.add_child(_check(o, "fullscreen", "Tela cheia"))
 			body.add_child(_select(o, "fpsCap", "Limite de FPS", [[0, "Sincronizado com a tela (V-Sync)"], [30, "30"], [60, "60"], [120, "120"], [144, "144"]]))
 			body.add_child(_range(o, "brightness", "Brilho", 0.6, 1.6, 0.05))
-			body.add_child(_range(o, "bloom", "Bloom (brilho da magia)", 0.0, 1.5, 0.05))
+			body.add_child(_check(o, "outlines", "Contorno das silhuetas (estilo cartum)"))
 			body.add_child(_range(o, "particles", "Partículas", 0.25, 1.0, 0.05))
 		"audio":
 			body.add_child(_range(o, "masterVolume", "Volume geral", 0, 1, 0.05))
@@ -442,7 +442,7 @@ func options(o: Dictionary, back: String = "menu", tab: String = "video") -> voi
 			body.add_child(_range(o, "sensitivity", "Sensibilidade do mouse", 0.2, 3.0, 0.05))
 			body.add_child(_check(o, "invertY", "Inverter eixo Y"))
 			body.add_child(UiKit.button("Restaurar padrão", func(): h.reset_keys.call(), false, true))
-			body.add_child(UiKit.text("Clique numa tecla e pressione a nova (Esc cancela). Controle: analógicos movem e giram a câmera; A pula, B dash, LB habilidade, X interage, Start pausa.", 14))
+			body.add_child(UiKit.text("Clique numa tecla e pressione a nova (Esc cancela). Controle: analógicos movem e giram a câmera; A pula, B ou RB desliza, LB habilidade, X interage, Start pausa.", 14))
 		"gameplay":
 			body.add_child(_range(o, "shake", "Tremor de tela", 0, 1.5, 0.05))
 			body.add_child(_check(o, "damageNumbers", "Números de dano"))
@@ -451,7 +451,7 @@ func options(o: Dictionary, back: String = "menu", tab: String = "video") -> voi
 		_:
 			body.add_child(_select(o, "colorblind", "Modo daltônico", [["off", "Desligado"], ["protanopia", "Protanopia (vermelho)"], ["deuteranopia", "Deuteranopia (verde)"], ["tritanopia", "Tritanopia (azul)"]]))
 			body.add_child(_range(o, "uiScale", "Tamanho da interface", 0.8, 1.4, 0.05))
-			body.add_child(_check(o, "reduceFlashes", "Reduzir flashes (menos clarões, tremor e bloom)"))
+			body.add_child(_check(o, "reduceFlashes", "Reduzir flashes (menos clarões e tremor)"))
 	v.add_child(body)
 	v.add_child(UiKit.button("Voltar", _nav(back), false, true))
 	p.add_child(v)

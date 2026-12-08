@@ -88,6 +88,8 @@ var frame_input := Player.InputFrame.new()
 
 func _ready() -> void:
 	C.ensure()
+	GodotTuning.apply()
+	Toon.install(get_tree())
 	_read_params()
 	debug_on = params.has("debug")
 	dev_on = params.has("dev")
@@ -374,7 +376,9 @@ func apply_options() -> void:
 	renderer.shake_scale = minf(o.shake, 0.4) if o.reduceFlashes else float(o.shake)
 	overlay.enabled = o.damageNumbers
 	renderer.set_quality(o.quality)
-	renderer.set_bloom(o.bloom * 0.5 if o.reduceFlashes else float(o.bloom))
+	# visual cartunesco: sem bloom; contornos opcionais (desligados no "Baixa")
+	renderer.set_bloom(0.0)
+	Toon.set_outlines(bool(o.get("outlines", true)) and o.quality != "low")
 	renderer.set_brightness(o.brightness)
 	if renderer.vfx: renderer.vfx.density = o.particles
 	_apply_scale()
@@ -597,7 +601,7 @@ func build_input() -> Player.InputFrame:
 	frame_input.mx = f.x * ax.y + rx * ax.x
 	frame_input.mz = f.y * ax.y + rz * ax.x
 	frame_input.jump = input.take("jump")
-	frame_input.dash = input.take("dash")
+	frame_input.dash = false
 	frame_input.interact = input.take("interact")
 	frame_input.ability = input.take("ability")
 	frame_input.jump_held = input.jump_held()

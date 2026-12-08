@@ -1,12 +1,12 @@
 class_name HeroView
 extends RefCounted
-## Animação do herói (src/render/heroAnimator.ts): estados locomoção/pulo/queda/pouso/dash/
+## Animação do herói (src/render/heroAnimator.ts): estados locomoção/pulo/queda/pouso/
 ## habilidade/morte/vitória com tempos de mistura por transição, cadência da passada pela
 ## velocidade real e camada procedural (antecipação, esticada, amassada no pouso, inclinação).
 
 const TRANSITIONS := {
 	"*>jump": 0.06, "locomotion>fall": 0.2, "jump>fall": 0.28, "jump>land": 0.05, "fall>land": 0.05,
-	"land>locomotion": 0.14, "*>dash": 0.05, "dash>locomotion": 0.16, "*>cast": 0.1, "cast>locomotion": 0.2,
+	"land>locomotion": 0.14, "*>cast": 0.1, "cast>locomotion": 0.2,
 	"*>dead": 0.12, "*>victory": 0.25, "*>*": 0.18,
 }
 const LEDGE_GRACE := 0.12
@@ -86,13 +86,12 @@ func _enter(next: String) -> void:
 	match next:
 		"jump": _cur = ""; _play(rise, fade)
 		"fall": _play(fall, fade)
-		"dash": _cur = ""; _play("Dodge_Forward" if ap and ap.has_animation("Dodge_Forward") else run, fade, 1.4)
 		"cast": _play("Spellcast_Shoot" if ap and ap.has_animation("Spellcast_Shoot") else idle, fade)
 		"dead": _play("Death_A" if ap and ap.has_animation("Death_A") else fall, fade)
 		"victory": _play("Cheer" if ap and ap.has_animation("Cheer") else idle, fade)
 		"land": _play(idle if _prev_speed < 1.0 else run, fade)
 
-## s: { on_ground, vy, speed, run_speed, jump_v, facing, dashing, sliding, casting, dead, victory }
+## s: { on_ground, vy, speed, run_speed, jump_v, facing, sliding, casting, dead, victory }
 func update(dt: float, s: Dictionary) -> void:
 	var r: float = s.speed / s.run_speed if s.run_speed > 0 else 0.0
 	var took_off: bool = _prev_on_ground and not s.on_ground
@@ -114,7 +113,6 @@ func update(dt: float, s: Dictionary) -> void:
 
 	if s.dead: _enter("dead")
 	elif s.victory: _enter("victory")
-	elif s.dashing: _enter("dash")
 	elif not s.on_ground:
 		if _jumped: _enter("jump" if s.vy > APEX_BLEND * s.jump_v else "fall")
 		elif _air_t > LEDGE_GRACE: _enter("fall")
@@ -122,7 +120,7 @@ func update(dt: float, s: Dictionary) -> void:
 	elif state == "land" and state_t >= _land_for: _enter("locomotion")
 	elif s.casting and state != "cast": _enter("cast")
 	elif state == "cast" and not s.casting: _enter("locomotion")
-	elif state in ["dash", "jump", "fall"]: _enter("locomotion")
+	elif state in ["jump", "fall"]: _enter("locomotion")
 	state_t += dt
 
 	if state == "locomotion":

@@ -80,7 +80,8 @@ static func _material(additive: bool, ground: bool, atlas: Texture2D, cols: int,
 	if not _shaders.has(key):
 		var base: Shader = load("res://game/shaders/vfx_sprite.gdshader")
 		var code := base.code
-		if not additive: code = code.replace("blend_add;", "blend_mix;")
+		# no visual cartunesco nada soma luz: tudo é mistura normal (sem brilho)
+		if not additive or Toon.enabled: code = code.replace("blend_add;", "blend_mix;")
 		if ground: code = code.replace("skip_vertex_transform,", "skip_vertex_transform, depth_test_disabled,")
 		var sh := Shader.new()
 		sh.code = code
@@ -89,6 +90,8 @@ static func _material(additive: bool, ground: bool, atlas: Texture2D, cols: int,
 	m.shader = _shaders[key]
 	m.set_shader_parameter("atlas", atlas)
 	m.set_shader_parameter("grid", Vector2(cols, rows))
+	# decalques no chão (anéis, runas, halos) ficam translúcidos para não taparem a cena
+	if ground: m.set_shader_parameter("toon_alpha", 0.4)
 	return m
 
 ## Lote de sprites instanciados (1 draw call). 16 floats por instância: 12 da "transformação"

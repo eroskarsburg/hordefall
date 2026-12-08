@@ -1,7 +1,7 @@
 class_name MenuScene
 extends Node3D
 ## Tela inicial (src/render/menuScene.ts): o herói diante de uma catedral em ruínas, sob chuva,
-## névoa, cinzas e relâmpagos. Usa os mesmos modelos do jogo e o sistema de VFX.
+## névoa, cinzas e relâmpagos. Na versão Godot o visual é cartunesco, de dia e com céu azul. Usa os mesmos modelos do jogo e o sistema de VFX.
 
 var assets: GameAssets
 var env: Environment
@@ -36,8 +36,9 @@ func _ready() -> void:
 	key.omni_range = 9.0
 	key.position = Vector3(4, 3.5, 3)
 	add_child(key)
-	moon.light_color = Color("#9fb4ff")
-	moon.light_energy = 0.9
+	# visual cartunesco de dia: sol quente e céu azul
+	moon.light_color = Color("#fff0d0")
+	moon.light_energy = 1.3
 	moon.rotation = Vector3(-0.9, -0.55, 0)
 	add_child(moon)
 	add_child(hero_slot)
@@ -48,7 +49,7 @@ func _ready() -> void:
 	ground.mesh = pm
 	var gm := StandardMaterial3D.new()
 	gm.albedo_texture = load("res://assets/game/textures/forrest_ground_01_diff.jpg")
-	gm.albedo_color = Color("#6a6a72")
+	gm.albedo_color = Color("#a8a890")
 	gm.uv1_scale = Vector3(36, 36, 1)
 	gm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 	ground.material_override = gm
@@ -87,7 +88,7 @@ func _ready() -> void:
 	q.size = Vector2(8, 8)
 	md.mesh = q
 	var mm := StandardMaterial3D.new()
-	mm.albedo_color = Color("#d6e0ff")
+	mm.albedo_color = Color("#fffbe8")
 	mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mm.disable_fog = true
 	mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -115,9 +116,10 @@ func enter(e: Environment) -> void:
 	visible = true
 	cam.current = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_density = 0.032
-	env.ambient_light_color = Color("#6a7aa0")
-	env.ambient_light_energy = 0.7
+	env.fog_density = 0.012
+	env.fog_light_color = Color("#bfe3f7")
+	env.ambient_light_color = Color("#b4c8e8")
+	env.ambient_light_energy = 0.9
 
 func set_hero(id: String) -> void:
 	if id == hero_id: return
@@ -141,26 +143,9 @@ func update(dt: float) -> void:
 	cam.position = Vector3(-1.5 + sin(a) * 6.0, 2.8 + sin(t * 0.11) * 0.2, 10.5)
 	cam.look_at(Vector3(1.2, 2.6, -6))
 	for k in torches.size(): torches[k].light_energy = 2.6 + sin(t * 13.0 + k * 2) * 0.4 + sin(t * 7.7 + k) * 0.45
-	bolt_t -= dt
-	if bolt_t <= 0.0:
-		bolt_t = 4.0 + randf() * 6.0
-		flash = 1.0
-		var x := (randf() - 0.5) * 60.0
-		vfx.lightning(x, 40, -70, x + (randf() - 0.5) * 10.0, 0, -60, 0xc8d8ff, 4)
-		vfx.lightning(x, 40, -70, x + (randf() - 0.5) * 18.0, 12, -64, 0xc8d8ff, 2.5)
-		if on_thunder.is_valid(): get_tree().create_timer(0.3 + randf() * 0.6).timeout.connect(on_thunder)
-	flash = maxf(0.0, flash - dt * 3.5)
-	var f := flash * (0.6 + randf() * 0.4)
-	if env:
-		env.ambient_light_energy = 0.7 + f * 2.5
-		env.background_color = Color(0.027 + f * 0.25, 0.031 + f * 0.27, 0.05 + f * 0.33)
-		env.fog_light_color = env.background_color
-	# chuva, cinzas e névoa (menuScene.ts)
+	# dia claro: sem relâmpagos nem chuva; só um pouco de poeira no ar
 	vfx.begin(t)
-	for k in 9:
-		vfx.fx.emit(Vfx.SPARK, Vfx.P_ADD | Vfx.P_STRETCH, (randf() - 0.5) * 34.0, 14, -12.0 + randf() * 22.0, -2, -32, 0, 0.6, 0.06, 0.06, 0x9fb4d8, 0x9fb4d8, 0.35)
-	if randf() < 0.4: vfx.fx.emit(Vfx.GLOW, 0, (randf() - 0.5) * 20.0, 6, -10.0 + randf() * 14.0, 0.3, -0.6, 0, 6, 0.12, 0.08, 0x9a9aa8, 0x9a9aa8, 0.6)
-	if randf() < 0.06: vfx.fx.emit(Vfx.SMOKE, 0, (randf() - 0.5) * 24.0, 0.6, -14.0 + randf() * 18.0, 0.25, 0, 0, 9, 6, 11, 0x5a6478, 0x2a3040, 0.16, 0, 0, 0)
-	for c in CANDLES: vfx.add.bill(Vfx.GLOW, c.x, 0.9, c.y, 1.2 + sin(t * 9.0 + c.x) * 0.1, 0, 0xffb74d, 0.55, 1.2)
+	if randf() < 0.15: vfx.fx.emit(Vfx.GLOW, 0, (randf() - 0.5) * 20.0, 6, -10.0 + randf() * 14.0, 0.3, -0.6, 0, 6, 0.1, 0.06, 0xf0e8d0, 0xf0e8d0, 0.5)
+	for c in CANDLES: vfx.add.bill(Vfx.FLAME, c.x, 0.9, c.y, 0.5 + sin(t * 9.0 + c.x) * 0.05, 0, 0xffb74d, 0.8, 1.2)
 	for x in [-0.7, 5.7]: vfx.add.bill(Vfx.FLAME, x, 2.55, -10.55, 0.9 + sin(t * 11.0 + x) * 0.12, sin(t * 5.0 + x) * 0.15, 0xff9e40, 0.9, 1.4)
 	vfx.end(dt)

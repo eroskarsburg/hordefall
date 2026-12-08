@@ -321,7 +321,8 @@ static func update(w, input: InputFrame, dt: float) -> void:
 
 	if p.speed2d() > 0.5: p.facing = atan2(p.vx, p.vz)
 
-	if p.dash_t > 0.0 and w.relic == "silver_dagger": Abilities.silver_dagger(w)
+	# Adaga de Prata: no dash (versão clássica) ou, na versão sem dash, no deslize
+	if (p.dash_t > 0.0 or (w.megabonk and p.sliding)) and w.relic == "silver_dagger": Abilities.silver_dagger(w)
 	if input.ability: Abilities.use_ability(w)
 
 	var regen := p.stats.get_stat("regen")

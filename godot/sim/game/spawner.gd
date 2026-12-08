@@ -20,7 +20,11 @@ var stress_target := 0
 var rx := 0.0
 var rz := 0.0
 
+## Desliga o spawner (testes de habilidades com alvos fixos).
+var disabled := false
+
 func update(w, dt: float) -> void:
+	if disabled: return
 	var B: Dictionary = C.B
 	var t: float = w.time
 	# a arena final não tem eventos: é só o chefe (e uma horda rala)
