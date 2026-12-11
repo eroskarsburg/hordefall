@@ -441,8 +441,9 @@ func options(o: Dictionary, back: String = "menu", tab: String = "video") -> voi
 				body.add_child(row)
 			body.add_child(_range(o, "sensitivity", "Sensibilidade do mouse", 0.2, 3.0, 0.05))
 			body.add_child(_check(o, "invertY", "Inverter eixo Y"))
+			body.add_child(_check(o, "crouchToggle", "Deslizar/agachar alterna (aperte uma vez) em vez de segurar"))
 			body.add_child(UiKit.button("Restaurar padrão", func(): h.reset_keys.call(), false, true))
-			body.add_child(UiKit.text("Clique numa tecla e pressione a nova (Esc cancela). Controle: analógicos movem e giram a câmera; A pula, B ou RB desliza, LB habilidade, X interage, Start pausa.", 14))
+			body.add_child(UiKit.text("Clique numa tecla e pressione a nova (Esc cancela). Controle: analógicos movem e giram a câmera; A pula, B ou RB desliza (parado, agacha), LB habilidade, X interage, Start pausa.", 14))
 		"gameplay":
 			body.add_child(_range(o, "shake", "Tremor de tela", 0, 1.5, 0.05))
 			body.add_child(_check(o, "damageNumbers", "Números de dano"))

@@ -11,7 +11,7 @@ static func default_options() -> Dictionary:
 		"masterVolume": 0.7, "sfxVolume": 0.8, "musicVolume": 0.5, "uiVolume": 0.7, "sensitivity": 1.0, "invertY": false, "shake": 1.0,
 		"quality": "medium", "autoRes": true, "damageNumbers": true, "manualAim": false,
 		"renderScale": 1.0, "fullscreen": false, "fpsCap": 0, "brightness": 1.0, "bloom": 0.0, "outlines": true, "particles": 1.0,
-		"showFps": false, "colorblind": "off", "uiScale": 1.0, "reduceFlashes": false, "keys": {},
+		"showFps": false, "colorblind": "off", "uiScale": 1.0, "reduceFlashes": false, "crouchToggle": false, "keys": {},
 	}
 
 static func default_save() -> Dictionary:

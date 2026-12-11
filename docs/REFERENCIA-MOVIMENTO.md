@@ -279,6 +279,41 @@ Medido com `scripts/movebench.playwright.js`: o Playwright aperta as teclas de v
 - **Coyote time:** a referência não foi medida. Mantive 0,1 s e o teste automatizado garante que ele funciona.
 - **Progressão:** o preço do baú segue a forma medida (sobe por compra, não com o tempo). O ritmo das fases (cronômetro, minichefes, enxames, portal, Enxame Final e arena) está na seção "Ritmo das fases" abaixo.
 
+## Etapa 4: agachar e ajuste fino (11/12/2026)
+
+Sem vídeo novo: a base continua sendo as medições quadro a quadro acima, mais os guias G2 e G3. Comparação feita com um banco de testes que repete os protocolos da Etapa 3 na simulação (TS e Godot dão o mesmo resultado; a pista `movetest` não diverge na paridade).
+
+**Problemas encontrados antes do ajuste**
+
+- Segurando a tecla, o fim do deslize oscilava: a 0,35× o deslize acabava, o herói voltava a correr e, a 0,5×, deslizava de novo.
+- Agachar parado e andar virava deslize **com impulso** (1,25×), um atalho que a referência não tem.
+- Agachar no ar não mudava o controle aéreo (S5).
+
+**O que mudou**
+
+| Item | Referência | Antes | Agora |
+|---|---|---|---|
+| Fim do deslize | continua perdendo velocidade abaixo da corrida (S2) | oscilava entre correr e deslizar | decai até `crouchSpeed` (0,35×) e fica **agachado**; soltar volta a correr |
+| Agachar parado/devagar | "agachar reduz muito a aceleração" (G2) | andava normal e depois deslizava com impulso | agachado: 0,35× da corrida, aceleração 1,2×/s (~35% da corrida), sem impulso |
+| Pousar agachado | começa a deslizar e perde velocidade na hora (G2) | igual | igual (impulso só ao apertar de novo) |
+| Agachado no ar (S5) | aceleração aérea bem menor, mas o ganho por giro de câmera não muda (G2) | sem efeito | aceleração aérea ×0,3; giro igual. Só A no ar: 1,05 → 1,45× em pé, 1,05 → 1,10× agachado |
+| Agachar em encosta íngreme | deslizar ladeira abaixo (G1, G2) | só a partir do deslize | inclinação > 0,25 puxa morro abaixo e vira deslize |
+| Giro 30°/s (item 8) | +0,31×/s | +0,22×/s | **+0,34×/s** |
+| Giro 60°/s (item 9) | +0,75×/s, platô ~2,26× | +0,60×/s, platô 2,17× | **+0,70×/s, platô 2,25×** |
+| Giro 120°/s (item 10) | +1,4×/s, pico 4,1× | +1,72×/s, teto 4,5× | **+1,56×/s, pico 3,7×** |
+| Giro 240°/s (item 11) | instável | instável | instável (ganha e perde) |
+
+O ajuste dos giros trocou o arrasto linear por um quadrático no excedente (`airDragPow` 2): quase nada logo acima da corrida e forte no alto. Assim a subida lenta e os platôs batem ao mesmo tempo (`airTurnGain` 0,95, `airDrag` 0,6, `airDragFadeFrom` 0,9).
+
+**Godot (visual e controles)**
+
+- Pose no esqueleto (`game/render/hero_pose.gd`, um `SkeletonModifier3D`): agachado dobra quadril e joelhos; no deslize o herói senta e reclina, com a perna da frente esticada e a de trás dobrada. O quadril desce até o pé mais baixo tocar o chão, então funciona em qualquer rig e animação. O Renato usa a própria animação de deslize.
+- Câmera desce 0,55 m agachado e 0,8 m deslizando; poeira atrás do deslize; no ar, com a tecla segurada, o herói se encolhe.
+- Opção **Deslizar/agachar alterna** (Configurações → Controles), equivalente ao "Hold Crouch" da referência; o padrão é segurar.
+- Capturas: `tests/shots_move.gd` (parado, agachado de frente e de lado, andando agachado, correndo, deslizando e pousando deslizando).
+
+Na versão web (Three.js) a física é a mesma, mas ainda não há pose de agachado.
+
 ## Ritmo das fases (estrutura da run)
 
 Fontes: guias G5 e G6–G8 (só observação; o único dado creditado a datamining, os multiplicadores por tier, foi descartado) e as três gravações de 2026-12-01, revistas com um quadro a cada 5 s.

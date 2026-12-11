@@ -35,6 +35,8 @@ var vy := 0.0
 var vz := 0.0
 var on_ground := true
 var sliding := false
+## Tecla de deslizar segurada no chão: agachado (deslizando ou andando devagar).
+var crouched := false
 var facing := 0.0
 var hp: float
 var level := 1
@@ -75,9 +77,10 @@ func _init(c: Dictionary, st: Stats, xpn: float) -> void:
 func speed2d() -> float:
 	return Js.hypot(vx, vz)
 
-## 'chão' | 'ar' | 'deslize'
+## 'chão' | 'ar' | 'deslize' | 'agachado'
 func move_state() -> String:
-	return "ar" if not on_ground else ("deslize" if sliding else "chão")
+	if not on_ground: return "ar"
+	return "deslize" if sliding else ("agachado" if crouched else "chão")
 
 ## Aproxima a velocidade horizontal de (tx, tz) com aceleração linear máxima `a`·dt.
 func _approach(tx: float, tz: float, a: float) -> void:
@@ -152,6 +155,7 @@ static func update(w, input: InputFrame, dt: float) -> void:
 			p.vz *= 1.0 + P.jumpBoost
 		p.vy = JUMP_V
 		p.on_ground = false
+		p.crouched = false
 		p.coyote = 0.0
 		p.jump_buffer = 0.0
 		p.jump_cut_armed = true
@@ -162,7 +166,12 @@ static func update(w, input: InputFrame, dt: float) -> void:
 	var slide_key := input.slide_held or input.dash_held
 	if not slide_key: p.slide_armed = true
 	var was_sliding := p.sliding
-	p.sliding = p.on_ground and slide_key and p.dash_t <= 0.0 and p.speed2d() > spd * (P.slideMinSpeed if was_sliding else 0.5)
+	# Agachado = tecla segurada no chão. Rápido, desliza; devagar (ou ao fim do deslize), anda
+	# agachado. O deslize só começa acima de slideEnterSpeed, então o fim dele não oscila com a corrida.
+	p.crouched = p.on_ground and slide_key and p.dash_t <= 0.0
+	p.sliding = p.crouched and p.speed2d() > spd * (P.slideMinSpeed if was_sliding else P.slideEnterSpeed)
+	# agachar devagar gasta o impulso: ganhar velocidade depois (encosta) não dá o impulso de entrada
+	if p.crouched and not p.sliding: p.slide_armed = false
 	if p.sliding and p.slide_armed:
 		# impulso de entrada: só uma vez por aperto
 		p.slide_armed = false
@@ -176,11 +185,11 @@ static func update(w, input: InputFrame, dt: float) -> void:
 		pass # mantém a velocidade do dash
 	elif p.on_ground:
 		if p.sliding:
-			# perda linear no plano; o declive acelera (ou freia na subida)
+			# perda linear no plano até a velocidade agachado; o declive acelera (ou freia na subida)
 			var s := p.speed2d()
 			var ux := p.vx / s
 			var uz := p.vz / s
-			s = maxf(0.0, s - spd * P.slideDecay * dt)
+			s = maxf(minf(s, spd * P.crouchSpeed), s - spd * P.slideDecay * dt)
 			var along := -(t.grad_x(p.x, p.z) * ux + t.grad_z(p.x, p.z) * uz)
 			s = maxf(0.0, s + along * P.slideSlopeAccel * dt)
 			# virar deslizando: gira devagar e perde velocidade
@@ -195,6 +204,19 @@ static func update(w, input: InputFrame, dt: float) -> void:
 				s *= 1.0 - P.slideTurnLoss * absf(turn)
 			p.vx = ux * s
 			p.vz = uz * s
+		elif p.crouched:
+			# agachado: anda devagar, com pouca aceleração
+			var cs: float = spd * P.crouchSpeed
+			var moving := mx * mx + mz * mz > 0.01
+			p._approach(mx * cs, mz * cs, (P.crouchAccel if moving else P.slideDecay) * spd * dt)
+			# encosta íngreme: escorrega morro abaixo (passando de slideEnterSpeed, vira deslize)
+			var gx := t.grad_x(p.x, p.z)
+			var gz := t.grad_z(p.x, p.z)
+			var gl := Js.hypot(gx, gz)
+			if gl > P.crouchSlopeGrade:
+				var a: float = gl * P.slideSlopeAccel * dt
+				p.vx -= (gx / gl) * a
+				p.vz -= (gz / gl) * a
 		else:
 			# aceleração linear até a corrida; acima dela o atrito tira o excedente
 			var s := p.speed2d()
@@ -220,13 +242,13 @@ static func update(w, input: InputFrame, dt: float) -> void:
 				var over := s / spd
 				var rate := absf(turn) / dt
 				var turning := minf(minf(1.0, rate / P.airDragFullAt), P.airDragFadeFrom / maxf(rate, 1e-6))
-				if over > 1.0: s = maxf(spd, s - P.airDrag * (over - 1.0) * turning * spd * dt)
+				if over > 1.0: s = maxf(spd, s - P.airDrag * pow(over - 1.0, P.airDragPow) * turning * spd * dt)
 				p.vx = (ux * c - uz * sn) * s
 				p.vz = (ux * sn + uz * c) * s
 		# Ar 2: aceleração na direção desejada só até a projeção chegar à corrida.
 		var add := wish - (p.vx * wx + p.vz * wz)
 		if add > 0.0:
-			var a := minf(add, P.airAccel * wish * dt)
+			var a := minf(add, P.airAccel * (P.crouchAirAccel if slide_key else 1.0) * wish * dt)
 			p.vx += wx * a
 			p.vz += wz * a
 	else:
@@ -300,6 +322,7 @@ static func update(w, input: InputFrame, dt: float) -> void:
 			p.vy = 0.0
 		else:
 			p.on_ground = false
+			p.crouched = false
 			p.coyote = P.coyoteTime
 	if not p.on_ground:
 		# pulo variável: soltar a tecla na subida corta o impulso (uma vez por pulo)
@@ -318,6 +341,7 @@ static func update(w, input: InputFrame, dt: float) -> void:
 			p.jump_cut_armed = false
 			p.on_ground = true
 			p.ground_t = 0.0
+			p.crouched = slide_key
 
 	if p.speed2d() > 0.5: p.facing = atan2(p.vx, p.vz)
 

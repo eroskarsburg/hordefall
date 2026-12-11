@@ -395,6 +395,13 @@ func end(dt: float) -> void:
 func spawn(x: float, y: float, z: float, color: int, count: int, speed: float = 6.0) -> void:
 	fx.spawn(x, y, z, color, count, speed)
 
+## Poeira levantada pelo deslize: nuvem baixa que fica para trás e se abre.
+func dust(x: float, y: float, z: float, back_x: float, back_z: float) -> void:
+	if randf() > density: return
+	var s := 0.6 + randf() * 0.9
+	fx.emit(SMOKE, 0, x + (randf() - 0.5) * 0.5, y, z + (randf() - 0.5) * 0.5, back_x * s + (randf() - 0.5), 0.6 + randf() * 0.8, back_z * s + (randf() - 0.5),
+		0.45 + randf() * 0.35, 0.35, 1.3, 0xc8b493, 0x8a7a60, 0.55, -0.6, 2.5, (randf() - 0.5) * 2.0)
+
 func lightning(x0: float, y0: float, z0: float, x1: float, y1: float, z1: float, color: int, w: float = 1.0) -> void:
 	bolts.add(x0, y0, z0, x1, y1, z1, color, w)
 

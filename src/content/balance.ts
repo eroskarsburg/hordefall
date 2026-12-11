@@ -345,8 +345,20 @@ export const PLAYER = {
   slideBoost: 1.35,
   /** Perda linear no plano (×corrida/s); continua abaixo da corrida. */
   slideDecay: 0.5,
-  /** Abaixo disso (×corrida) o deslize acaba e o herói volta a correr. */
+  /** Abaixo disso (×corrida) o deslize acaba e o herói fica agachado (não volta a correr). */
   slideMinSpeed: 0.35,
+  /** Agachar abaixo desta velocidade (×corrida) só agacha: sem deslize e sem impulso. */
+  slideEnterSpeed: 0.5,
+
+  // --- Agachado (tecla de deslizar segurada, devagar): "agachar reduz muito a aceleração" ---
+  /** Velocidade máxima andando agachado (×corrida). */
+  crouchSpeed: 0.35,
+  /** Aceleração andando agachado (×corrida/s; correndo é groundAccel). */
+  crouchAccel: 1.2,
+  /** Agachado no ar, a aceleração aérea é multiplicada por isto (o ganho por giro não muda). */
+  crouchAirAccel: 0.3,
+  /** Agachado numa encosta mais íngreme que isto, o herói escorrega morro abaixo e começa a deslizar. */
+  crouchSlopeGrade: 0.25,
   /** Aceleração do declive no deslize (m/s² por unidade de inclinação). */
   slideSlopeAccel: 62,
   /** Quanto o deslize gira em direção ao input (rad/s) e quanto perde por radiano girado. */
@@ -363,13 +375,15 @@ export const PLAYER = {
   /** Giro máximo da trajetória no ar (rad/s): girar a câmera mais rápido que isso perde o controle. */
   airTurnRate: 2.6,
   /** Velocidade ganha por radiano acompanhado (×corrida). */
-  airTurnGain: 1.05,
-  /** Arrasto ao girar acima da corrida: perda = airDrag·(v/corrida − 1)·corrida por segundo. */
-  airDrag: 0.75,
+  airTurnGain: 0.95,
+  /** Arrasto ao girar acima da corrida: perda = airDrag·(v/corrida − 1)^airDragPow·corrida por segundo. */
+  airDrag: 0.6,
+  /** Expoente do excedente no arrasto (2 = quase nada logo acima da corrida, forte no alto). */
+  airDragPow: 2,
   /** Taxa de giro da trajetória (rad/s) a partir da qual o arrasto age por inteiro… */
   airDragFullAt: 0.5,
   /** …e acima da qual ele enfraquece (∝ 1/giro): girar rápido sustenta velocidades altas. */
-  airDragFadeFrom: 1.05,
+  airDragFadeFrom: 0.9,
 
   // --- Dash ---
   dashSpeedMult: 2.8,

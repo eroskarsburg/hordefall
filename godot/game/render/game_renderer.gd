@@ -39,6 +39,12 @@ var gems: InstBatch
 var coins: InstBatch
 var hero: Node3D = null
 var hero_view: HeroView = null
+## Quanto a câmera desce com o herói agachado / deslizando (m).
+const CROUCH_CAM_DROP := 0.55
+const SLIDE_CAM_DROP := 0.8
+var _dust_acc := 0.0
+## Tecla de deslizar segurada neste quadro (main.gd): no ar o herói se encolhe.
+var crouch_held := false
 var ball: MeshInstance3D = null
 var ball_v := Vector3.ZERO
 var blob: MeshInstance3D
@@ -603,7 +609,9 @@ func render_frame(alpha: float, dt: float) -> void:
 	if p.on_ground and p.ground_t < CAM.landDipTime:
 		dip = sin(PI * p.ground_t / CAM.landDipTime) * minf(CAM.landDipMax, -p.land_vy * CAM.landDip)
 	cam_target.x += (px - cam_target.x) * k
-	cam_target.y += (py + 1.6 - dip - cam_target.y) * ky
+	# agachado/deslizando a câmera desce junto (a mola da pose já suaviza)
+	var low: float = hero_view.crouch_amt * CROUCH_CAM_DROP + hero_view.slide_amt * SLIDE_CAM_DROP if hero_view else 0.0
+	cam_target.y += (py + 1.6 - dip - low - cam_target.y) * ky
 	cam_target.z += (pz - cam_target.z) * k
 	var over := p.speed2d() / p.stats.get_stat("moveSpeed") - 1.0
 	var fov: float = CAM.fovBase + minf(CAM.fovMaxExtra, maxf(0.0, over) * CAM.fovPerSpeed)
@@ -636,6 +644,7 @@ func render_frame(alpha: float, dt: float) -> void:
 	hero_view.update(dt, {
 		"on_ground": p.on_ground, "vy": p.vy, "speed": p.speed2d(), "run_speed": p.stats.get_stat("moveSpeed"),
 		"jump_v": C.B.JUMP_VELOCITY, "facing": p.facing, "sliding": p.sliding,
+		"crouched": p.crouched, "crouch_held": crouch_held,
 		"casting": w.ability_flash > 0.3, "dead": w.state == "dead", "victory": w.state == "victory",
 	})
 	hero.visible = not (p.iframes > 0 and p.hurt_flash > 0 and int(time * 30.0) % 2 == 0)
@@ -651,6 +660,12 @@ func render_frame(alpha: float, dt: float) -> void:
 	_draw_props(w)
 	vfx.ambient(w.stage, px, py, pz, dt, w.terrain)
 	if p.dash_t > 0: vfx.spawn(px, py + 1.0, pz, int(p.char.color), 3, 1.5)
+	# poeira do deslize, mais densa quanto mais rápido
+	if p.sliding and p.on_ground:
+		_dust_acc += dt * (8.0 + p.speed2d() * 1.5)
+		while _dust_acc >= 1.0:
+			_dust_acc -= 1.0
+			vfx.dust(px - sin(p.facing) * 0.4, py + 0.15, pz - cos(p.facing) * 0.4, -sin(p.facing) * 2.0, -cos(p.facing) * 2.0)
 	ravens.update(dt, time, px, pz)
 	vfx.end(dt)
 

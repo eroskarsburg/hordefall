@@ -199,3 +199,64 @@ describe('movimento: deslize e coyote time', () => {
     expect(leaveEdge(coyoteTicks + 3)).toBe(false);
   });
 });
+
+describe('movimento: agachar', () => {
+  it('fim do deslize vira agachado (sem oscilar com a corrida); soltar volta a correr', () => {
+    const w = track();
+    const p = w.player;
+    const spd = p.stats.get('moveSpeed');
+    run(w, 30, () => ({ mx: 1 }));
+    const states = new Set<string>();
+    for (let t = 0; t < 60 * 5; t++) {
+      w.step(frame({ mx: 1, slideHeld: true }), TICK);
+      if (t > 60 * 3) states.add(p.moveState);
+    }
+    expect([...states]).toEqual(['agachado']);
+    expect(p.speed2d).toBeCloseTo(spd * PLAYER.crouchSpeed, 5);
+    run(w, 30, () => ({ mx: 1 }));
+    expect(p.moveState).toBe('chão');
+    expect(p.speed2d).toBeCloseTo(spd, 5);
+  });
+
+  it('agachar parado não desliza nem ganha impulso: anda devagar com pouca aceleração', () => {
+    const w = track();
+    const p = w.player;
+    const spd = p.stats.get('moveSpeed');
+    let max = 0;
+    for (let t = 0; t < 120; t++) {
+      w.step(frame({ mx: 1, slideHeld: true }), TICK);
+      max = Math.max(max, p.speed2d);
+      expect(p.sliding).toBe(false);
+    }
+    expect(p.moveState).toBe('agachado');
+    expect(max).toBeCloseTo(spd * PLAYER.crouchSpeed, 5);
+    // aceleração reduzida: leva crouchSpeed/crouchAccel s para chegar lá
+    const w2 = track();
+    run(w2, Math.floor((PLAYER.crouchSpeed / PLAYER.crouchAccel) * 60) - 3, () => ({ mx: 1, slideHeld: true }));
+    expect(w2.player.speed2d).toBeLessThan(spd * PLAYER.crouchSpeed);
+  });
+
+  it('agachado no ar acelera bem menos (strafe), mas girar a câmera ainda ganha', () => {
+    const strafe = (crouch: boolean) => {
+      const w = track();
+      run(w, 30, () => ({ mx: 1 }));
+      w.step(frame({ mx: 1, jump: true }), TICK);
+      const v0 = w.player.speed2d;
+      run(w, 24, () => ({ mz: 1, slideHeld: crouch }));
+      return w.player.speed2d - v0;
+    };
+    expect(strafe(true)).toBeLessThan(strafe(false) * 0.4);
+  });
+
+  it('agachado numa encosta íngreme escorrega e começa a deslizar', () => {
+    const sl = MOVETEST.slopes[1];
+    const w = track();
+    const p = w.player;
+    p.x = sl.x;
+    p.z = MOVETEST.slopeStartZ + MOVETEST.slopeHeight / sl.grade - 4;
+    p.y = p.py = w.terrain.height(p.x, p.z);
+    run(w, 90, () => ({ slideHeld: true }));
+    expect(p.sliding).toBe(true);
+    expect(p.speed2d).toBeGreaterThan(p.stats.get('moveSpeed'));
+  });
+});

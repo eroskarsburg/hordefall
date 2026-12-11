@@ -9,7 +9,7 @@ const BINDABLE := {
 	"left": { "label": "Mover para a esquerda", "key": "KeyA" },
 	"right": { "label": "Mover para a direita", "key": "KeyD" },
 	"jump": { "label": "Pular", "key": "Space" },
-	"slide": { "label": "Deslizar", "key": "AltLeft" },
+	"slide": { "label": "Deslizar / agachar", "key": "AltLeft" },
 	"ability": { "label": "Habilidade", "key": "KeyF" },
 	"interact": { "label": "Interagir", "key": "KeyE" },
 	"toggleAim": { "label": "Alternar mira", "key": "KeyQ" },

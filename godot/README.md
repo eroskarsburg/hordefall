@@ -38,6 +38,7 @@ godot --headless --path godot --script res://tests/check_scripts.gd     # todos 
 godot --headless --path godot --script res://tests/smoke.gd             # telas, run, atos, arena, resultado
 godot --headless --path godot --script res://tests/bench.gd -- --n=600  # custo da simulação por passo
 xvfb-run godot --path godot --rendering-driver opengl3 --script res://tests/shots.gd -- --out=/tmp/shots
+xvfb-run godot --path godot --rendering-driver opengl3 --script res://tests/shots_move.gd -- --out=/tmp/move  # movimento: agachar/deslizar
 ```
 
 ## Exportar

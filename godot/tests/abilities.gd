@@ -75,7 +75,8 @@ func _run(w: World, secs: float = SECS, opts: Dictionary = {}) -> Dictionary:
 		inp.mx = 0.0 if still else cos(ang)
 		inp.mz = 0.0 if still else -sin(ang)
 		inp.jump = n % 60 == 0 and not opts.get("slide", false)
-		inp.slide_held = opts.get("slide", false)
+		# deslize: corre 0,5 s e desliza 1 s (agachar parado não desliza)
+		inp.slide_held = opts.get("slide", false) and n % 90 >= 30
 		inp.ability = opts.get("ability", false) and n % 240 == 30
 		inp.aim_x = cos(ang)
 		inp.aim_z = -sin(ang)

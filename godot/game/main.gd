@@ -85,6 +85,9 @@ var _last_us := 0
 var _dead_t := -1.0
 var _was_locked := false
 var frame_input := Player.InputFrame.new()
+## Deslizar/agachar no modo "alternar": a tecla liga e desliga em vez de ser segurada.
+var _crouch_raw := false
+var _crouch_on := false
 
 func _ready() -> void:
 	C.ensure()
@@ -451,6 +454,7 @@ func start_run(char_id: String) -> void:
 	var character: Dictionary = C.CHARACTER_BY_ID.get(char_id, C.CHARACTERS[0])
 	var seed := int(params.seed) if params.has("seed") else randi()
 	var movetest := params.has("movetest")
+	_crouch_on = false
 	world = World.new({
 		"seed": seed, "character": character, "fx": fx, "metaMods": meta_mods(),
 		"rerolls": int(C.META.BASE_REROLLS) + int(save.shop.get("reroll", 0)),
@@ -592,6 +596,15 @@ func end_run() -> void:
 
 # ---------------------------------------------------------------- entrada
 
+func _crouch_key() -> bool:
+	var raw := input.slide_held()
+	if not bool(save.options.get("crouchToggle", false)):
+		_crouch_on = false
+	elif raw and not _crouch_raw:
+		_crouch_on = not _crouch_on
+	_crouch_raw = raw
+	return _crouch_on if save.options.get("crouchToggle", false) else raw
+
 func build_input() -> Player.InputFrame:
 	var ax := input.move_axis()
 	var f := renderer.forward()
@@ -606,7 +619,8 @@ func build_input() -> Player.InputFrame:
 	frame_input.ability = input.take("ability")
 	frame_input.jump_held = input.jump_held()
 	frame_input.dash_held = input.dash_held()
-	frame_input.slide_held = input.slide_held()
+	frame_input.slide_held = _crouch_key()
+	renderer.crouch_held = frame_input.slide_held
 	frame_input.aim_x = f.x
 	frame_input.aim_z = f.y
 	return frame_input

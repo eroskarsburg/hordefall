@@ -55,6 +55,8 @@ export class Player {
   vz = 0;
   onGround = true;
   sliding = false;
+  /** Tecla de deslizar segurada no chão: agachado (deslizando ou andando devagar). */
+  crouched = false;
   facing = 0;
   hp: number;
   level = 1;
@@ -94,8 +96,8 @@ export class Player {
     return Math.hypot(this.vx, this.vz);
   }
 
-  get moveState(): 'chão' | 'ar' | 'deslize' {
-    return !this.onGround ? 'ar' : this.sliding ? 'deslize' : 'chão';
+  get moveState(): 'chão' | 'ar' | 'deslize' | 'agachado' {
+    return !this.onGround ? 'ar' : this.sliding ? 'deslize' : this.crouched ? 'agachado' : 'chão';
   }
 }
 
@@ -176,6 +178,7 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
     }
     p.vy = JUMP_V;
     p.onGround = false;
+    p.crouched = false;
     p.coyote = 0;
     p.jumpBuffer = 0;
     p.jumpCutArmed = true;
@@ -187,7 +190,12 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
   const slideKey = input.slideHeld || input.dashHeld;
   if (!slideKey) p.slideArmed = true;
   const wasSliding = p.sliding;
-  p.sliding = p.onGround && slideKey && p.dashT <= 0 && p.speed2d > spd * (wasSliding ? PLAYER.slideMinSpeed : 0.5);
+  // Agachado = tecla segurada no chão. Rápido, desliza; devagar (ou ao fim do deslize), anda
+  // agachado. O deslize só começa acima de slideEnterSpeed, então o fim dele não oscila com a corrida.
+  p.crouched = p.onGround && slideKey && p.dashT <= 0;
+  p.sliding = p.crouched && p.speed2d > spd * (wasSliding ? PLAYER.slideMinSpeed : PLAYER.slideEnterSpeed);
+  // agachar devagar gasta o impulso: ganhar velocidade depois (encosta) não dá o impulso de entrada
+  if (p.crouched && !p.sliding) p.slideArmed = false;
   if (p.sliding && p.slideArmed) {
     // impulso de entrada: só uma vez por aperto (deslize encadeado no pulo não ganha de novo)
     p.slideArmed = false;
@@ -203,11 +211,11 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
     // mantém a velocidade do dash
   } else if (p.onGround) {
     if (p.sliding) {
-      // perda linear no plano; o declive acelera (ou freia na subida)
+      // perda linear no plano até a velocidade agachado; o declive acelera (ou freia na subida)
       let s = p.speed2d;
       let ux = p.vx / s;
       let uz = p.vz / s;
-      s = Math.max(0, s - spd * PLAYER.slideDecay * dt);
+      s = Math.max(Math.min(s, spd * PLAYER.crouchSpeed), s - spd * PLAYER.slideDecay * dt);
       const along = -(t.gradX(p.x, p.z) * ux + t.gradZ(p.x, p.z) * uz);
       s = Math.max(0, s + along * PLAYER.slideSlopeAccel * dt);
       // virar deslizando: gira devagar e perde velocidade
@@ -223,6 +231,20 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
       }
       p.vx = ux * s;
       p.vz = uz * s;
+    } else if (p.crouched) {
+      // agachado: anda devagar, com pouca aceleração
+      const cs = spd * PLAYER.crouchSpeed;
+      const moving = mx * mx + mz * mz > 0.01;
+      approach(p, mx * cs, mz * cs, (moving ? PLAYER.crouchAccel : PLAYER.slideDecay) * spd * dt);
+      // encosta íngreme: escorrega morro abaixo (passando de slideEnterSpeed, vira deslize)
+      const gx = t.gradX(p.x, p.z);
+      const gz = t.gradZ(p.x, p.z);
+      const gl = Math.hypot(gx, gz);
+      if (gl > PLAYER.crouchSlopeGrade) {
+        const a = gl * PLAYER.slideSlopeAccel * dt;
+        p.vx -= (gx / gl) * a;
+        p.vz -= (gz / gl) * a;
+      }
     } else {
       // aceleração linear até a corrida; acima dela o atrito tira o excedente
       const s = p.speed2d;
@@ -251,7 +273,7 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
         const over = s / spd;
         const rate = Math.abs(turn) / dt;
         const turning = Math.min(1, rate / PLAYER.airDragFullAt, PLAYER.airDragFadeFrom / Math.max(rate, 1e-6));
-        if (over > 1) s = Math.max(spd, s - PLAYER.airDrag * (over - 1) * turning * spd * dt);
+        if (over > 1) s = Math.max(spd, s - PLAYER.airDrag * (over - 1) ** PLAYER.airDragPow * turning * spd * dt);
         p.vx = (ux * c - uz * sn) * s;
         p.vz = (ux * sn + uz * c) * s;
       }
@@ -260,7 +282,7 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
     // (inverter freia, strafe lateral parado ganha um pouco).
     const add = wish - (p.vx * wx + p.vz * wz);
     if (add > 0) {
-      const a = Math.min(add, PLAYER.airAccel * wish * dt);
+      const a = Math.min(add, PLAYER.airAccel * (slideKey ? PLAYER.crouchAirAccel : 1) * wish * dt);
       p.vx += wx * a;
       p.vz += wz * a;
     }
@@ -339,6 +361,7 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
       p.vy = 0;
     } else {
       p.onGround = false;
+      p.crouched = false;
       p.coyote = PLAYER.coyoteTime;
     }
   }
@@ -360,6 +383,7 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
       p.jumpCutArmed = false;
       p.onGround = true;
       p.groundT = 0;
+      p.crouched = slideKey;
     }
   }
 

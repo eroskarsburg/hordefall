@@ -43,6 +43,13 @@ var _land_for := 0.0
 var squash := Spring.new(1.0, 260.0, 0.42)
 var lean := Spring.new(0.0, 90.0, 0.9)
 var bank := Spring.new(0.0, 70.0, 0.9)
+## Agachar/deslizar (0..1), suavizados de forma exponencial (estável em qualquer taxa de quadros):
+## entram rápido (~0,1 s) e saem um pouco mais devagar.
+var crouch_amt := 0.0
+var slide_amt := 0.0
+const POSE_IN := 22.0
+const POSE_OUT := 12.0
+var pose: HeroPose
 var idle := "Idle"
 var walk := "Walking_A"
 var run := "Running_A"
@@ -65,6 +72,7 @@ func _init(h: Node3D) -> void:
 		rise = "Jump_Real" if has.call("Jump_Real") else "Jump_Idle"
 		fall = "Fall_Real" if has.call("Fall_Real") else "Jump_Idle"
 		slide = "Slide_Real" if has.call("Slide_Real") else ""
+		pose = HeroPose.attach(model)
 		for n in [run, idle, walk, fall]:
 			if ap.has_animation(n): ap.get_animation(n).loop_mode = Animation.LOOP_LINEAR
 		_play(idle, 0.0)
@@ -91,7 +99,7 @@ func _enter(next: String) -> void:
 		"victory": _play("Cheer" if ap and ap.has_animation("Cheer") else idle, fade)
 		"land": _play(idle if _prev_speed < 1.0 else run, fade)
 
-## s: { on_ground, vy, speed, run_speed, jump_v, facing, sliding, casting, dead, victory }
+## s: { on_ground, vy, speed, run_speed, jump_v, facing, sliding, crouched, crouch_held, casting, dead, victory }
 func update(dt: float, s: Dictionary) -> void:
 	var r: float = s.speed / s.run_speed if s.run_speed > 0 else 0.0
 	var took_off: bool = _prev_on_ground and not s.on_ground
@@ -125,18 +133,43 @@ func update(dt: float, s: Dictionary) -> void:
 
 	if state == "locomotion":
 		# cadência pela velocidade real; parado → idle; devagar → andar; rápido → correr
+		var crouched: bool = s.get("crouched", false)
 		if s.sliding and slide != "": _play(slide, 0.12)
+		# deslize sem animação própria: pernas paradas, a pose faz o resto
+		elif s.sliding: _play(idle, 0.1)
+		# agachado: passada curta e lenta
+		elif crouched and r >= 0.05: _play(walk, 0.15, clampf(r / 0.3, 0.5, 1.2))
 		elif r < 0.08: _play(idle, 0.18)
 		elif r < 0.55: _play(walk, 0.18, clampf(r / 0.45, 0.6, 1.6))
 		else: _play(run, 0.18, clampf(r, 0.7, 2.2))
 		if ap and ap.current_animation != "" and ap.current_animation_length > 0.0:
 			stride = fmod(ap.current_animation_position / ap.current_animation_length, 1.0)
 
+	# agachar/deslizar: a pose do esqueleto (o Renato já tem animação de deslize)
+	var dead_or_win: bool = s.dead or s.victory
+	var want_slide := 1.0 if (s.sliding and slide == "" and not dead_or_win) else 0.0
+	var want_crouch := 0.0
+	if not dead_or_win:
+		if s.get("crouched", false) and not (s.sliding and slide != ""): want_crouch = 1.0
+		# no ar com a tecla segurada: encolhe um pouco (vai pousar deslizando)
+		elif not s.on_ground and s.get("crouch_held", false): want_crouch = 0.45
+	crouch_amt += (want_crouch - crouch_amt) * (1.0 - exp(-(POSE_IN if want_crouch > crouch_amt else POSE_OUT) * dt))
+	slide_amt += (want_slide - slide_amt) * (1.0 - exp(-(POSE_IN if want_slide > slide_amt else POSE_OUT) * dt))
+	var ca := crouch_amt
+	var sa := slide_amt
+	if pose:
+		pose.crouch = ca
+		pose.slide = sa
+		pose.grounded = s.on_ground
+
 	# camada procedural
 	var accel: float = (s.speed - _prev_speed) / maxf(dt, 1e-4)
 	var turn := wrapf(s.facing - _prev_facing, -PI, PI) / maxf(dt, 1e-4)
 	var sy := squash.step(1.0 if s.on_ground else (1.0 + clampf(absf(s.vy) / s.jump_v, 0.0, 1.0) * 0.08), dt)
-	var pitch := lean.step(clampf(accel * 0.006, -0.12, 0.18) + (0.08 * minf(1.0, r) if s.on_ground else 0.0), dt)
+	var lean_target := clampf(accel * 0.006, -0.12, 0.18) + (0.08 * minf(1.0, r) if s.on_ground else 0.0)
+	# deslizando, o freio não inclina o corpo para a frente; sem esqueleto, deita para trás
+	if sa > 0.0: lean_target = lerpf(lean_target, 0.0 if pose else -0.45, sa)
+	var pitch := lean.step(lean_target, dt)
 	var roll := bank.step(clampf(-turn * minf(1.0, r) * 0.05, -0.2, 0.2), dt)
 	var k: float = model.get_meta("k", 1.0)
 	var xz := 1.0 / sqrt(maxf(0.5, sy))
