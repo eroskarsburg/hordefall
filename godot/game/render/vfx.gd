@@ -74,6 +74,12 @@ static func darken(hex: int, k: float) -> int:
 	var b := hex & 255
 	return (roundi(r * k) << 16) | (roundi(g * k) << 8) | roundi(b * k)
 
+static var _mats: Array = []
+
+## Liga/desliga os efeitos em texels (opção "visual pintado em pixels").
+static func set_pixel(on: bool) -> void:
+	for m in _mats: (m as ShaderMaterial).set_shader_parameter("pixel_vfx", 1.0 if on else 0.0)
+
 ## Material do lote: variante do shader com o modo de mistura e o teste de profundidade.
 static func _material(additive: bool, ground: bool, atlas: Texture2D, cols: int, rows: int) -> ShaderMaterial:
 	var key := "%s%s" % [additive, ground]
@@ -89,6 +95,8 @@ static func _material(additive: bool, ground: bool, atlas: Texture2D, cols: int,
 	var m := ShaderMaterial.new()
 	m.shader = _shaders[key]
 	m.set_shader_parameter("atlas", atlas)
+	m.set_shader_parameter("pixel_vfx", 1.0 if Toon.pixel else 0.0)
+	_mats.append(m)
 	m.set_shader_parameter("grid", Vector2(cols, rows))
 	# decalques no chão (anéis, runas, halos) ficam translúcidos para não taparem a cena
 	if ground: m.set_shader_parameter("toon_alpha", 0.4)

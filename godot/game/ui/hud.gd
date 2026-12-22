@@ -60,10 +60,25 @@ var _cds: Array = []
 var _frame := 0
 var on_heal: Callable
 
+## Barras e orbe em texels (UiKit.pixel): texturas refeitas só quando o valor muda de texel.
+var _xp_frac := 0.0
+var _xp_tex := PixelDraw.Cached.new()
+var _boss_tex := PixelDraw.Cached.new()
+var _mom_tex := PixelDraw.Cached.new()
+var _orb_tex := PixelDraw.Cached.new()
+var _xp_bar: Control
+var _boss_bar: Control
+var _mom_bar: Control
+## Modo com que as barras foram montadas (trocar a opção no meio da partida não as apaga).
+var _pix := true
+
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiKit.ensure()
+	# texels nítidos mesmo com a janela escalada (stretch canvas_items)
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_pix = UiKit.pixel
 	# flash de tela (dano / level up)
 	flash = ColorRect.new()
 	flash.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -87,6 +102,11 @@ func _init() -> void:
 	xp_fill.position = Vector2(0, 0)
 	xp_fill.size = Vector2(0, 14)
 	top.add_child(xp_fill)
+	_xp_bar = top
+	top.draw.connect(_draw_xp)
+	if UiKit.pixel:
+		xp_back.visible = false
+		xp_fill.visible = false
 	var runes := UiKit.label(RUNES + RUNES, 11, Color(0.6, 0.85, 1.0, 0.35), null, HORIZONTAL_ALIGNMENT_CENTER)
 	runes.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	runes.offset_top = -3
@@ -138,6 +158,12 @@ func _init() -> void:
 	boss_fill.size = Vector2(560, 16)
 	bb.add_child(boss_fill)
 	boss_box.add_child(bb)
+	_boss_bar = bb
+	bb.draw.connect(_draw_boss)
+	if UiKit.pixel:
+		bbg.visible = false
+		boss_ghost_r.visible = false
+		boss_fill.visible = false
 
 	# canto superior esquerdo: armas, tomos, itens
 	var tl := UiKit.vbox(6)
@@ -202,6 +228,11 @@ func _init() -> void:
 	arow.add_child(ability)
 	var meters := UiKit.vbox(6)
 	mom_fill = _meter(meters, "EMBALO", Color("#ff9100"))
+	_mom_bar = mom_fill.get_parent()
+	_mom_bar.draw.connect(_draw_mom)
+	if UiKit.pixel:
+		_mom_bar.self_modulate.a = 0.0
+		mom_fill.visible = false
 	arow.add_child(meters)
 
 	# minimapa (canto superior direito)
@@ -256,7 +287,7 @@ func _meter(parent: Control, name: String, col: Color) -> ColorRect:
 	h.add_child(l)
 	var back := ColorRect.new()
 	back.color = Color(0.05, 0.04, 0.06, 0.85)
-	back.custom_minimum_size = Vector2(120, 8)
+	back.custom_minimum_size = Vector2(120, 9 if UiKit.pixel else 8)
 	var fill := ColorRect.new()
 	fill.color = col
 	fill.size = Vector2(0, 8)
@@ -346,6 +377,8 @@ func update_hud(w: World, manual_aim: bool, dt: float) -> void:
 	# XP + nível
 	var xp_frac := minf(1.0, p.xp / p.xp_next)
 	xp_fill.size.x = get_viewport_rect().size.x * xp_frac
+	_xp_frac = xp_frac
+	_xp_bar.queue_redraw()
 	if p.level != _last_level:
 		_last_level = p.level
 		lvl.text = str(p.level)
@@ -388,6 +421,7 @@ func update_hud(w: World, manual_aim: bool, dt: float) -> void:
 	gold.text = str(int(_gold_shown))
 
 	mom_fill.size.x = 120.0 * minf(1.0, w.momentum_bonus / 0.55)
+	_mom_bar.queue_redraw()
 	crosshair.visible = manual_aim
 
 	if _ability_sig != p.char.id:
@@ -439,6 +473,7 @@ func update_hud(w: World, manual_aim: bool, dt: float) -> void:
 		boss_fill.size.x = 560.0 * frac
 		_boss_ghost = frac if frac > _boss_ghost else maxf(frac, _boss_ghost - 0.25 * dt)
 		boss_ghost_r.size.x = 560.0 * _boss_ghost
+		_boss_bar.queue_redraw()
 	else: _boss_ghost = 1.0
 
 	prompt.text = _prompt(w)
@@ -538,9 +573,43 @@ func _prompt(w: World) -> String:
 		return "%s… %d%%" % [nm, roundi(w.shrine_progress(w.active_shrine) * 100.0)]
 	return ""
 
+func _draw_xp() -> void:
+	if not _pix: return
+	var wpx := get_viewport_rect().size.x
+	var w := int(wpx / UiKit.PX) + 1
+	var ft := PixelDraw.bar_texels(wpx, _xp_frac)
+	var t := _xp_tex.get_tex("%d|%d" % [w, ft], func(): return PixelDraw.bar_image(w, 5, ft, 0, Color("#7fd4ff"), Color(0, 0, 0, 0), Color(0.04, 0.06, 0.09, 0.9)))
+	_xp_bar.draw_texture_rect(t, Rect2(0, 0, w * UiKit.PX, 5 * UiKit.PX), false)
+
+func _draw_boss() -> void:
+	if not _pix: return
+	var w := int(560 / UiKit.PX)
+	var ft := PixelDraw.bar_texels(560, boss_fill.size.x / 560.0)
+	var gt := PixelDraw.bar_texels(560, _boss_ghost)
+	var t := _boss_tex.get_tex("%d|%d" % [ft, gt], func(): return PixelDraw.bar_image(w, 6, ft, gt, Color("#c4001a"), Color("#ffd0b0"), Color(0.08, 0.02, 0.04, 0.9)))
+	_boss_bar.draw_texture_rect(t, Rect2(0, 0, w * UiKit.PX, 6 * UiKit.PX), false)
+
+func _draw_mom() -> void:
+	if not _pix: return
+	var w := int(120 / UiKit.PX)
+	var ft := PixelDraw.bar_texels(120, mom_fill.size.x / 120.0)
+	var t := _mom_tex.get_tex("%d" % ft, func(): return PixelDraw.bar_image(w, 3, ft, 0, Color("#ff9100"), Color(0, 0, 0, 0), Color(0.05, 0.04, 0.06, 0.85)))
+	_mom_bar.draw_texture_rect(t, Rect2(0, 0, w * UiKit.PX, 3 * UiKit.PX), false)
+
 func _draw_orb() -> void:
 	var c := Vector2(75, 75)
 	var r := 70.0
+	if UiKit.pixel:
+		# orbe em texels: o líquido sobe de texel em texel
+		var rt := int(58.0 / UiKit.PX)
+		var ft := int(round(2.0 * rt * clampf(_hp_frac, 0.0, 1.0)))
+		var gt := int(round(2.0 * rt * clampf(_ghost, 0.0, 1.0)))
+		var col := Color("#c4001a").lerp(Color("#4cff8f"), _heal_glow)
+		var sh := snappedf(_shield, 0.25)
+		var t := _orb_tex.get_tex("%d|%d|%s|%.2f" % [ft, gt, col.to_html(), sh], func(): return PixelDraw.orb_image(rt, ft, gt, col, Color("#ffd0b0"), Color("#8a6a3a"), sh))
+		var side := t.get_size() * UiKit.PX
+		hp_orb.draw_texture_rect(t, Rect2(c - side * 0.5, side), false)
+		return
 	# moldura de ossos/espinhos (como o orbe da versão web)
 	for k in 12:
 		var a := TAU * k / 12.0 - PI / 2.0

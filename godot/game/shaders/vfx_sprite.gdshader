@@ -15,6 +15,10 @@ uniform bool toon = true;
 uniform float toon_cut = 0.33;
 uniform float toon_edge = 0.38;
 uniform float toon_alpha = 0.92;
+// visual pintado em pixels: cada sprite vira PIX_TEXELS×PIX_TEXELS texels com borda dura
+uniform float pixel_vfx = 1.0;
+const float PIX_TEXELS = 16.0;
+varying vec2 v_cell;
 
 varying vec4 v_col;
 varying float v_depth;
@@ -45,6 +49,7 @@ void vertex() {
 	VERTEX = mv.xyz;
 	float col = mod(B.z, grid.x);
 	float row = floor(B.z / grid.x + 0.001);
+	v_cell = vec2(col, row);
 	UV = (vec2(col, row) + UV) / grid;
 	// cores chegam em sRGB (como na web): converte para linear
 	v_col = vec4(pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2)), COLOR.a);
@@ -52,12 +57,19 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 t = texture(atlas, UV);
+	vec2 uv = UV;
+	if (pixel_vfx > 0.5) {
+		// UV dentro da célula, preso ao centro do texel
+		vec2 local = UV * grid - v_cell;
+		local = (floor(local * PIX_TEXELS) + 0.5) / PIX_TEXELS;
+		uv = (v_cell + local) / grid;
+	}
+	vec4 t = textureLod(atlas, uv, 0.0);
 	float f = 1.0 - smoothstep(fog_near, fog_far, v_depth);
 	float a0 = t.a * v_col.a;
 	vec3 rgb = t.rgb * v_col.rgb;
 	if (toon) {
-		float w = fwidth(a0) + 0.01;
+		float w = pixel_vfx > 0.5 ? 0.0001 : fwidth(a0) + 0.01;
 		float inside = smoothstep(toon_cut - w, toon_cut + w, a0);
 		float core = smoothstep(toon_cut + 0.06 - w, toon_cut + 0.06 + w, a0);
 		rgb = mix(rgb * toon_edge, rgb, core);

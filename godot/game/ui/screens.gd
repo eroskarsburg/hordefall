@@ -20,6 +20,8 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiKit.ensure()
 	theme = UiKit.theme
+	# texels dos painéis nítidos com a janela escalada
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_dim = ColorRect.new()
 	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_dim.color = Color(0.02, 0.0, 0.02, 0.72)
@@ -419,6 +421,7 @@ func options(o: Dictionary, back: String = "menu", tab: String = "video") -> voi
 			body.add_child(_select(o, "fpsCap", "Limite de FPS", [[0, "Sincronizado com a tela (V-Sync)"], [30, "30"], [60, "60"], [120, "120"], [144, "144"]]))
 			body.add_child(_range(o, "brightness", "Brilho", 0.6, 1.6, 0.05))
 			body.add_child(_check(o, "outlines", "Contorno das silhuetas (estilo cartum)"))
+			body.add_child(_check(o, "pixelArt", "Visual pintado em pixels (modelos, chão e interface)"))
 			body.add_child(_range(o, "particles", "Partículas", 0.25, 1.0, 0.05))
 		"audio":
 			body.add_child(_range(o, "masterVolume", "Volume geral", 0, 1, 0.05))

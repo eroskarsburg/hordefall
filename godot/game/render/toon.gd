@@ -7,6 +7,13 @@ class_name Toon
 
 static var enabled := true
 static var outlines := true
+## Textura pintada em pixels (estilo da múmia): ruído em texels grandes, com pinceladas e emendas,
+## projetado em triplanar no espaço do objeto e multiplicado pela cor. Não troca o tipo do material.
+static var pixel := true
+## Tamanho de um texel no mundo (m) e lado da textura de ruído (texels).
+const TEXEL := 0.04
+const GRAIN_SIZE := 32
+static var _grain: ImageTexture
 static var _done := {}
 static var _outline: ShaderMaterial
 static var _tree: SceneTree
@@ -52,22 +59,24 @@ static func _convert_node(n) -> void:
 	if not is_instance_valid(n) or not (n as Node).is_inside_tree(): return
 	if n.has_meta("no_toon"): return
 	var gi := n as GeometryInstance3D
-	if gi.material_override: _convert(gi.material_override)
+	# escala do objeto no mundo: o texel do ruído fica com o mesmo tamanho em tudo
+	var ws := maxf(0.001, gi.global_transform.basis.get_scale().x)
+	if gi.material_override: _convert(gi.material_override, ws)
 	var mesh: Mesh = null
 	if gi is MeshInstance3D:
 		mesh = (gi as MeshInstance3D).mesh
 		for s in (gi as MeshInstance3D).get_surface_override_material_count():
 			var m := (gi as MeshInstance3D).get_surface_override_material(s)
-			if m: _convert(m)
+			if m: _convert(m, ws)
 	elif gi is MultiMeshInstance3D and (gi as MultiMeshInstance3D).multimesh:
 		mesh = (gi as MultiMeshInstance3D).multimesh.mesh
 	if mesh and gi.material_override == null:
 		for s in mesh.get_surface_count():
 			var m := mesh.surface_get_material(s)
-			if m: _convert(m)
+			if m: _convert(m, ws)
 
 ## Converte um material (no lugar; materiais compartilhados mudam para todos).
-static func _convert(m: Material) -> void:
+static func _convert(m: Material, ws := 1.0) -> void:
 	if not (m is BaseMaterial3D): return
 	var id := m.get_instance_id()
 	if _done.has(id): return
@@ -95,6 +104,7 @@ static func _convert(m: Material) -> void:
 			b.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	b.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 	b.roughness = 0.35
+	if pixel and not b.has_meta("no_pixel"): _apply_grain(b, ws)
 	if outlines and b.next_pass == null and not b.has_meta("no_outline"):
 		b.next_pass = outline_material()
 
@@ -107,3 +117,52 @@ static func set_outlines(on: bool) -> void:
 			var b := m as BaseMaterial3D
 			if on and b.next_pass == null and b.diffuse_mode == BaseMaterial3D.DIFFUSE_TOON and not b.has_meta("no_outline"): b.next_pass = outline_material()
 			elif not on and b.next_pass == _outline: b.next_pass = null
+
+## Textura de ruído pintado (gerada uma vez): texels de 0,68 a 1,0, pinceladas horizontais de 2 a 5
+## texels com o mesmo tom (como faixas pintadas à mão) e emendas escuras de vez em quando.
+static func grain_texture() -> ImageTexture:
+	if _grain: return _grain
+	var n := GRAIN_SIZE
+	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for y in n:
+		var x := 0
+		# a cada linha, um tom de "faixa" levemente diferente
+		var band := rng.randf_range(-0.05, 0.05)
+		while x < n:
+			var run := rng.randi_range(2, 5)
+			var v := clampf(0.86 + band + rng.randf_range(-0.13, 0.13), 0.68, 1.0)
+			# emenda escura: um traço curto mais fundo
+			if rng.randf() < 0.08: v = rng.randf_range(0.5, 0.62)
+			for k in run:
+				if x + k >= n: break
+				# variação mínima dentro da pincelada, para não ficar listrado demais
+				var vv := clampf(v + rng.randf_range(-0.02, 0.02), 0.6, 1.0)
+				img.set_pixel(x + k, y, Color(vv, vv, vv))
+			x += run
+	_grain = ImageTexture.create_from_image(img)
+	return _grain
+
+static func _apply_grain(b: BaseMaterial3D, ws: float) -> void:
+	b.detail_enabled = true
+	b.detail_albedo = grain_texture()
+	b.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+	b.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+	b.uv2_triplanar = true
+	b.uv2_triplanar_sharpness = 12.0
+	# a textura repete a cada GRAIN_SIZE texels: escala em unidades do objeto
+	b.uv2_scale = Vector3.ONE * (ws / (GRAIN_SIZE * TEXEL))
+	b.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	# o ruído escurece em média ~15%: compensa na cor
+	var c := b.albedo_color
+	b.albedo_color = Color(minf(c.r * 1.15, 1.0), minf(c.g * 1.15, 1.0), minf(c.b * 1.15, 1.0), c.a)
+
+## Liga/desliga a textura pixelada nos materiais já convertidos.
+static func set_pixel(on: bool) -> void:
+	pixel = on
+	for id in _done:
+		var m = instance_from_id(id)
+		if m is BaseMaterial3D and (m as BaseMaterial3D).diffuse_mode == BaseMaterial3D.DIFFUSE_TOON:
+			(m as BaseMaterial3D).detail_enabled = on and not m.has_meta("no_pixel")
+

@@ -99,6 +99,9 @@ func _ready() -> void:
 	save = SaveData.load_save()
 	fx = Sink.new(self)
 	get_window().min_size = Vector2i(960, 540)
+	# visual pintado em pixels: decidido antes de montar a interface e os materiais
+	UiKit.pixel = bool(save.options.get("pixelArt", true))
+	Toon.pixel = UiKit.pixel
 	UiKit.ensure()
 	get_window().theme = UiKit.theme
 
@@ -382,6 +385,13 @@ func apply_options() -> void:
 	# visual cartunesco: sem bloom; contornos opcionais (desligados no "Baixa")
 	renderer.set_bloom(0.0)
 	Toon.set_outlines(bool(o.get("outlines", true)) and o.quality != "low")
+	renderer.set_pixel(bool(o.get("pixelArt", true)))
+	if UiKit.pixel != bool(o.get("pixelArt", true)):
+		# a interface pixelada vale para as telas abertas depois desta
+		UiKit.set_pixel(bool(o.get("pixelArt", true)))
+		get_window().theme = UiKit.theme
+		hud.theme = UiKit.theme
+		screens.theme = UiKit.theme
 	renderer.set_brightness(o.brightness)
 	if renderer.vfx: renderer.vfx.density = o.particles
 	_apply_scale()

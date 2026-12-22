@@ -280,11 +280,21 @@ func attach(w: World) -> void:
 	cam_target = Vector3(w.player.x, w.player.y + 1.6, w.player.z)
 	yaw = 0.0
 
+var _terrain_mat: ShaderMaterial
+
+## Visual pintado em pixels (opção de vídeo): textura nos modelos e transições pontilhadas no terreno.
+func set_pixel(on: bool) -> void:
+	Toon.set_pixel(on)
+	Vfx.set_pixel(on)
+	if _terrain_mat: _terrain_mat.set_shader_parameter("pixel_blend", 1.0 if on else 0.0)
+
 func _build_terrain(t: Terrain) -> void:
 	var tex_dir := "res://assets/game/textures/"
 	var shader: Shader = load("res://game/shaders/terrain.gdshader")
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
+	mat.set_shader_parameter("pixel_blend", 1.0 if Toon.pixel else 0.0)
+	_terrain_mat = mat
 	var ground := _pixel_tex(tex_dir + "forrest_ground_01_diff.jpg")
 	var rock := _pixel_tex(tex_dir + "rock_face_diff.jpg")
 	var mud := _pixel_tex(tex_dir + "brown_mud_leaves_01_diff.jpg")

@@ -42,6 +42,22 @@ Ferro enferrujado, pedra rachada, couro gasto, ossos, pergaminho, ouro envelheci
 brilhantes. Na UI, esses materiais aparecem como molduras de ferro com rebites, cantoneiras de osso,
 fundos de pedra escura com granulado e divisores rúnicos.
 
+### Textura pintada em pixels (versão Godot, referência: Múmia Sonâmbula)
+
+A textura imita um atlas pequeno pintado à mão e ampliado sem filtro (a múmia usa 256×256
+"nearest"): texels grandes, tons que variam texel a texel e pinceladas curtas. A cor de cada material
+continua a mesma; só a textura muda. A opção **Visual pintado em pixels** (Vídeo) liga e desliga tudo.
+
+- **Modelos e adereços** (`game/render/toon.gd`): textura de ruído de 32×32 texels, projetada em
+  triplanar no espaço do objeto (texel de 4 cm no mundo) e multiplicada pela cor. Os tons vão de
+  0,68 a 1,0, com pinceladas horizontais de 2 a 5 texels e emendas escuras.
+- **Terreno** (`terrain.gdshader`): as transições entre chão, lama, cinza e rocha são pontilhadas
+  texel a texel (4 texels por metro) em vez de degradê, e cada texel varia ±6% de tom.
+- **Efeitos** (`vfx_sprite.gdshader`): cada sprite vira 16×16 texels com borda dura.
+- **Interface** (`game/ui/ui_kit.gd`, `pixel_draw.gd`): painéis com texels de 3 px, cantos
+  chanfrados, contorno escuro, anel de metal com desgaste, relevo e rebites. Barras e orbe de vida
+  montados em texels; ícones reduzidos a 24×24 texels com paleta limitada. O texto continua nítido.
+
 ## 4. Tipografia
 
 | Uso | Fonte | Regra |

@@ -56,7 +56,16 @@ static func ensure() -> void:
 	theme.set_constant("separation", "VBoxContainer", 8)
 	theme.set_constant("separation", "HBoxContainer", 8)
 
-static func _box(bg: Color, border: Color, bw: int, radius: int) -> StyleBoxFlat:
+## Visual pintado em pixels (estilo da múmia): painéis com textura de texels grandes, borda em
+## anéis de pixel, cantos chanfrados e brilho/sombra de relevo. Desligado, volta ao painel liso.
+static var pixel := true
+## Tamanho de um texel da interface, em pixels de tela (na resolução base 1280×720).
+const PX := 3
+const PIX_N := 16
+static var _pix_cache := {}
+
+static func _box(bg: Color, border: Color, bw: int, radius: int) -> StyleBox:
+	if pixel and bg.a > 0.01: return _pix_box(bg, border, bw)
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
 	s.border_color = border
@@ -68,13 +77,77 @@ static func _box(bg: Color, border: Color, bw: int, radius: int) -> StyleBoxFlat
 	s.content_margin_bottom = 6
 	return s
 
-static func box(bg: Color, border: Color, bw: int = 1, radius: int = 6, pad: int = 12) -> StyleBoxFlat:
+static func box(bg: Color, border: Color, bw: int = 1, radius: int = 6, pad: int = 12) -> StyleBox:
 	var s := _box(bg, border, bw, radius)
 	s.content_margin_left = pad
 	s.content_margin_right = pad
 	s.content_margin_top = pad
 	s.content_margin_bottom = pad
 	return s
+
+## Painel pixelado: textura de PIX_N×PIX_N texels (cada um PX×PX), fatiada em 9 partes com o
+## miolo e as bordas repetidos em mosaico, para o texel nunca esticar.
+static func _pix_box(bg: Color, border: Color, bw: int) -> StyleBoxTexture:
+	var s := StyleBoxTexture.new()
+	s.texture = _pix_texture(bg, border, bw)
+	var m := 3 * PX
+	s.texture_margin_left = m
+	s.texture_margin_right = m
+	s.texture_margin_top = m
+	s.texture_margin_bottom = m
+	s.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE_FIT
+	s.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_TILE_FIT
+	s.content_margin_left = 12
+	s.content_margin_right = 12
+	s.content_margin_top = 6
+	s.content_margin_bottom = 6
+	return s
+
+static func _pix_texture(bg: Color, border: Color, bw: int) -> ImageTexture:
+	var key := "%s|%s|%d" % [bg.to_html(), border.to_html(), bw]
+	if _pix_cache.has(key): return _pix_cache[key]
+	var n := PIX_N
+	var img := Image.create(n * PX, n * PX, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(key)
+	var outline := Color(0.03, 0.02, 0.03, maxf(bg.a, 0.85))
+	var edge := border if bw > 0 else bg.lightened(0.12)
+	for j in n:
+		var run_v := 0.0
+		var run_left := 0
+		for i in n:
+			var c := bg
+			var ring := mini(mini(i, j), mini(n - 1 - i, n - 1 - j))
+			var corner := (i == 0 or i == n - 1) and (j == 0 or j == n - 1)
+			if corner: c = Color(0, 0, 0, 0)
+			elif ring == 0: c = outline
+			elif ring == 1:
+				# borda de metal: um texel mais escuro a cada três, como rebites e desgaste
+				c = edge.darkened(0.25) if (i + j) % 3 == 0 else edge
+				if (i == 1 or i == n - 2) and (j == 1 or j == n - 2): c = outline
+			else:
+				# miolo: pinceladas horizontais de 2 a 4 texels com o mesmo tom
+				if run_left <= 0:
+					run_left = rng.randi_range(2, 4)
+					run_v = rng.randf_range(-1.0, 1.0)
+				run_left -= 1
+				c = Color(clampf(bg.r * (1.0 + 0.14 * run_v) + 0.03 * run_v, 0, 1), clampf(bg.g * (1.0 + 0.14 * run_v) + 0.03 * run_v, 0, 1), clampf(bg.b * (1.0 + 0.14 * run_v) + 0.03 * run_v, 0, 1), bg.a)
+				# relevo: brilho em cima/esquerda, sombra embaixo/direita
+				if ring == 2:
+					if i == 2 or j == 2: c = c.lightened(0.1)
+					else: c = c.darkened(0.3)
+					# rebites nos cantos internos
+					if bw > 0 and (i == 2 or i == n - 3) and (j == 2 or j == n - 3): c = edge.lightened(0.25)
+			img.fill_rect(Rect2i(i * PX, j * PX, PX, PX), c)
+	var t := ImageTexture.create_from_image(img)
+	_pix_cache[key] = t
+	return t
+
+## Liga/desliga o visual pixelado (os painéis já criados mudam na próxima vez que a tela abrir).
+static func set_pixel(on: bool) -> void:
+	pixel = on
+	theme = null
+	ensure()
 
 static func hex(c: int) -> Color:
 	return Vfx.rgb(c)
@@ -145,8 +218,29 @@ static func icon_tex(variant: String, id: String) -> Texture2D:
 	if _icons.has(key): return _icons[key]
 	var path := "res://assets/game/icons/%s.svg" % key
 	var tex: Texture2D = load(path) if ResourceLoader.exists(path) else null
+	if tex and pixel: tex = _pixelate_icon(tex)
 	_icons[key] = tex
 	return tex
+
+## Ícone em pixel art: reduzido a ICON_TEXELS texels, com recorte duro no alfa e paleta limitada
+## (a TextureRect amplia sem filtro, porque a HUD e as telas usam filtro "nearest").
+const ICON_TEXELS := 24
+static func _pixelate_icon(tex: Texture2D) -> Texture2D:
+	var img := tex.get_image()
+	if img == null: return tex
+	img = img.duplicate()
+	if img.is_compressed(): img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	img.resize(ICON_TEXELS, ICON_TEXELS, Image.INTERPOLATE_LANCZOS)
+	var k := 10.0
+	for y in ICON_TEXELS:
+		for x in ICON_TEXELS:
+			var c := img.get_pixel(x, y)
+			if c.a < 0.45:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			img.set_pixel(x, y, Color(roundf(c.r * k) / k, roundf(c.g * k) / k, roundf(c.b * k) / k, 1.0))
+	return ImageTexture.create_from_image(img)
 
 static func fmt_time(s: float) -> String:
 	var t := int(maxf(0.0, s))
