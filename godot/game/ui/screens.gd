@@ -609,6 +609,7 @@ func _option_icon(o: Dictionary, size: int) -> Control:
 		"newWeapon", "weaponUp": return UiKit.icon("w", o.id, size)
 		"newPassive", "passiveUp": return UiKit.icon("p", o.id, size)
 		"statBuff": return UiKit.icon("o", "statBuff", size)
+		"jumpBuff": return UiKit.icon("o", "jumpBuff", size)
 		"gold": return UiKit.icon("o", "goldGain", size)
 		"heal": return UiKit.icon("o", "heal", size)
 		"item": return UiKit.icon("i", o.id, size)
@@ -625,7 +626,7 @@ func level_up(w: World) -> void:
 	for i in w.options.size():
 		var o: Dictionary = w.options[i]
 		var t := Upgrades.describe_option(o, w.level_of(o))
-		var is_up: bool = o.type in ["weaponUp", "passiveUp", "statBuff", "item"]
+		var is_up: bool = o.type in ["weaponUp", "passiveUp", "statBuff", "jumpBuff", "item"]
 		var cursed: bool = (o.type == "newPassive" or o.type == "passiveUp") and C.PASSIVE_BY_ID.get(o.id, {}).get("cursed", false)
 		var rc: Color = Color("#ff1744") if cursed else (UiKit.RARITY_COLORS[int(o.rarity)] if is_up else (Color("#e8dcc0") if String(o.type).begins_with("new") else Color("#9e9e9e")))
 		var rname: String = "Maldito" if cursed else (C.B.RARITY.names[int(o.rarity)] if is_up else ("Novo" if String(o.type).begins_with("new") else ""))

@@ -410,6 +410,11 @@ func update_hud(w: World, manual_aim: bool, dt: float) -> void:
 	elif w.fog_t > 0: st = "NÉVOA %ds" % ceili(w.fog_t)
 	elif w.still_t >= 3: st = "A TERRA PUXA QUEM FICA PARADO"
 	elif w.bell_active: st = "SINO DO DESAFIO: %d ELITES" % w.bell_left
+	# powerups ativos (modo Megabonk)
+	if not w.power.is_empty():
+		var pw := []
+		for k in w.power: pw.append("%s %ds" % [String(Bonk.POWER_NAMES[k]).to_upper(), ceili(w.power[k])])
+		st = (st + "\n" if st != "" else "") + "  ·  ".join(pw)
 	if w.megabonk and (w.difficulty > 0 or w.challenge != ""):
 		var extra := ""
 		if w.difficulty > 0: extra = "Dificuldade +%d%%" % roundi(w.difficulty * 100.0)
@@ -508,10 +513,12 @@ func _prompt(w: World) -> String:
 	if w.near_site >= 0:
 		var s: Dictionary = w.terrain.sites[w.near_site]
 		if s.kind == "campfire": return "Fogueira: recuperando vida… (%d%%)" % roundi(s.charge / 0.6 * 100.0)
+		if s.kind == "merchant" and s.has("tier"): return "[E] Mercador Encapuzado (%s) — vende uma coisa só; escolha bem" % C.B.RARITY.names[int(s.tier)]
 		if s.kind == "merchant": return "[E] Mercador Encapuzado — trocar ouro por itens"
 		if s.kind == "angel": return "[E] Anjo de Pedra — escolha um item, de graça"
 		if s.kind == "cauldron": return "[E] Caldeirão da Bruxa — copie um item seu por ouro (%d usos)" % int(s.get("uses", 3))
 		if s.kind == "bell": return "[E] Sino do Desafio — chama uma onda de elites; vença e ganhe um relicário dourado"
+		if s.kind == "magnet": return "[E] Santuário do Ímã — puxa todo o XP e o ouro do mapa"
 		if s.kind == "tomb": return "[E] Lápide Maldita — desperta um vilão (+10% de dificuldade, +✦20 ao vencer)"
 		return "[E] Altar de Sangue — sacrifique %d de vida por uma bênção" % roundi(p.stats.get_stat("maxHp") * 0.25)
 	if w.near_portal:

@@ -56,6 +56,11 @@ var chain := 0
 ## Velocidade vertical no último pouso (para a câmera).
 var land_vy := 0.0
 var jump_cut_armed := false
+## Pulos extras no ar (Megabonk: stat "Extra Jumps", base 0) e quantos restam até pousar.
+var extra_jumps := 0
+var air_jumps := 0
+## Multiplicador da altura do pulo (Megabonk: "Jump Height"); a velocidade sobe com a raiz.
+var jump_mult := 1.0
 var slide_armed := true
 var hurt_flash := 0.0
 var weapons: Array = []  ## Weapons.WeaponInst
@@ -67,6 +72,10 @@ var skips := 0
 var revives := 0
 var char: Dictionary
 var stats: Stats
+
+## Pulo extra: força relativa ao pulo do chão e altura mínima do chão para valer (abaixo disso, buffer).
+const AIR_JUMP_MULT := 0.9
+const AIR_JUMP_GROUND_GAP := 0.8
 
 func _init(c: Dictionary, st: Stats, xpn: float) -> void:
 	char = c
@@ -153,13 +162,24 @@ static func update(w, input: InputFrame, dt: float) -> void:
 		if not p.sliding:
 			p.vx *= 1.0 + P.jumpBoost
 			p.vz *= 1.0 + P.jumpBoost
-		p.vy = JUMP_V
+		p.vy = JUMP_V if p.jump_mult == 1.0 else JUMP_V * sqrt(p.jump_mult)
 		p.on_ground = false
 		p.crouched = false
 		p.coyote = 0.0
 		p.jump_buffer = 0.0
 		p.jump_cut_armed = true
 		w.fx.sfx("jump")
+		Items.on_item_jump(w)
+	# Pulo extra no ar: aperto novo, sem coyote, e longe do chão (perto dele vale o buffer do
+	# pulo normal, para não gastar o pulo extra no bunny hop). Mantém a velocidade horizontal.
+	elif input.jump and not p.on_ground and p.coyote <= 0.0 and p.air_jumps > 0 \
+			and not (p.vy < 0.0 and p.y - t.height(p.x, p.z) < AIR_JUMP_GROUND_GAP):
+		p.air_jumps -= 1
+		p.vy = maxf(p.vy, JUMP_V * sqrt(p.jump_mult) * AIR_JUMP_MULT)
+		p.jump_buffer = 0.0
+		p.jump_cut_armed = true
+		w.fx.sfx("jump")
+		w.fx.burst(p.x, p.y + 0.2, p.z, 0xe0f7fa, 10, 4)
 		Items.on_item_jump(w)
 	if p.on_ground and p.ground_t > P.chainWindow: p.chain = 0
 
@@ -342,6 +362,7 @@ static func update(w, input: InputFrame, dt: float) -> void:
 			p.on_ground = true
 			p.ground_t = 0.0
 			p.crouched = slide_key
+			p.air_jumps = p.extra_jumps
 
 	if p.speed2d() > 0.5: p.facing = atan2(p.vx, p.vz)
 

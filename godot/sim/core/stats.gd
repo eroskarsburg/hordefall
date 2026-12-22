@@ -58,6 +58,15 @@ func add(m) -> void:
 	dirty = true
 	version += 1
 
+## Tira um modificador adicionado antes (mesma referência). Para efeitos temporários.
+func remove(m) -> void:
+	var ms: Array = m if m is Array else [m]
+	for x in ms:
+		var k := mods.find(x)
+		if k >= 0: mods.remove_at(k)
+	dirty = true
+	version += 1
+
 func get_stat(id: String) -> float:
 	if dirty: _recompute()
 	return cache[id]

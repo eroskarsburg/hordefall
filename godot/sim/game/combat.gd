@@ -271,9 +271,12 @@ static func kill_enemy(w, i: int, slot: int, drop_loot: bool = true) -> void:
 			for k in 10: spawn_pickup(w, Stores.PU_XP, x + w.rng.range_f(-3, 3), z + w.rng.range_f(-3, 3), xp / 10.0)
 		else: spawn_pickup(w, Stores.PU_XP, x, z, xp)
 		var gg: float = w.player.stats.get_stat("goldGain")
-		if w.rng.next() < B.DROPS.goldChance: spawn_pickup(w, Stores.PU_GOLD, x, z, maxf(1.0, Js.round(w.rng.int_in(B.DROPS.goldMin, B.DROPS.goldMax) * gg)))
+		# powerup Ouro (modo Megabonk): todo abate solta ouro, em dobro
+		var rush: bool = w.power.has("gold")
+		if rush or w.rng.next() < B.DROPS.goldChance: spawn_pickup(w, Stores.PU_GOLD, x, z, maxf(1.0, Js.round(w.rng.int_in(B.DROPS.goldMin, B.DROPS.goldMax) * gg * (Bonk.GOLD_RUSH_MULT if rush else 1.0))))
 		if w.rng.next() < B.DROPS.heartChance: spawn_pickup(w, Stores.PU_HEART, x, z, 20)
 		if w.rng.next() < B.DROPS.magnetChance: spawn_pickup(w, Stores.PU_MAGNET, x, z, 0)
+		if w.megabonk: Bonk.roll_power_drop(w, x, z, elite or boss_like)
 		if elite:
 			var piles: int = B.ELITE_SPAWN.goldPiles if wanderer else B.DROPS.eliteGoldPiles
 			for k in piles: spawn_pickup(w, Stores.PU_GOLD, x + w.rng.range_f(-2, 2), z + w.rng.range_f(-2, 2), Js.round(B.DROPS.eliteGoldValue * gg))

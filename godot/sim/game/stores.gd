@@ -13,6 +13,8 @@ const PU_XP := 0
 const PU_GOLD := 1
 const PU_HEART := 2
 const PU_MAGNET := 3
+## Powerup temporário do modo Megabonk; o valor é o tipo (Bonk.POWERS).
+const PU_POWER := 4
 const AR_POOL := 0
 const AR_STRIKE := 1
 const AR_MINE := 2

@@ -403,7 +403,9 @@ func _build_terrain(t: Terrain) -> void:
 			anim = m.flame
 		elif st.kind == "merchant":
 			g = Node3D.new()
-			var fig := _prop_instance("kk/Rogue_Hooded.glb", 2.3, "height", 0x614370)
+			# no modo Megabonk o capuz tem a cor da raridade do que ele vende
+			var hood := 0x614370 if not st.has("tier") else Color(Bonk.TIER_COLORS[int(st.tier)]).to_rgba32() >> 8
+			var fig := _prop_instance("kk/Rogue_Hooded.glb", 2.3, "height", hood)
 			g.add_child(fig)
 			var barrel := _prop_instance("dg/barrel_large.glb", 1.2, "height")
 			barrel.position = Vector3(1.4, 0, 0.4)
@@ -414,7 +416,8 @@ func _build_terrain(t: Terrain) -> void:
 			g.add_child(barrel)
 			g.add_child(banner)
 			g.add_child(lamp)
-			anim = Props.part(g, Props.cyl(1.4, 1.4, 16.0, 12), Props.glow_mat(0xffc94a, 0.12), Vector3(0, 8, 0))
+			var beam := 0xffc94a if not st.has("tier") else Color(Bonk.TIER_COLORS[int(st.tier)]).to_rgba32() >> 8
+			anim = Props.part(g, Props.cyl(1.4, 1.4, 16.0, 12), Props.glow_mat(beam, 0.12), Vector3(0, 8, 0))
 			g.rotation.y = atan2(-st.x, -st.z)
 		elif st.kind == "angel":
 			# Anjo de Pedra: estátua clara sobre pedestal, com auréola dourada
@@ -437,6 +440,21 @@ func _build_terrain(t: Terrain) -> void:
 			g.add_child(_prop_instance("hw/post_skull.gltf", 3.6, "height"))
 			anim = Props.part(g, Props.cyl(0.35, 0.75, 0.9, 12), Props.mat(0xb08d57, 0.15), Vector3(0.0, 2.6, 0.55))
 			Props.part(g, Props.cyl(1.4, 1.4, 14.0, 12), Props.glow_mat(0xff1744, 0.1), Vector3(0, 7, 0))
+		elif st.kind == "magnet":
+			# Santuário do Ímã: obelisco escuro com um ímã ciano girando e um anel que puxa partículas
+			g = Node3D.new()
+			Props.part(g, Props.cyl(0.55, 0.85, 2.6, 6), Props.mat(0x37474f), Vector3(0, 1.3, 0))
+			Props.part(g, Props.cyl(1.3, 1.5, 0.35, 8), Props.mat(0x263238), Vector3(0, 0.17, 0))
+			anim = Node3D.new()
+			anim.position = Vector3(0, 3.3, 0)
+			g.add_child(anim)
+			# ferradura: dois braços e a base, com pontas vermelhas
+			Props.part(anim, Props.box(0.28, 1.0, 0.28), Props.mat(0x00e5ff, 1.2), Vector3(-0.38, 0.1, 0))
+			Props.part(anim, Props.box(0.28, 1.0, 0.28), Props.mat(0x00e5ff, 1.2), Vector3(0.38, 0.1, 0))
+			Props.part(anim, Props.box(1.04, 0.28, 0.28), Props.mat(0x00e5ff, 1.2), Vector3(0, -0.4, 0))
+			Props.part(anim, Props.box(0.3, 0.25, 0.3), Props.mat(0xff1744, 1.0), Vector3(-0.38, 0.72, 0))
+			Props.part(anim, Props.box(0.3, 0.25, 0.3), Props.mat(0xeceff1, 1.0), Vector3(0.38, 0.72, 0))
+			Props.part(g, Props.cyl(1.4, 1.4, 12.0, 12), Props.glow_mat(0x00e5ff, 0.08), Vector3(0, 6, 0))
 		elif st.kind == "tomb":
 			# Lápide Maldita: túmulo rachado com chamas roxas
 			g = Node3D.new()
@@ -811,6 +829,14 @@ func _draw_pickups(w: World, alpha: float) -> void:
 		if type == Stores.PU_MAGNET:
 			vfx.magnet(x, y, z, w.terrain.height(x, z))
 			continue
+		if type == Stores.PU_POWER:
+			# powerup (modo Megabonk): cristal grande da cor do efeito, girando, com brilho pulsante
+			var kind: String = Bonk.POWERS[clampi(int(gp.value[i]), 0, Bonk.POWERS.size() - 1)]
+			var pc := Vfx.rgb(Bonk.POWER_COLORS[kind])
+			var py := y + 0.5
+			gems.push(x, py, z, time * 3.0 + i, 1.5, 2.2, 1.5, pc.r, pc.g, pc.b)
+			vfx.xp_gem(x, py, z, 1.8, Bonk.POWER_COLORS[kind], true, i)
+			continue
 		var col := 0x5ff0ff
 		var s := 1.0
 		var v := gp.value[i]
@@ -884,6 +910,11 @@ func _draw_props(w: World) -> void:
 			cm.emission_enabled = false
 			cm.albedo_color = Vfx.rgb(0x424242)
 			m.fill.visible = false
+		# Lanterna-Farol (modo Megabonk): santuário aceso vira zona de cura, com brilho verde subindo
+		if s.used and s.get("heal_zone", false) and randf() < 0.35:
+			var ha := randf() * TAU
+			var hr: float = randf() * s.r
+			vfx.fx.emit(Vfx.GLOW, Vfx.P_ADD, s.x + sin(ha) * hr, t.height(s.x, s.z) + 0.2, s.z + cos(ha) * hr, 0, randf_range(1.0, 2.2), 0, 1.2, 0.35, 0.1, 0xb9f6ca, 0x00c853, 0.9)
 		if not s.used:
 			m.crystal.rotation.y = time * 1.2
 			m.crystal.position.y = 2.6 + sin(time * 2.0 + i) * 0.2
@@ -897,6 +928,8 @@ func _draw_props(w: World) -> void:
 		if s.used and not m.used:
 			m.used = true
 			m.anim.visible = m.kind == "altar"
+			# o mercador do modo Megabonk some depois da compra
+			if m.kind == "merchant": m.group.visible = false
 			if m.kind == "campfire":
 				for l in m.group.find_children("*", "OmniLight3D", true, false): l.visible = false
 			if m.kind == "altar":
@@ -914,6 +947,12 @@ func _draw_props(w: World) -> void:
 			if randf() < 0.15: vfx.fx.emit(Vfx.BUBBLES if randf() < 0.3 else Vfx.GLOW, Vfx.P_ADD, s.x + randf_range(-0.8, 0.8), t.height(s.x, s.z) + 1.4, s.z + randf_range(-0.8, 0.8), 0, randf_range(0.6, 1.4), 0, 0.8, 0.3, 0.6, 0xb2ff59, 0x33691e, 0.8)
 		elif m.kind == "bell":
 			m.anim.rotation.x = sin(time * (6.0 if w.bell_active and w.bell_site == i else 1.2)) * (0.35 if w.bell_active and w.bell_site == i else 0.08)
+		elif m.kind == "magnet":
+			m.anim.rotation.y = time * 1.6
+			m.anim.position.y = 3.3 + sin(time * 2.0 + i) * 0.12
+			if randf() < 0.3:
+				var a := randf() * TAU
+				vfx.fx.emit(Vfx.GLOW, Vfx.P_ADD, s.x + sin(a) * 3.0, t.height(s.x, s.z) + 0.5, s.z + cos(a) * 3.0, -sin(a) * 2.5, 1.6, -cos(a) * 2.5, 1.0, 0.25, 0.1, 0x84ffff, 0x00b8d4, 0.9)
 		elif m.kind == "tomb":
 			m.anim.position.y = 2.6 + sin(time * 2.0 + i) * 0.15
 			if randf() < 0.2: vfx.fx.emit(Vfx.FLAME, Vfx.P_ADD, s.x + randf_range(-0.5, 0.5), t.height(s.x, s.z) + 0.3, s.z - 1.4 + randf_range(-0.4, 0.4), 0, randf_range(1, 2), 0, 0.7, 0.6, 0.1, 0xe1bee7, 0x7c4dff, 0.8, -1, 1)

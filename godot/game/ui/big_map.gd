@@ -52,7 +52,7 @@ func _draw() -> void:
 	for s in t.shrines:
 		if not s.used and w.is_explored(s.x, s.z): _diamond(s.x, s.z, 6, Color("#b71c1c") if s.kind == "curse" else Color("#69f0ae"))
 	for s in t.sites:
-		if not s.used and w.is_explored(s.x, s.z): draw_circle(Vector2(_px(s.x), _px(s.z)), 4, Color("#b388ff") if s.kind == "merchant" else Color("#ff7043"))
+		if not s.used and w.is_explored(s.x, s.z): draw_circle(Vector2(_px(s.x), _px(s.z)), 4, Minimap.site_color(s))
 	for l in t.lairs:
 		if l.state != 2 and w.is_explored(l.x, l.z): draw_string(f, Vector2(_px(l.x) - 7, _px(l.z) + 6), "☠", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ff1744"))
 	if t.portal != null and w.is_explored(t.portal.x, t.portal.z): _diamond(t.portal.x, t.portal.z, 9, Color("#69f0ae") if w.portal_state == "open" else Color("#ff1744"))

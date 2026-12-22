@@ -25,12 +25,15 @@ static func add_item(w, id: String) -> void:
 		for m in def.mods: mods.append(Stats.scale_modifier(m, 1))
 		w.add_stats(mods)
 	w.item_version += 1
+	if def.get("bonk", false): Bonk.on_item_added(w, id)
 
 ## Itens que ainda podem ser obtidos (respeitando `max`).
 static func available_items(w) -> Array:
 	var out := []
 	if w.challenge == "no_items": return out
 	for d in C.ITEMS:
+		# itens do modo Megabonk só aparecem nele
+		if d.get("bonk", false) and not w.megabonk: continue
 		if w.item_counts[C.ITEM_INDEX[d.id]] < item_max(d) and not w.locked.has(d.id): out.append(d)
 	return out
 
@@ -40,6 +43,9 @@ static func item_damage_mult(w, i: int, def: Dictionary) -> float:
 	var m: float = 1.0 + w.momentum_bonus
 	var crown := item_count(w, "bone_crown")
 	if crown and (e.elite[i] or C.is_boss_like(def)): m *= 1.0 + crown * n("bone_crown", "pct")
+	# Cachecol do Enforcado (modo Megabonk): dano extra no ar
+	var scarf := item_count(w, "hanged_scarf")
+	if scarf and not w.player.on_ground: m *= 1.0 + scarf * n("hanged_scarf", "pct")
 	var sh := item_count(w, "reaper_shackles")
 	if sh and (e.slowT[i] > 0 or e.burnT[i] > 0): m *= 1.0 + sh * n("reaper_shackles", "pct")
 	return m

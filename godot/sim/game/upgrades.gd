@@ -191,6 +191,8 @@ static func describe_option(o: Dictionary, current_level: int = 0) -> Dictionary
 			return { "icon": d.icon, "title": d.name, "tag": "Nível %d" % (current_level + 1), "lines": lines }
 		"statBuff":
 			return { "icon": "statBuff", "title": "Bênção do Santuário", "tag": "Permanente", "lines": [describe_modifier(o.mod)] }
+		"jumpBuff":
+			return Bonk.describe_jump_buff(o)
 		"item":
 			var d: Dictionary = C.ITEM_BY_ID[o.id]
 			return { "icon": d.icon, "title": d.name, "tag": "Item ", "lines": [d.desc] }

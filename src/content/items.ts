@@ -22,6 +22,8 @@ export interface ItemDef {
   n?: Record<string, number>;
   /** Máximo de cópias. */
   max?: number;
+  /** Só no modo Megabonk da versão Godot (a versão web e o modo clássico não oferecem). */
+  bonk?: boolean;
 }
 
 export const ITEMS: ItemDef[] = [
@@ -55,6 +57,16 @@ export const ITEMS: ItemDef[] = [
   { id: 'eclipse_crown', name: 'Coroa do Eclipse', rarity: 4, trigger: 'rule', icon: 'essence', color: 0xffab00, desc: 'XP em dobro, mas os inimigos ficam 20% mais rápidos.', mods: [{ stat: 'xpGain', pct: 1 }], n: { enemySpeed: 0.2 }, max: 1 },
   { id: 'necro_tome', name: 'Livro dos Mortos', rarity: 4, trigger: 'onKill', icon: 'cracked_grimoire', color: 0x4caf50, desc: '12% dos inimigos mortos voltam como almas aliadas que caçam a horda.', n: { chance: 0.12, dmg: 30, life: 6 }, max: 1 },
 ];
+
+// ---------------- Modo Megabonk (Godot): itens ligados a baús, santuários e pulo ----------------
+ITEMS.push(
+  { id: 'grave_key', name: 'Chave do Coveiro', rarity: 1, trigger: 'rule', icon: 'grave_key', color: 0xc9a227, desc: '10% de chance de abrir um baú de graça.', n: { pct: 0.1 }, bonk: true },
+  { id: 'rusty_pliers', name: 'Torquês Enferrujada', rarity: 0, trigger: 'rule', icon: 'rusty_pliers', color: 0x90a4ae, desc: 'Santuários de carga carregam 10% mais rápido e dão bênçãos com +7,5% de sorte.', n: { speed: 0.1, luck: 0.075 }, bonk: true },
+  { id: 'grave_beacon', name: 'Lanterna-Farol', rarity: 2, trigger: 'rule', icon: 'grave_beacon', color: 0x69f0ae, desc: 'Santuário de carga completado vira zona de cura (3% da vida/s). +2 santuários de carga nas próximas fases.', n: { heal: 0.03, shrines: 2 }, bonk: true },
+  { id: 'owl_quills', name: 'Penas de Coruja', rarity: 0, trigger: 'rule', icon: 'owl_quills', color: 0x8d6e63, desc: '+12% de altura do pulo.', n: { pct: 0.12 }, bonk: true },
+  { id: 'hanged_scarf', name: 'Cachecol do Enforcado', rarity: 1, trigger: 'rule', icon: 'hanged_scarf', color: 0xb71c1c, desc: '+25% de dano enquanto estiver no ar.', n: { pct: 0.25 }, bonk: true },
+  { id: 'bat_wings', name: 'Asas de Morcego', rarity: 3, trigger: 'rule', icon: 'bat_wings', color: 0x7e57c2, desc: '+1 pulo extra no ar.', n: { jumps: 1 }, max: 2, bonk: true },
+);
 
 // cada item tem o próprio desenho em iconPaths (mesmo id)
 for (const it of ITEMS) it.icon = it.id;

@@ -34,6 +34,10 @@ func _draw() -> void:
 	for i in g.s.count:
 		if not g.s.alive[i]: continue
 		var t := g.type[i]
+		if t == Stores.PU_POWER:
+			var pv: Vector2 = to.call(g.x[i], g.z[i])
+			if inside.call(pv): draw_circle(pv, 2.5, Vfx.rgb(Bonk.POWER_COLORS[Bonk.POWERS[clampi(int(g.value[i]), 0, Bonk.POWERS.size() - 1)]]))
+			continue
 		if t != Stores.PU_HEART and t != Stores.PU_MAGNET and t != Stores.PU_GOLD: continue
 		var v: Vector2 = to.call(g.x[i], g.z[i])
 		if inside.call(v): draw_rect(Rect2(v - Vector2.ONE, Vector2(2, 2)), Color("#ff80ab") if t == Stores.PU_HEART else (Color("#b388ff") if t == Stores.PU_MAGNET else Color("#ffd54f")))
@@ -41,10 +45,10 @@ func _draw() -> void:
 		if ch.opened: continue
 		var v: Vector2 = to.call(ch.x, ch.z)
 		if inside.call(v): draw_rect(Rect2(v - Vector2(3, 3), Vector2(6, 6)), CH.get(ch.kind, Color.WHITE))
-	for s in w.terrain.sites:
+	for s in w.terrain.sites:  # cor por tipo: site_color
 		if s.used: continue
 		var v: Vector2 = to.call(s.x, s.z)
-		if inside.call(v): draw_colored_polygon(PackedVector2Array([v + Vector2(0, -4), v + Vector2(4, 3), v + Vector2(-4, 3)]), Color("#ff9100") if s.kind == "campfire" else (Color("#b388ff") if s.kind == "merchant" else Color("#b71c1c")))
+		if inside.call(v): draw_colored_polygon(PackedVector2Array([v + Vector2(0, -4), v + Vector2(4, 3), v + Vector2(-4, 3)]), site_color(s))
 	for s in w.terrain.shrines:
 		if s.used: continue
 		var v: Vector2 = to.call(s.x, s.z)
@@ -72,3 +76,13 @@ func _edge(v: Vector2, c: Vector2) -> Vector2:
 	var d := v - c
 	var m := S / 2.0 - 10.0
 	return c + d.normalized() * m if d.length() > m else v
+
+## Cor de cada tipo de local no minimapa e no mapa grande.
+const SITE_COLORS := {
+	"campfire": "#ff9100", "merchant": "#b388ff", "angel": "#ffe082", "cauldron": "#b2ff59",
+	"bell": "#ff1744", "tomb": "#7c4dff", "magnet": "#00e5ff",
+}
+static func site_color(s: Dictionary) -> Color:
+	if s.kind == "merchant" and s.has("tier"): return Color(Bonk.TIER_COLORS[int(s.tier)])
+	return Color(SITE_COLORS.get(s.kind, "#b71c1c"))
+

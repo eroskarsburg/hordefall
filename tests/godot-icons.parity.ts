@@ -42,6 +42,7 @@ test('exporta ícones para o Godot', () => {
   }
   for (const s of SHOP) put('s', s.id, iconSvg(s.id, SHOP_COLORS[s.id] ?? 0xb388ff, {}));
   put('o', 'statBuff', iconSvg('statBuff', 0x40c4ff, {}));
+  put('o', 'jumpBuff', iconSvg('jumpBuff', 0x84ffff, {}));
   put('o', 'goldGain', iconSvg('goldGain', 0xffc107, {}));
   put('o', 'heal', iconSvg('heal', 0xff1744, {}));
   put('o', 'essence', iconSvg('essence', 0xb388ff, { bare: true }));

@@ -238,6 +238,36 @@ const GLYPHS: Record<string, Glyph> = {
   statBuff: (c) => `
     <path d="M32 6 L38 24 L56 24 L42 36 L48 54 L32 43 L16 54 L22 36 L8 24 L26 24 Z" ${fl(BONE)} stroke="${c}" stroke-width="2"/>
     <circle cx="32" cy="30" r="5" ${fl(c)}/>`,
+  // ---------- Itens do modo Megabonk ----------
+  grave_key: (c) => `
+    <circle cx="22" cy="22" r="10" ${st(BONE, 5)}/>
+    <circle cx="22" cy="22" r="3" ${fl(c)}/>
+    <path d="M29 29 L52 52 M44 44 l6 -6 M50 50 l5 -5" ${st(BONE, 5)}/>`,
+  rusty_pliers: (c) => `
+    <path d="M14 54 L30 34 M50 54 L34 34" ${st(BONE, 5)}/>
+    <path d="M30 34 C24 26 22 16 28 8 M34 34 C40 26 42 16 36 8" ${st(c, 5)}/>
+    <circle cx="32" cy="32" r="4" ${fl(INK)} stroke="${BONE}" stroke-width="2"/>`,
+  grave_beacon: (c) => `
+    <path d="M24 54 H40 L38 46 H26 Z" ${fl(BONE)}/>
+    <rect x="24" y="22" width="16" height="24" rx="3" ${fl(INK)} stroke="${BONE}" stroke-width="2.5"/>
+    <path d="M32 26 C27 32 28 38 32 42 C36 38 37 32 32 26 Z" ${fl(c)}/>
+    <path d="M26 22 L32 12 L38 22" ${st(BONE, 3)}/>
+    <path d="M12 30 h6 M46 30 h6 M15 18 l5 4 M49 18 l-5 4" ${st(c, 3)}/>`,
+  owl_quills: (c) => `
+    ${[-14, 0, 14].map((a) => `<path transform="rotate(${a} 32 54)" d="M32 54 C24 40 24 22 32 8 C40 22 40 40 32 54 Z" ${fl(a === 0 ? BONE : c)} stroke="${INK}" stroke-width="1.5"/>
+    <path transform="rotate(${a} 32 54)" d="M32 54 L32 14" ${st(INK, 1.5)}/>`).join('')}`,
+  hanged_scarf: (c) => `
+    <path d="M14 18 C24 26 40 26 50 18 L50 26 C40 34 24 34 14 26 Z" ${fl(c)} stroke="${BONE}" stroke-width="2"/>
+    <path d="M38 28 L44 54 L36 52 L32 30" ${fl(c)} stroke="${BONE}" stroke-width="2"/>
+    <path d="M40 50 l2 6 M37 50 l-1 6" ${st(BONE, 2)}/>`,
+  bat_wings: (c) => `
+    <path d="M32 26 C26 18 14 14 6 20 C10 24 10 30 8 36 C14 32 18 36 20 40 C22 34 28 32 32 34 Z" ${fl(c)} stroke="${BONE}" stroke-width="2"/>
+    <path d="M32 26 C38 18 50 14 58 20 C54 24 54 30 56 36 C50 32 46 36 44 40 C42 34 36 32 32 34 Z" ${fl(c)} stroke="${BONE}" stroke-width="2"/>
+    <circle cx="32" cy="30" r="4" ${fl(INK)}/>`,
+  jumpBuff: (c) => `
+    <path d="M32 54 V22 M20 34 L32 22 L44 34" ${st(BONE, 5)}/>
+    <path d="M14 14 H50" ${st(c, 4)}/>
+    <path d="M22 54 H42" ${st(c, 3)}/>`,
   essence: (c) => `
     <path d="M32 6 L44 30 L32 58 L20 30 Z" ${fl(c)} stroke="${BONE}" stroke-width="2"/>
     <path d="M32 6 L32 58 M20 30 H44" ${st(BONE, 1.5)}/>`,

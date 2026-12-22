@@ -27,7 +27,8 @@ export function addItem(w: World, id: string): void {
 
 /** Itens que ainda podem ser obtidos (respeitando `max`). */
 export function availableItems(w: World): typeof ITEMS {
-  return ITEMS.filter((d) => w.itemCounts[ITEM_INDEX[d.id]] < itemMax(d));
+  // itens do modo Megabonk só existem na versão Godot
+  return ITEMS.filter((d) => !d.bonk && w.itemCounts[ITEM_INDEX[d.id]] < itemMax(d));
 }
 
 /** Multiplicador de dano de itens + embalo contra o inimigo `i`. */

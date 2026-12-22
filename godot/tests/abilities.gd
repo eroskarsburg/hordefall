@@ -168,6 +168,8 @@ const ITEM_CHECK := {
 
 func _items() -> void:
 	for d in C.ITEMS:
+		# itens do modo Megabonk: verificados em tests/bonk.gd
+		if d.get("bonk", false): continue
 		var w0 := _world("kael", ["arcane_bolt", "ember_breath"])
 		var w1 := _world("kael", ["arcane_bolt", "ember_breath"])
 		# cenário dos itens de crítico: chance alta para o gatilho aparecer

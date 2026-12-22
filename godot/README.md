@@ -19,6 +19,31 @@ Parâmetros de teste (web: `?play=kael&god`; desktop: `godot --path godot -- --p
 `play`, `seed`, `god`, `stress=600`, `time=300`, `weapons=arcane_storm,soul_swamp`, `act2`, `act3`,
 `arena`, `nightmare=2`, `movetest`, `debug` (F3), `dev` (F4).
 
+## Modo Megabonk
+
+É o padrão no Godot (`?classic` volta às regras da versão web, usadas na paridade). Tudo fica em
+`sim/game/bonk.gd`:
+
+- **Locais**: urnas quebráveis (ouro, XP, essência, cura e, raramente, powerup), Anjo de Pedra
+  (item grátis), Caldeirão da Bruxa (copia um item seu), Sino do Desafio (onda de elites → relicário
+  dourado), Lápide Maldita (vilão extra, +10% de dificuldade) e **Santuário do Ímã** (puxa todo o
+  XP e o ouro do mapa).
+- **Santuário de carga**: sair da bolha zera a carga; 22% viram **dourados** (bênçãos quase sempre
+  lendárias). As bênçãos podem ser **+1 pulo extra no ar** (até 3) ou **altura do pulo** (+10% ×
+  raridade); no dourado uma delas sempre aparece.
+- **Ganância**: ouro na hora, +5% de dificuldade permanente.
+- **Mercador com raridade**: a cor do capuz (e do facho e do minimapa) diz a raridade do que ele
+  vende; 3 ofertas daquela raridade, **uma compra só** e ele some.
+- **Powerups** (caem raramente de inimigos, em 35% das elites e em urnas): Fúria (+50% dano e
+  ataque, 10 s), Relógio (inimigos param, 8 s), Escudo (invulnerável, 15 s), Febre do Ouro (todo
+  abate solta ouro em dobro, 15 s), Bomba de Ossos (mata os comuns num raio de 40 m e tira 12% dos
+  chefes), Coração (cura 33%) e Ímã. O HUD mostra os que estão ativos.
+- **Itens próprios** (`bonk: true` no conteúdo, só neste modo): Chave do Coveiro (10% de baú
+  grátis), Torquês Enferrujada (carga 10% mais rápida, +7,5% de sorte nas bênçãos), Lanterna-Farol
+  (santuário carregado vira zona de cura; +2 santuários de carga por fase), Penas de Coruja (+12%
+  de altura do pulo), Cachecol do Enforcado (+25% de dano no ar) e Asas de Morcego (+1 pulo extra).
+- **Dificuldade** como atributo (Ganância, Lápide): inimigos mais fortes e numerosos.
+
 ## Estrutura
 
 | Pasta | Papel |
@@ -38,7 +63,9 @@ godot --headless --path godot --script res://tests/check_scripts.gd     # todos 
 godot --headless --path godot --script res://tests/smoke.gd             # telas, run, atos, arena, resultado
 godot --headless --path godot --script res://tests/bench.gd -- --n=600  # custo da simulação por passo
 xvfb-run godot --path godot --rendering-driver opengl3 --script res://tests/shots.gd -- --out=/tmp/shots
+godot --headless --path godot --script res://tests/bonk.gd             # mecânicas do modo Megabonk
 xvfb-run godot --path godot --rendering-driver opengl3 --script res://tests/shots_move.gd -- --out=/tmp/move  # movimento: agachar/deslizar
+xvfb-run godot --path godot --rendering-driver opengl3 --script res://tests/shots_bonk.gd -- --out=/tmp/bonk  # locais, powerups e cartões do modo Megabonk
 ```
 
 ## Exportar

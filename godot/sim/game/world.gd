@@ -65,6 +65,9 @@ var chests_opened := 0
 var max_gold := 0.0
 ## Mecânicas no estilo Megabonk (Bonk): desligadas nas runs de paridade com a versão Three.js.
 var megabonk := false
+## Powerups ativos (modo Megabonk): tipo → segundos restantes; e os modificadores da Fúria.
+var power := {}
+var power_mods: Array = []
 var challenge := ""
 var locked := {}
 var difficulty := 0.0
@@ -246,9 +249,10 @@ func step(input: Player.InputFrame, dt: float = TICK) -> void:
 	t0 = _toc("hash", t0)
 	spawner.update(self, dt)
 	t0 = _toc("spawn", t0)
-	Enemies.update_enemies(self, dt)
+	# Relógio (powerup do modo Megabonk): inimigos e chefes param no tempo
+	if not power.has("clock"): Enemies.update_enemies(self, dt)
 	t0 = _toc("enemies", t0)
-	Bosses.update_bosses(self, dt)
+	if not power.has("clock"): Bosses.update_bosses(self, dt)
 	t0 = _toc("bosses", t0)
 	Weapons.update_weapons(self, dt)
 	t0 = _toc("weapons", t0)
@@ -599,6 +603,8 @@ func apply_option(o: Dictionary) -> void:
 			Items.add_item(self, o.id)
 		"statBuff":
 			if o.has("mod"): add_stats(o.mod)
+		"jumpBuff":
+			Bonk.apply_jump_buff(self, o)
 		"gold":
 			p.gold += UP.fillerGold
 			max_gold = maxf(max_gold, p.gold)
@@ -721,7 +727,7 @@ func open_merchant(idx: int) -> void:
 	if idx < 0 or idx >= terrain.sites.size(): return
 	var s: Dictionary = terrain.sites[idx]
 	if s.kind != "merchant": return
-	if not s.has("offers"): s.offers = _roll_merchant_offers()
+	if not s.has("offers"): s.offers = Bonk.merchant_offers(self, int(s.tier)) if s.has("tier") else _roll_merchant_offers()
 	merchant_site = idx
 	options = s.offers
 	state = "merchant"
@@ -747,7 +753,7 @@ func _reroll_merchant() -> void:
 	if s.kind != "merchant": return
 	if player.gold < C.B.MERCHANT.rerollCost: return
 	player.gold -= C.B.MERCHANT.rerollCost
-	s.offers = _roll_merchant_offers()
+	s.offers = Bonk.merchant_offers(self, int(s.tier)) if s.has("tier") else _roll_merchant_offers()
 	options = s.offers
 
 func close_merchant() -> void:
@@ -796,6 +802,10 @@ func open_chest(idx: int) -> void:
 	if p.gold < cost:
 		fx.toast("Ouro insuficiente (precisa de %d)." % int(cost), "warn")
 		return
+	# Chave do Coveiro (modo Megabonk): chance de abrir de graça
+	if cost > 0 and megabonk and Bonk.key_free(self):
+		cost = 0.0
+		fx.toast("A Chave do Coveiro gira sozinha: baú de graça!", "good")
 	if c.kind == "blood":
 		var hp_cost := blood_cost()
 		if p.hp <= hp_cost + 1:
@@ -951,13 +961,15 @@ func _update_interactables(input: Player.InputFrame, dt: float) -> void:
 		if s.used: continue
 		var inside: bool = Js.hypot(s.x - p.x, s.z - p.z) < s.r
 		if not inside:
-			s.charge = maxf(0.0, s.charge - dt * 0.5)
+			# Megabonk: sair da bolha zera a carga; no clássico ela só decai
+			s.charge = 0.0 if megabonk else maxf(0.0, s.charge - dt * 0.5)
 			continue
 		active_shrine = i
-		s.charge += dt
+		s.charge += dt * Bonk.charge_speed(self) if megabonk else dt
 		if s.charge >= SI.shrineTime.get(s.kind, SI.shrineTime.power * 1.5):
 			s.used = true
 			_activate_shrine(s.kind, s.x, s.z)
+			if megabonk: Bonk.on_shrine_charged(self, s)
 
 func shrine_progress(i: int) -> float:
 	if i < 0 or i >= terrain.shrines.size(): return 0.0
@@ -970,7 +982,8 @@ func _activate_shrine(kind: String, x: float, z: float) -> void:
 	fx.burst(x, terrain.height(x, z) + 1, z, 0xb71c1c if kind == "curse" else 0x80d8ff, 40, 9)
 	if kind == "power" or kind == "golden":
 		# Santuário Dourado (Bonk): as três bênçãos vêm com sorte altíssima (quase sempre lendárias)
-		options = Upgrades.roll_shrine_buffs(rng, player.stats.get_stat("luck") + (4.0 if kind == "golden" else 0.0))
+		options = Upgrades.roll_shrine_buffs(rng, player.stats.get_stat("luck") + (4.0 if kind == "golden" else 0.0) + (Bonk.shrine_luck(self) if megabonk else 0.0))
+		if megabonk: Bonk.add_jump_buff(self, kind == "golden")
 		state = "shrine"
 	elif kind == "greed":
 		var g := Js.round((SI.greedGold.base + time * SI.greedGold.perSec) * player.stats.get_stat("goldGain"))

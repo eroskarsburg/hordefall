@@ -243,6 +243,8 @@ static func _collect(w, i: int, xp_gain: float) -> void:
 		Stores.PU_HEART:
 			if w.challenge != "no_heal": p.hp = minf(p.stats.get_stat("maxHp"), p.hp + p.stats.get_stat("maxHp") * 0.2)
 			w.fx.sfx("heal")
+		Stores.PU_POWER:
+			Bonk.collect_power(w, int(v))
 		Stores.PU_MAGNET:
 			for k in g.s.count:
 				if g.s.alive[k] and g.type[k] == Stores.PU_XP: g.attract[k] = 1
