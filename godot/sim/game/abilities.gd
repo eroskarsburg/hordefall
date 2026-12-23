@@ -14,6 +14,11 @@ static func use_ability(w) -> bool:
 	w.ability_cd_max = w.ability_cd
 	w.ability_flash = 0.6
 	w.fx.sfx("ability")
+	w.cast_seq += 1
+	# habilidades com preparação: o efeito sai junto com o quadro de impacto (Signature)
+	if Signature.CAST_WINDUP.has(ab.id):
+		w.cast_t = Signature.CAST_WINDUP[ab.id]
+		return true
 	match ab.id:
 		"void_rune":
 			Combat.blast_around(w, p.x, p.z, 9, 45.0 * D, 14, -1, 0, 0x7c4dff)

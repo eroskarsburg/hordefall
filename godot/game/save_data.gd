@@ -3,7 +3,7 @@ class_name SaveData
 ## (no navegador o Godot guarda o user:// no IndexedDB).
 
 const SAVE_VERSION := 1
-const FREE_HEROES := ["kael", "duda", "renato"]
+const FREE_HEROES := ["kael", "duda", "renato", "capivarao", "pombo", "mumia"]
 const PATH := "user://save.json"
 
 static func default_options() -> Dictionary:

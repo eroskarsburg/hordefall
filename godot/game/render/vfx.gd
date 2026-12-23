@@ -51,11 +51,11 @@ const P_FLAT := 8
 const P_UP := 16
 
 ## Tipos de área (src/game/stores.ts).
-const AR_TELEGRAPH := 0
-const AR_POOL := 1
-const AR_BLAST := 2
-const AR_MINE := 3
-const AR_STRIKE := 4
+const AR_POOL := Stores.AR_POOL
+const AR_STRIKE := Stores.AR_STRIKE
+const AR_MINE := Stores.AR_MINE
+const AR_TELEGRAPH := Stores.AR_TELEGRAPH
+const AR_BLAST := Stores.AR_BLAST
 
 static var _shaders := {}
 
@@ -469,6 +469,21 @@ func projectile(art: int, i: int, x: float, y: float, z: float, vx: float, vz: f
 	elif art == V.THORN:
 		add.bill(GLOW, x, y, z, s * 4, 0, color, 0.45, 1.3)
 		alpha.bill(PETAL, x, y, z, s * 3.2, T * 12 + i, lighten(color, 0.1), 1, 1.1)
+	elif art == V.BREAD:
+		# o pão em si é 3D (game_renderer): aqui só migalhas
+		if randf() < 0.35: fx.emit(DOTS, 0, x, y, z, _rnd(-1, 1), _rnd(0, 1), _rnd(-1, 1), 0.4, 0.4, 0.15, 0xe0a050, 0x9a6430, 0.9, 6)
+	elif art == V.BALL:
+		add.axis(SPARK, x - dx * s * 2.2, y, z - dz * s * 2.2, s * 1.6, s * 6.5, dx, 0, dz, 0xffffff, 0.45)
+		if color != 0xe3f2fd and randf() < 0.6: fx.emit(FLAME, P_ADD, x, y, z, _rnd(-1, 1), _rnd(0, 2), _rnd(-1, 1), 0.35, s * 2, 0.1, 0xffe0a0, 0xff6d00, 0.9, -2, 1, 0, 0)
+	elif art == V.SHEEP:
+		if randf() < 0.3: fx.emit(SMOKE, 0, x, y, z, _rnd(-1, 1), 0.6, _rnd(-1, 1), 0.5, 0.4, 0.8, 0xffffff, 0xd8d8e8, 0.7, 0, 1)
+	elif art == V.BUBBLE:
+		var wob := 1.0 + sin(T * 7 + i) * 0.08
+		alpha.bill(ORB, x, y, z, s * 2.5 * wob, 0, color, 0.35)
+		add.bill(RING, x, y, z, s * 2.7 * wob, 0, lighten(color, 0.45), 0.95, 1.2)
+		add.bill(GLOW, x - s * 0.5, y + s * 0.6, z, s * 0.9, 0, 0xffffff, 0.95)
+		alpha.bill(SWIRL, x, y, z, s * 1.7, -T * 3 + i, 0xb388ff, 0.8)
+		if randf() < 0.12: fx.emit(RING, P_ADD, x, y, z, _rnd(-0.5, 0.5), 1, _rnd(-0.5, 0.5), 0.6, 0.15, 0.4, 0xffffff, color, 0.9, -1)
 	elif art == V.HOSTILE or art == V.BOSS_SHOT:
 		# ameaça: caveira em chamas com rastro de fogo — SEMPRE na cor de alerta (legibilidade)
 		var k := 1.55 if art == V.BOSS_SHOT else 1.05
@@ -502,6 +517,13 @@ func area(kind: int, art: int, i: int, x: float, y: float, z: float, R: float, l
 			g_add.flat(RUNE, x, gy, z, s, T * 0.35, color, 0.9 * fade, 1.3)
 			g_add.flat(RUNE, x, gy, z, s * 0.55, -T * 0.6, 0xffffff, 0.5 * fade)
 			if randf() < 0.5: fx.emit(GLOW, P_ADD, x + _rnd(-1, 1) * R * 0.7, gy, z + _rnd(-1, 1) * R * 0.7, 0, _rnd(1.5, 3), 0, _rnd(0.8, 1.4), 0.35, 0.1, 0xffffff, color, 0.9)
+		elif art == V.DREAM or art == V.NIGHTMARE:
+			var dark: bool = art == V.NIGHTMARE
+			g_alpha.flat(SMOKE, x, gy, z, s * 1.15, T * 0.3 + i, darken(color, 0.45 if dark else 0.9), (0.5 if dark else 0.35) * fade)
+			g_add.flat(SWIRL, x, gy + 0.02, z, s * 0.95, -T * 1.6 + i, color, 0.4 * fade, 1.2)
+			g_add.flat(RING, x, gy + 0.03, z, s, 0, lighten(color, 0.3), 0.6 * fade)
+			if dark and randf() < 0.25: fx.emit(EYE, 0, x + _rnd(-1, 1) * R * 0.65, gy + 0.6, z + _rnd(-1, 1) * R * 0.65, 0, 0.8, 0, 0.9, 0.7, 1.0, 0xffffff, color, 1, 0, 0, 0, 0)
+			if randf() < 0.06 * R: fx.emit(WISP if dark else RING, P_ADD, x + _rnd(-1, 1) * R * 0.6, gy + 0.3, z + _rnd(-1, 1) * R * 0.6, 0, _rnd(1, 2), 0, 0.9, 0.5, 0.9, 0xffffff, color, 0.8, 0, 0.5, 0, 0)
 		elif art == V.FIRE_TRAIL:
 			g_alpha.flat(SCORCH, x, gy, z, s * 1.2, i, 0x1a0904, 0.55 * fade)
 			if randf() < 0.45: fx.emit(FLAME, P_ADD, x + _rnd(-0.5, 0.5), gy + 0.2, z + _rnd(-0.5, 0.5), 0, _rnd(2, 4), 0, 0.45, 0.9, 0.2, 0xffe0a0, color, 0.9, -2, 1, _rnd(-2, 2), 0)
@@ -576,8 +598,8 @@ func explosion(x: float, gy: float, z: float, R: float, color: int) -> void:
 	fx.emit(GLOW, P_ADD, x, gy + 1, z, 0, 0, 0, 0.22, R * 0.8, R * 1.6, lighten(color, 0.6), color, 0.55)
 	fx.emit(STAR, P_ADD, x, gy + 1, z, 0, 0, 0, 0.18, R * 0.7, R * 1.3, 0xffffff, color, 0.7, 0, 0, 3)
 	fx.emit(RING, P_ADD | P_GROUND | P_FLAT, x, gy, z, 0, 0, 0, 0.4, R * 0.5, R * 2.2, lighten(color, 0.4), color, 0.75)
-	fx.emit(CRACK, P_GROUND | P_FLAT, x, gy, z, 0, 0, 0, 1.6, R * 1.4, R * 1.6, 0x140a06, 0x140a06, 0.75, 0, 0, 0)
-	fx.emit(SCORCH, P_GROUND | P_FLAT, x, gy - 0.01, z, 0, 0, 0, 2, R * 1.2, R * 1.4, 0x0e0806, 0x0e0806, 0.55, 0, 0, 0)
+	fx.emit(CRACK, P_GROUND | P_FLAT, x, gy, z, 0, 0, 0, 1.0, R * 1.2, R * 1.35, 0x2a1c12, 0x2a1c12, 0.5, 0, 0, 0)
+	fx.emit(SCORCH, P_GROUND | P_FLAT, x, gy - 0.01, z, 0, 0, 0, 1.2, R * 1.0, R * 1.2, 0x2a1c12, 0x2a1c12, 0.35, 0, 0, 0)
 	var cnt := minf(26.0, 8.0 + R * 2.0) * fx.density
 	var k := 0
 	while k < cnt:
@@ -586,7 +608,7 @@ func explosion(x: float, gy: float, z: float, R: float, color: int) -> void:
 		fx.emit(SPARK, P_ADD | P_STRETCH, x, gy + 0.6, z, cos(a) * s, _rnd(3, 10), sin(a) * s, _rnd(0.3, 0.6), 0.25, 0.06, 0xffffff, color, 1, 20, 1.5)
 		k += 1
 	for q in 4:
-		fx.emit(SMOKE, 0, x + _rnd(-1, 1) * R * 0.4, gy + 0.6, z + _rnd(-1, 1) * R * 0.4, _rnd(-1, 1), _rnd(1, 2.5), _rnd(-1, 1), _rnd(0.8, 1.3), R * 0.5, R * 1.1, 0x3a2e2a, 0x110c0c, 0.5, -0.5, 1, _rnd(-1, 1))
+		fx.emit(SMOKE, 0, x + _rnd(-1, 1) * R * 0.4, gy + 0.6, z + _rnd(-1, 1) * R * 0.4, _rnd(-1, 1), _rnd(1, 2.5), _rnd(-1, 1), _rnd(0.5, 0.9), R * 0.35, R * 0.8, 0xa89a88, 0x6a5e52, 0.45, -0.5, 1, _rnd(-1, 1))
 
 ## Cristais/lâminas que caem do céu cravam no chão.
 func _impact(x: float, gy: float, z: float, R: float, color: int, cl: int) -> void:
@@ -663,6 +685,13 @@ func cone(x: float, y: float, z: float, a: float, r: float, color: int, half: fl
 		var sp := (r / 0.4) * _rnd(0.7, 1.1)
 		fx.emit(FLAME, P_ADD, x + sin(ang) * 0.6, y, z + cos(ang) * 0.6, sin(ang) * sp, _rnd(0, 1.5), cos(ang) * sp, _rnd(0.3, 0.42), 0.6, r * 0.32, 0xfff3c4, color, 0.9, -3, 1.5, _rnd(-3, 3))
 	fx.emit(SMOKE, 0, x + sin(a) * r * 0.7, y + 0.5, z + cos(a) * r * 0.7, sin(a) * 2, 1.5, cos(a) * 2, 0.7, 1, 2.6, 0x2e2420, 0x0c0808, 0.35, -1, 1, _rnd(-1, 1))
+
+## Preleção (Renato): aura dourada no chão enquanto o bônus dura.
+func pep(x: float, y: float, z: float, gy: float, left: float) -> void:
+	var k := minf(1.0, left * 2.0)
+	g_add.flat(SUNBURST, x, gy, z, 5.2 + sin(t * 8) * 0.2, t * 0.8, 0xffc94a, 0.7 * k, 1.1)
+	g_add.flat(RING, x, gy + 0.02, z, 5.4, 0, 0xfff0b0, 0.8 * k)
+	if randf() < 0.5: fx.emit(STAR, P_ADD, x + _rnd(-1.4, 1.4), y + _rnd(0, 1), z + _rnd(-1.4, 1.4), 0, _rnd(2, 4), 0, 0.6, 0.45, 0.1, 0xffffff, 0xffc94a, 0.95)
 
 ## Boneca Amaldiçoada da Duda: flutua no ombro (corpo de vestido preto + cabeça de porcelana).
 func doll(px: float, py: float, pz: float) -> void:
@@ -784,6 +813,38 @@ func spell(id: String, x: float, y: float, z: float, r: float, color: int) -> vo
 				var a := randf() * TAU
 				var s := _rnd(6, 14)
 				fx.emit(PETAL, 0 if k % 3 else P_ADD, x, y + 1.1, z, cos(a) * s, _rnd(1, 5), sin(a) * s, _rnd(0.5, 0.9), 0.5, 0.3, 0xff4fa3 if k % 2 else 0x1a0a14, color, 1, 6, 2, _rnd(-8, 8))
+		"swing":
+			# risco da placa: arco no chão + poeira (x, z já vêm no meio do golpe)
+			fx.emit(RING, P_ADD | P_GROUND | P_FLAT, x, gy, z, 0, 0, 0, 0.3, r * 0.5, r * 1.5, 0xffffff, color, 0.7)
+			fx.emit(STAR, P_ADD, x, y + 1.2, z, 0, 0, 0, 0.18, 0.8, 2.2, 0xffffff, color, 0.9)
+			for k in 5: fx.emit(SMOKE, 0, x + _rnd(-1.5, 1.5), gy + 0.3, z + _rnd(-1.5, 1.5), _rnd(-2, 2), _rnd(0.5, 1.5), _rnd(-2, 2), 0.5, 0.6, 1.6, 0xc8b493, 0x8a7a60, 0.55, 0, 2, _rnd(-1, 1))
+		"sign_quake":
+			explosion(x, gy, z, r * 0.55, color)
+			for k in 3: fx.emit(RING, P_ADD | P_GROUND | P_FLAT, x, gy + 0.02 * k, z, 0, 0, 0, 0.45 + k * 0.18, 1, r * (2.4 - k * 0.3), 0xffffff, color, 1)
+			fx.emit(CRACK, P_GROUND | P_FLAT, x, gy, z, 0, 0, 0, 2.2, r * 1.5, r * 1.6, 0x140a06, 0x140a06, 0.85, 0, 0, 0)
+			for k in 28:
+				var a := float(k) / 28.0 * TAU
+				fx.emit(SMOKE, 0, x + cos(a) * 1.5, gy + 0.3, z + sin(a) * 1.5, cos(a) * r * 1.9, _rnd(1, 3), sin(a) * r * 1.9, _rnd(0.5, 0.8), 0.9, 2.4, 0xc8b493, 0x7a6a50, 0.8, 2, 3, _rnd(-1, 1))
+		"bread_batch":
+			fx.emit(STAR, P_ADD, x, y + 1.4, z, 0, 0, 0, 0.25, 2, 6, 0xffffff, color, 0.9, 0, 0, 3)
+			for k in 16: fx.emit(DOTS, 0, x, y + 1.4, z, _rnd(-6, 6), _rnd(2, 6), _rnd(-6, 6), _rnd(0.4, 0.8), 0.7, 0.2, 0xe0a050, 0x9a6430, 1, 12, 1)
+			for k in 10: fx.emit(FEATHER, 0, x + _rnd(-0.5, 0.5), y + 1.4, z + _rnd(-0.5, 0.5), _rnd(-3, 3), _rnd(1, 4), _rnd(-3, 3), _rnd(0.8, 1.3), 0.6, 0.6, 0xc8ccd8, 0x8a90a0, 1, 3, 2, _rnd(-4, 4))
+		"nightmare":
+			fx.emit(SWIRL, P_ADD | P_GROUND | P_FLAT, x, gy, z, 0, 0, 0, 0.9, 1, r * 1.8, 0xffffff, color, 0.9, 0, 0, -5)
+			fx.emit(RING, P_ADD | P_GROUND | P_FLAT, x, gy, z, 0, 0, 0, 0.6, 1, r * 2.3, 0xffffff, color, 1)
+			for k in 12: fx.emit(SMOKE, 0, x + _rnd(-1, 1) * r * 0.6, gy + 0.5, z + _rnd(-1, 1) * r * 0.6, _rnd(-1, 1), _rnd(1, 3), _rnd(-1, 1), _rnd(0.6, 1.0), 0.8, 1.8, 0x9a7ad0, 0x5a4090, 0.6, -0.5, 1, _rnd(-1, 1))
+		"pep_talk":
+			fx.emit(RING, P_ADD | P_GROUND | P_FLAT, x, gy, z, 0, 0, 0, 0.6, 1, r * 2.4, 0xffffff, color, 1)
+			fx.emit(SUNBURST, P_ADD, x, y + 1.4, z, 0, 0, 0, 0.5, 2, 7, 0xffffff, color, 0.85, 0, 0, 2)
+			for k in 16: fx.emit(STAR, P_ADD, x, y + 1.2, z, _rnd(-6, 6), _rnd(2, 8), _rnd(-6, 6), _rnd(0.5, 0.9), 0.7, 0.1, 0xffffff, color, 1, 8, 1)
+		"block":
+			fx.emit(HEX, P_ADD, x, y + 1.2, z, 0, 0, 0, 0.35, 2.5, 4.5, 0xffffff, color, 1, 0, 0, 0, 0)
+			fx.emit(STAR, P_ADD, x, y + 1.4, z, 0, 0, 0, 0.2, 2, 5, 0xffffff, color, 1)
+		"yawn":
+			for k in 3: fx.emit(RING, P_ADD, x, y + 1.6, z, 0, 0.6, 0, 0.6 + k * 0.2, 0.4, r * (0.8 + k * 0.3), 0xffffff, color, 0.8)
+		"dream":
+			fx.emit(RING, P_ADD, x, y, z, 0, 0, 0, 0.25, r * 0.4, r * 1.3, 0xffffff, color, 1)
+			for k in 8: fx.emit(RING, P_ADD, x, y, z, _rnd(-3, 3), _rnd(0, 4), _rnd(-3, 3), _rnd(0.3, 0.6), 0.35, 0.1, 0xffffff, color, 1, 5, 1)
 		"silver_dagger":
 			fx.emit(CLAW, P_ADD, x, y + 1, z, 0, 0, 0, 0.25, 1.6, 2.4, 0xffffff, color, 1, 0, 0, 0)
 		"blast":

@@ -1,8 +1,9 @@
 import { addRimLight } from './rim';
 import { PALETTE } from '../content/palette';
 import * as THREE from 'three';
-import { pixelateModelTextures, pixelateTexture, TERRAIN_LEVELS, TERRAIN_TEXELS } from './pixelate';
+import { crispModelTextures, pixelateModelTextures, pixelateTexture, TERRAIN_LEVELS, TERRAIN_TEXELS } from './pixelate';
 import { applyPixelSkin, heroPixelLook, recolorPalette } from './pixelSkin';
+import type { ClipLook } from './clipHero';
 import { bindPoseFix, buildAdultModel } from './adultHero';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -28,8 +29,10 @@ export const MODEL_FILES = [
   'kk/Skeleton_Minion.glb', 'kk/Skeleton_Rogue.glb', 'kk/Skeleton_Warrior.glb', 'kk/Skeleton_Mage.glb',
   'kk/Mage.glb', 'kk/Knight.glb', 'kk/Rogue.glb', 'kk/Rogue_Hooded.glb', 'kk/Barbarian.glb',
   // heróis adultos feitos no Blender (tools/blender/lowpoly.py)
-  'adult/renato.glb', 'adult/kael.glb', 'adult/mira.glb', 'adult/brann.glb', 'adult/lys.glb', 'adult/ezra.glb', 'adult/duda.glb',
+  'adult/kael.glb', 'adult/mira.glb', 'adult/brann.glb', 'adult/lys.glb', 'adult/ezra.glb', 'adult/duda.glb',
   'adult/morgana.glb',
+  // lote 1: personagens com clipes próprios (clipHero.ts) e os projéteis deles
+  'lote1/renato.glb', 'lote1/capivarao.glb', 'lote1/pombo.glb', 'lote1/mumia.glb', 'lote1/pao.glb', 'lote1/bola.glb', 'lote1/ovelha.glb',
   // masmorra (KayKit)
   'dg/chest.glb', 'dg/chest_gold.glb', 'dg/torch_lit.glb', 'dg/candle_triple.glb', 'dg/pillar_decorated.glb',
   'dg/barrel_large.glb', 'dg/rubble_large.glb', 'dg/banner_patternA_red.glb', 'dg/sword_shield_broken.glb',
@@ -82,7 +85,9 @@ export async function loadAssets(onProgress: (p: number) => void): Promise<Asset
   await Promise.all([
     ...MODEL_FILES.map(async (f) => {
       const g = await loader.loadAsync(BASE + 'models/' + f);
-      pixelateModelTextures(g.scene);
+      // lote 1: a textura já é pintada em pixels, então só desliga o filtro (sem reduzir)
+      if (f.startsWith('lote1/')) crispModelTextures(g.scene);
+      else pixelateModelTextures(g.scene);
       a.gltf.set(f, g);
       tick();
     }),
@@ -284,6 +289,8 @@ export interface HeroRig {
   actions: Map<string, THREE.AnimationAction>;
   play(name: HeroAnim, fade?: number): void;
   current: HeroAnim;
+  /** Clipes próprios (heróis do lote 1): use ClipHeroAnimator em vez de HeroAnimator. */
+  clips?: THREE.AnimationClip[];
 }
 
 export type HeroAnim = 'Idle' | 'Walking_A' | 'Running_A' | 'Jump_Idle' | 'Dodge_Forward' | 'Hit_A' | 'Death_A' | 'Spellcast_Shoot' | 'Cheer';
@@ -302,6 +309,8 @@ export interface HeroLook {
   adult?: boolean;
   /** Conduz uma bola nos pés ao correr (dribble.ts). */
   dribble?: boolean;
+  /** Clipes próprios do lote 1 (escala fixa, textura pintada). */
+  clips?: ClipLook;
   /** Contorno escuro (padrão: sim). A folha do Renato é low-poly chapado, sem contorno. */
   outline?: boolean;
 }
@@ -321,8 +330,11 @@ export const HERO_LOOKS: Record<string, HeroLook> = {
   lys: { model: 'adult/lys.glb', show: ['Knife', 'Knife_Offhand'], optional: ROGUE_OPT, height: 2.48, adult: true, outline: false },
   ezra: { model: 'adult/ezra.glb', show: ['2H_Sword'], optional: KNIGHT_OPT, height: 2.52, adult: true, outline: false },
   duda: { model: 'adult/duda.glb', show: ['Knife', 'Throwable'], optional: ROGUE_OPT, height: 2.45, adult: true, outline: false },
-  // maior que os outros heróis; modelo detalhado gerado por tools/blender/renato_web.py
-  renato: { model: 'adult/renato.glb', show: [], optional: KNIGHT_OPT, height: 2.9, adult: true, dribble: true, outline: false },
+  // lote 1 (docs/ANIMACAO.md): mesmos números em godot/game/render/game_assets.gd
+  renato: { model: 'lote1/renato.glb', show: [], optional: [], height: 2.8, clips: { scale: 1.6, stride: 3.3, hit: 0.2, cast: 0.4, full: true } },
+  capivarao: { model: 'lote1/capivarao.glb', show: [], optional: [], height: 2.7, clips: { scale: 1.7, stride: 1.27, hit: 0.2, cast: 0.533 } },
+  pombo: { model: 'lote1/pombo.glb', show: [], optional: [], height: 2.3, clips: { scale: 1.6, stride: 2.4, hit: 0.267, cast: 0.667 } },
+  mumia: { model: 'lote1/mumia.glb', show: [], optional: [], height: 2.65, clips: { scale: 1.6, stride: 1.62, hit: 0.267, cast: 0.667 } },
   morgana: { model: 'adult/morgana.glb', show: ['Knife'], optional: ROGUE_OPT, height: 2.6, adult: true, outline: false },
 };
 
@@ -381,6 +393,22 @@ function gothTexture(src: THREE.Texture): THREE.Texture {
 export function makeHero(a: Assets, charId: string): HeroRig {
   const look = HERO_LOOKS[charId] ?? HERO_LOOKS.kael;
   const g = a.get(look.model);
+  if (look.clips) {
+    const model = SkeletonUtils.clone(g.scene) as THREE.Object3D;
+    model.scale.setScalar(look.clips.scale);
+    model.traverse((n) => {
+      const mesh = n as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = true;
+      mesh.frustumCulled = false;
+      const src = mesh.material as THREE.MeshStandardMaterial;
+      mesh.material = addRimLight(new THREE.MeshLambertMaterial({
+        // um pouco de luz própria: a textura pintada continua legível no cenário escuro
+        map: src.map, side: src.side, emissiveMap: src.emissiveMap ?? src.map, emissive: src.emissiveMap ? 0xffffff : 0x4a4a4a,
+      }), PALETTE.rimHero, 0.3);
+    });
+    return { ...rigFrom(model, g.animations, null), clips: g.animations };
+  }
   if (look.adult) {
     const model = buildAdultModel(g, look.height, look.show, look.optional, look.outline ?? true);
     return rigFrom(model, g.animations, bindPoseFix(model));
@@ -438,7 +466,7 @@ function rigFrom(model: THREE.Object3D, animations: THREE.AnimationClip[], pose:
   for (const c of animations) actions.set(c.name.split('|').pop()!, mixer.clipAction(c));
   if (pose) pose.actions = actions;
   // modelos só com clipes adultos (Renato detalhado): "Idle" do menu/retratos cai no Idle_Real
-  const get = (n: string) => actions.get(n) ?? (n === 'Idle' ? actions.get('Idle_Real') : undefined);
+  const get = (n: string) => actions.get(n) ?? (n === 'Idle' ? actions.get('Idle_Real') ?? actions.get('idle') : n === 'Cheer' ? actions.get('victory') : undefined);
   const rig: HeroRig = {
     root,
     mixer,

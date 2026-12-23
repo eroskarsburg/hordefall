@@ -81,6 +81,10 @@ static func update_weapons(w, dt: float) -> void:
 			"mine": _mine(w, inst, st, dt)
 			"rain": _rain(w, inst, st, dt)
 			"laser": _laser(w, inst, st, dt)
+			"swing": Signature.swing(w, inst, st, dt)
+			"bread": Signature.bread(w, inst, st, dt)
+			"bubble": Signature.bubble(w, inst, st, dt)
+			"kick": Signature.kick(w, inst, st, dt)
 
 static func _ready(inst: WeaponInst, st: Dictionary, dt: float) -> bool:
 	inst.timer -= dt

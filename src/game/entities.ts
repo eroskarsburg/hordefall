@@ -2,14 +2,21 @@ import { ENEMIES } from '../content/enemies';
 import { blastAround, damagePlayer, hitEnemy, hitReady, spawnPickup } from './combat';
 import { PLAYER_RADIUS } from './player';
 import {
-  AR_BLAST, AR_MINE, AR_POOL, AR_STRIKE, AR_TELEGRAPH, AREA_SOURCE_NAMES, PK_BOOMERANG, PK_HOMING,
+  AR_BLAST, AR_MINE, AR_POOL, AR_STRIKE, AR_TELEGRAPH, AREA_SOURCE_NAMES, PK_BOOMERANG, PK_BOUNCE, PK_BUBBLE, PK_HOMING,
   PU_GOLD, PU_HEART, PU_MAGNET, PU_XP,
 } from './stores';
+import { dreamBurst } from './signature';
 import { PLAY_HALF } from './terrain';
 import { detonate } from './weapons';
 import type { World } from './world';
 
 const pbuf = new Int32Array(96);
+const two = new Int32Array(2);
+function lastTwo(a: number, b: number): Int32Array {
+  two[0] = a;
+  two[1] = b;
+  return two;
+}
 
 export function updateProjectiles(w: World, dt: number): void {
   const pr = w.proj;
@@ -30,7 +37,7 @@ export function updateProjectiles(w: World, dt: number): void {
     }
 
     const kind = pr.kind[i];
-    if (kind === PK_HOMING) {
+    if (kind === PK_HOMING || kind === PK_BOUNCE || kind === PK_BUBBLE) {
       const tg = pr.target[i];
       if (tg >= 0 && e.s.alive[tg]) {
         let dx = e.x[tg] - pr.x[i];
@@ -38,7 +45,7 @@ export function updateProjectiles(w: World, dt: number): void {
         const l = Math.hypot(dx, dz) || 1;
         dx = (dx / l) * pr.speed[i];
         dz = (dz / l) * pr.speed[i];
-        const k = Math.min(1, 9 * dt);
+        const k = Math.min(1, (kind === PK_BOUNCE ? 22 : kind === PK_BUBBLE ? 5 : 9) * dt);
         pr.vx[i] += (dx - pr.vx[i]) * k;
         pr.vz[i] += (dz - pr.vz[i]) * k;
       } else pr.target[i] = -1;
@@ -97,6 +104,14 @@ export function updateProjectiles(w: World, dt: number): void {
         pr.last1[i] = pr.last0[i];
         pr.last0[i] = j;
       }
+      if (kind === PK_BUBBLE) {
+        // a bolha estoura no primeiro que encosta (visual = quantos sonhos saem)
+        const bx = pr.x[i], by = pr.y[i], bz = pr.z[i], area = pr.aux[i], slot = pr.slot[i], times = pr.visual[i];
+        const dmg = pr.dmg[i], crit = pr.crit[i], kb = pr.kb[i];
+        pr.s.release(i);
+        dreamBurst(w, bx, by, bz, dmg, area, slot, crit, kb, times);
+        break;
+      }
       hitEnemy(w, j, pr.dmg[i], pr.slot[i], pr.kb[i], pr.x[i] - pr.vx[i], pr.z[i] - pr.vz[i], pr.crit[i]);
       if (kind !== PK_BOOMERANG) {
         pr.pierce[i]--;
@@ -105,6 +120,17 @@ export function updateProjectiles(w: World, dt: number): void {
           break;
         }
         if (kind === PK_HOMING) pr.target[i] = w.nearestExcludingOne(pr.x[i], pr.z[i], 14, j);
+        else if (kind === PK_BOUNCE) {
+          // quica: sai na hora na direção do próximo (e o seguinte da fila só vale no próximo tick)
+          const nt = w.nearestExcluding(pr.x[i], pr.z[i], 14, lastTwo(pr.last0[i], pr.last1[i]), 2);
+          pr.target[i] = nt;
+          if (nt >= 0) {
+            const l = Math.hypot(e.x[nt] - pr.x[i], e.z[nt] - pr.z[i]) || 1;
+            pr.vx[i] = ((e.x[nt] - pr.x[i]) / l) * pr.speed[i];
+            pr.vz[i] = ((e.z[nt] - pr.z[i]) / l) * pr.speed[i];
+          }
+          break;
+        }
       }
     }
   }

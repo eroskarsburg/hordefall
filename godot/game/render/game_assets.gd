@@ -84,8 +84,14 @@ const HERO_LOOKS := {
 	"lys": { "model": "adult/lys.glb", "show": ["Knife", "Knife_Offhand"], "height": 2.48 },
 	"ezra": { "model": "adult/ezra.glb", "show": ["2H_Sword"], "height": 2.52 },
 	"duda": { "model": "adult/duda.glb", "show": ["Knife", "Throwable"], "height": 2.45 },
-	"renato": { "model": "adult/renato.glb", "show": [], "height": 2.9, "dribble": true },
 	"morgana": { "model": "adult/morgana.glb", "show": ["Knife"], "height": 2.6 },
+	# Lote 1: clipes próprios (ClipHeroView), textura pintada (sem reduzir nem somar ruído).
+	# `stride` = velocidade (m/s do modelo) em que a corrida não escorrega; `hit`/`cast` = segundo do
+	# impacto no golpe básico e na especial; `full` = o golpe usa o corpo todo (chute).
+	"renato": { "model": "lote1/renato.glb", "show": [], "clips": true, "scale": 1.6, "stride": 3.3, "hit": 0.2, "cast": 0.4, "full": true },
+	"capivarao": { "model": "lote1/capivarao.glb", "show": [], "clips": true, "scale": 1.7, "stride": 1.27, "hit": 0.2, "cast": 0.533 },
+	"pombo": { "model": "lote1/pombo.glb", "show": [], "clips": true, "scale": 1.6, "stride": 2.4, "hit": 0.267, "cast": 0.667 },
+	"mumia": { "model": "lote1/mumia.glb", "show": [], "clips": true, "scale": 1.6, "stride": 1.62, "hit": 0.267, "cast": 0.667 },
 }
 ## Peças opcionais dos modelos KayKit (o que não estiver em `show` some).
 const OPTIONAL_PARTS := ["Spellbook", "Spellbook_open", "1H_Wand", "2H_Staff", "Knife_Offhand", "1H_Crossbow", "2H_Crossbow", "Knife", "Throwable",
@@ -119,6 +125,26 @@ func _pixel_texture(t: Texture2D) -> Texture2D:
 		out = ImageTexture.create_from_image(img)
 	_tex_cache[t] = out
 	return out
+
+## Material dos heróis do lote 1: a textura já é pintada em pixels, então entra inteira (sem reduzir)
+## e sem o ruído do Toon; o mapa de emissão (olhos da múmia) continua aceso.
+func painted_material(src: Material) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	if src is BaseMaterial3D:
+		m.albedo_color = src.albedo_color
+		m.albedo_texture = src.albedo_texture
+		m.cull_mode = src.cull_mode
+		if src.emission_enabled and src.emission_texture:
+			m.emission_enabled = true
+			m.emission = Color.WHITE
+			m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+			m.emission_texture = src.emission_texture
+			m.set_meta("keep_emission", true)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	m.roughness = 1.0
+	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	m.set_meta("no_pixel", true)
+	return m
 
 ## Material do jogo a partir do material do modelo: cor × tinta, textura pixelada, cor por instância.
 func game_material(src: Material, tint: Color, unshaded: bool = false) -> StandardMaterial3D:
@@ -258,12 +284,18 @@ func make_hero(char_id: String) -> Node3D:
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for s in mi.get_surface_override_material_count():
 			var src := mi.get_active_material(s)
-			var m := game_material(src, Color.WHITE)
+			var m := painted_material(src) if look.get("clips", false) else game_material(src, Color.WHITE)
 			m.vertex_color_use_as_albedo = false
 			mi.set_surface_override_material(s, m)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	var holder := Node3D.new()
 	holder.add_child(root)
+	if look.get("clips", false):
+		# escala fixa (metros do modelo → unidades do jogo): a placa e o pão não entram na altura
+		root.scale = Vector3.ONE * float(look.scale)
+		root.set_meta("k", look.scale)
+		holder.set_meta("look", look)
+		return holder
 	# altura: AABB do conjunto na pose de repouso
 	var aabb := AABB()
 	var first := true

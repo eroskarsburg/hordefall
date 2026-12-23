@@ -2,6 +2,7 @@ class_name Entities
 ## Projéteis, áreas e coletáveis (src/game/entities.ts).
 
 static var pbuf := _ibuf(96)
+static var _two := _ibuf(2)
 
 static func _ibuf(n: int) -> PackedInt32Array:
 	var b := PackedInt32Array()
@@ -45,7 +46,7 @@ static func update_projectiles(w, dt: float) -> void:
 			continue
 
 		var kind := kind_a[i]
-		if kind == Stores.PK_HOMING:
+		if kind == Stores.PK_HOMING or kind == Stores.PK_BOUNCE or kind == Stores.PK_BUBBLE:
 			var tg := pr.target[i]
 			if tg >= 0 and ealive[tg]:
 				var dx := ex[tg] - px[i]
@@ -54,7 +55,7 @@ static func update_projectiles(w, dt: float) -> void:
 				if l == 0.0: l = 1.0
 				dx = (dx / l) * pr.speed[i]
 				dz = (dz / l) * pr.speed[i]
-				var k := minf(1.0, 9.0 * dt)
+				var k := minf(1.0, (22.0 if kind == Stores.PK_BOUNCE else (5.0 if kind == Stores.PK_BUBBLE else 9.0)) * dt)
 				vx[i] += (dx - vx[i]) * k
 				vz[i] += (dz - vz[i]) * k
 			else: pr.target[i] = -1
@@ -107,6 +108,20 @@ static func update_projectiles(w, dt: float) -> void:
 			else:
 				pr.last1[i] = pr.last0[i]
 				pr.last0[i] = j
+			if kind == Stores.PK_BUBBLE:
+				# a bolha estoura no primeiro que encosta (visual = quantos sonhos saem)
+				var bx := px[i]
+				var by := py[i]
+				var bz := pz[i]
+				var b_area := pr.aux[i]
+				var b_slot := pr.slot[i]
+				var b_times := pr.visual[i]
+				var b_dmg := pr.dmg[i]
+				var b_crit := pr.crit[i]
+				var b_kb := pr.kb[i]
+				pr.s.release(i)
+				Signature.dream_burst(w, bx, by, bz, b_dmg, b_area, b_slot, b_crit, b_kb, b_times)
+				break
 			Combat.hit_enemy(w, j, pr.dmg[i], pr.slot[i], pr.kb[i], px[i] - vx[i], pz[i] - vz[i], pr.crit[i])
 			if kind != Stores.PK_BOOMERANG:
 				pr.pierce[i] -= 1
@@ -114,6 +129,18 @@ static func update_projectiles(w, dt: float) -> void:
 					pr.s.release(i)
 					break
 				if kind == Stores.PK_HOMING: pr.target[i] = w.nearest_excluding_one(px[i], pz[i], 14, j)
+				elif kind == Stores.PK_BOUNCE:
+					# quica: sai na hora na direção do próximo (o seguinte da fila só vale no próximo tick)
+					_two[0] = pr.last0[i]
+					_two[1] = pr.last1[i]
+					var nt: int = w.nearest_excluding(px[i], pz[i], 14, _two, 2)
+					pr.target[i] = nt
+					if nt >= 0:
+						var bl := Js.hypot(ex[nt] - px[i], ez[nt] - pz[i])
+						if bl == 0.0: bl = 1.0
+						vx[i] = ((ex[nt] - px[i]) / bl) * pr.speed[i]
+						vz[i] = ((ez[nt] - pz[i]) / bl) * pr.speed[i]
+					break
 
 static func update_areas(w, dt: float) -> void:
 	var a: Stores.AreaStore = w.areas

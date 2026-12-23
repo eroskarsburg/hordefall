@@ -95,7 +95,7 @@ static func _convert(m: Material, ws := 1.0) -> void:
 			b.albedo_color = Color(c.r, c.g, c.b, minf(0.6, c.a * 0.7))
 		return
 	if b.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and not b.emission_enabled: return
-	if b.emission_enabled:
+	if b.emission_enabled and not b.has_meta("keep_emission"):
 		# o que brilhava (lava, cristais, moedas) vira cor plana e saturada, sem bloom
 		var strong := b.emission_energy_multiplier >= 1.0 or b.emission.get_luminance() > 0.3
 		b.emission_enabled = false

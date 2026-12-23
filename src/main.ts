@@ -719,7 +719,7 @@ function frame(now: number): void {
         ui.focus = 0;
         refreshModal(w);
       } else if (w.state === 'victory') ui.victory(w);
-      else if (w.state === 'dead') setTimeout(() => endRun(), 900);
+      else if (w.state === 'dead') setTimeout(() => endRun(), 1700) // tempo da animação de morte;
     }
     if (w.state === 'levelup' || w.state === 'shrine' || w.state === 'merchant') handleModalKeys(w);
     if (mode === 'run') ui.hud(w, save.options.manualAim, realDt);
@@ -735,7 +735,7 @@ function frame(now: number): void {
   if (mode === 'menu') {
     renderer.menu?.setHero(ui.selChar);
     renderer.renderMenu(realDt);
-  } else renderer.render(alpha, playing ? realDt * (slowMo > 0 ? THEME.time.levelUpSlowMo : 1) : 0);
+  } else renderer.render(alpha, playing || (mode === 'run' && (world?.state === 'dead' || world?.state === 'victory')) ? realDt * (slowMo > 0 ? THEME.time.levelUpSlowMo : 1) : 0);
   overlay.draw(renderer, mode === 'menu' ? null : world, mode === 'run' ? realDt : 0);
   updateDev(mode === 'menu' ? null : world);
 

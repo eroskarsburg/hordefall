@@ -21,10 +21,14 @@ class Spring:
 		x = x0
 		k = k_
 		zeta = z
+	## Em passos de no máximo 1/60 s: com quadros longos (PC lento) a mola explodiria.
 	func step(target: float, dt: float) -> float:
 		var c := 2.0 * zeta * sqrt(k)
-		v += (-(x - target) * k - v * c) * dt
-		x += v * dt
+		var n := clampi(ceili(dt * 60.0), 1, 15)
+		var h := minf(dt, 0.25) / n
+		for i in n:
+			v += (-(x - target) * k - v * c) * h
+			x += v * h
 		return x
 
 var holder: Node3D

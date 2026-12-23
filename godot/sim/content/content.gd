@@ -74,7 +74,7 @@ static func ensure() -> void:
 	BASE_WEAPONS = []
 	for w in WEAPONS:
 		WEAPON_BY_ID[w.id] = w
-		if not w.get("evolved", false): BASE_WEAPONS.append(w)
+		if not w.get("evolved", false) and not w.has("hero"): BASE_WEAPONS.append(w)
 	for i in ENEMIES.size():
 		ENEMY_BY_ID[ENEMIES[i].id] = ENEMIES[i]
 		ENEMY_INDEX[ENEMIES[i].id] = i

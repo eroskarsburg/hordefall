@@ -65,6 +65,10 @@ export class EnemyStore {
 export const PK_STRAIGHT = 0;
 export const PK_HOMING = 1;
 export const PK_BOOMERANG = 2;
+/** Quica: a cada acerto vai direto para outro inimigo (bola do Renato, ovelha da Múmia). */
+export const PK_BOUNCE = 3;
+/** Bolha de sonho: teleguiada e lenta; estoura num efeito sorteado (aux = área). */
+export const PK_BUBBLE = 4;
 
 export class ProjStore {
   readonly s = new Slots(PROJ_CAP);

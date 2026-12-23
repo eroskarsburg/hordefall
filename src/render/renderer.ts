@@ -21,6 +21,7 @@ import { InstanceBatch, StaticInstances, hexToRgb } from './instancing';
 import { altarModel, campfireModel, lairModel, shrineModel } from './models';
 import { stageDef } from '../content/stages';
 import { CAMERA, JUMP_VELOCITY } from '../content/balance';
+import { ClipHeroAnimator } from './clipHero';
 import { HeroAnimator } from './heroAnimator';
 import { ENEMY_ART, OBSTACLE_ART, DECOR_ART } from './art';
 import { bakedMaterial, HERO_LOOKS, makeHero, type Assets, type HeroRig } from './assets';
@@ -168,7 +169,7 @@ export class GameRenderer {
   private readonly cullSphere = new THREE.Sphere();
   assets: Assets | null = null;
   private hero: HeroRig | null = null;
-  private heroAnim: HeroAnimator | null = null;
+  private heroAnim: HeroAnimator | ClipHeroAnimator | null = null;
   /** Bola conduzida nos pés (heróis com `dribble` em HERO_LOOKS). */
   private dribble: Dribble | null = null;
   private readonly eliteRings: InstanceBatch;
@@ -457,7 +458,9 @@ export class GameRenderer {
     });
     if (this.player) this.scene.remove(this.player);
     this.hero = makeHero(this.assets!, world.player.char.id);
-    this.heroAnim = new HeroAnimator(this.hero.actions);
+    const clipLook = HERO_LOOKS[world.player.char.id]?.clips;
+    if (this.hero.clips) this.hero.mixer.stopAllAction();
+    this.heroAnim = this.hero.clips && clipLook ? new ClipHeroAnimator(this.hero.mixer, this.hero.clips, clipLook) : new HeroAnimator(this.hero.actions);
     if (this.dribble) this.scene.remove(this.dribble.ball);
     this.dribble = null;
     if (HERO_LOOKS[world.player.char.id]?.dribble) {
@@ -996,8 +999,10 @@ export class GameRenderer {
     this.moonLight.position.set(px - 30, py + 55, pz - 40);
     this.moonLight.target.position.set(px, py, pz);
     const flick = 1 + Math.sin(this.time * 13) * 0.04 + Math.sin(this.time * 7.3) * 0.05;
-    this.lantern.position.set(px, py + 2.2, pz);
-    this.lantern.intensity = 22 * flick * (w.abilityFlash > 0 ? 1 + w.abilityFlash * 3 : 1);
+    // lote 1: a lanterna fica acima da cabeça (na altura antiga ela cairia dentro do modelo e estouraria)
+    const lampUp = this.hero?.clips ? 2.4 : 0;
+    this.lantern.position.set(px, py + 2.2 + lampUp, pz);
+    this.lantern.intensity = (lampUp ? 40 : 22) * flick * (w.abilityFlash > 0 ? 1 + w.abilityFlash * 3 : 1);
 
     // Jogador.
     const pl = this.player!;
@@ -1018,8 +1023,11 @@ export class GameRenderer {
         casting: w.abilityFlash > 0.3,
         dead: w.state === 'dead',
         victory: w.state === 'victory',
+        attackSeq: w.attackSeq, attackAng: w.attackAng, attackCd: w.attackCd, castSeq: w.castSeq, blockSeq: w.blockSeq,
+        hurt: p.hurtFlash, ability: p.char.ability.id,
       });
-      this.hero.mixer.update(dt);
+      if (an instanceof ClipHeroAnimator) pl.rotation.y = p.facing + an.yaw;
+      else this.hero.mixer.update(dt);
       pl.rotation.x = an.pose.pitch;
       pl.rotation.z = an.pose.roll;
       pl.scale.set(an.pose.scaleXZ, an.pose.scaleY, an.pose.scaleXZ);
@@ -1140,9 +1148,30 @@ export class GameRenderer {
     this.eliteRings.end();
   }
 
+  /** Projéteis em 3D do lote 1 (pão, bola, ovelha): lotes criados com os modelos carregados. */
+  private projModel(art: number): InstanceBatch | null {
+    const f = art === VFX.BREAD ? 'pao' : art === VFX.BALL ? 'bola' : art === VFX.SHEEP ? 'ovelha' : null;
+    if (!f || !this.assets) return null;
+    let bs = this.projModels.get(art);
+    if (!bs) {
+      const bk = this.assets.bake(`lote1/${f}.glb`, { scale: 1, center: true });
+      bs = bk.groups.map((g) => new InstanceBatch(g.frames[0], bakedMaterial(g), 256));
+      for (const b of bs) this.scene.add(b.mesh);
+      this.projModels.set(art, bs);
+    }
+    return bs[0];
+  }
+  private readonly projModels = new Map<number, InstanceBatch[]>();
+  private readonly projM = new THREE.Matrix4();
+  private readonly projE = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly projQ = new THREE.Quaternion();
+  private readonly projP = new THREE.Vector3();
+  private readonly projS = new THREE.Vector3();
+
   private drawProjectiles(w: World, alpha: number): void {
     const pr = w.proj;
     const weapons = w.player.weapons;
+    for (const bs of this.projModels.values()) for (const b of bs) b.begin();
     for (let i = 0; i < pr.s.count; i++) {
       if (!pr.s.alive[i]) continue;
       const x = lerp(pr.px[i], pr.x[i], alpha);
@@ -1158,7 +1187,18 @@ export class GameRenderer {
         }
       }
       this.vfx.projectile(art, i, x, y, z, pr.vx[i], pr.vz[i], pr.radius[i], pr.color[i], pr.owner[i]);
+      if (this.projModel(art)) {
+        const rs = pr.radius[i];
+        const yaw = Math.atan2(pr.vx[i], pr.vz[i]);
+        const hop = Math.sin(pr.t[i] * 9);
+        if (art === VFX.BREAD) this.projE.set(0, this.time * 20 + i, 0);
+        else this.projE.set(art === VFX.BALL ? pr.t[i] * 26 : hop * 0.4, yaw, 0);
+        this.projP.set(x, art === VFX.SHEEP ? y - 0.3 + Math.abs(hop) * 0.8 : y, z);
+        this.projM.compose(this.projP, this.projQ.setFromEuler(this.projE), this.projS.setScalar(rs * (art === VFX.BREAD ? 2.3 : art === VFX.BALL ? 1.2 : 1.7)));
+        for (const b of this.projModels.get(art)!) b.pushMatrix(this.projM);
+      }
     }
+    for (const bs of this.projModels.values()) for (const b of bs) b.end();
   }
 
   private drawPickups(w: World, alpha: number): void {
@@ -1240,6 +1280,7 @@ export class GameRenderer {
     const gy = w.terrain.height(px, pz) + 0.15;
     if (w.wallT > 0) this.vfx.wall(px, py, pz, gy, w.wallT);
     if (w.relic === 'cursed_doll') this.vfx.doll(px, py, pz);
+    if (w.pepT > 0) this.vfx.pep(px, py, pz, gy, w.pepT);
     for (const inst of w.player.weapons) {
       const st = inst.st;
       const evolved = !!inst.def.evolved;

@@ -2,6 +2,7 @@ import { VFX } from '../content/vfx';
 import { blastAround, hitEnemy, hitReady, spawnArea, spawnProj } from './combat';
 import { abilityCdMult } from './items';
 import { AR_BLAST, AR_POOL, PK_STRAIGHT, PU_XP } from './stores';
+import { CAST_WINDUP } from './signature';
 import { PLAY_HALF } from './terrain';
 import type { World } from './world';
 
@@ -19,6 +20,13 @@ export function useAbility(w: World): boolean {
   w.abilityCdMax = w.abilityCd;
   w.abilityFlash = 0.6;
   w.fx.sfx('ability');
+  w.castSeq++;
+  // habilidades com preparação: o efeito sai junto com o quadro de impacto (signature.ts)
+  const wind = CAST_WINDUP[ab.id];
+  if (wind) {
+    w.castT = wind;
+    return true;
+  }
   switch (ab.id) {
     case 'void_rune':
       blastAround(w, p.x, p.z, 9, 45 * D, 14, -1, 0, 0x7c4dff);

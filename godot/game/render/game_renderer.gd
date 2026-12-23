@@ -37,6 +37,8 @@ var enemy_vis: Array = []  # por tipo: { frames, cycle, rate, batches: Array[Ins
 var elite_rings: InstBatch
 var gems: InstBatch
 var coins: InstBatch
+const PROJ_MODELS := { "BREAD": "lote1/pao.glb", "BALL": "lote1/bola.glb", "SHEEP": "lote1/ovelha.glb" }
+var proj_models := {}
 var hero: Node3D = null
 var hero_view: HeroView = null
 ## Quanto a câmera desce com o herói agachado / deslizando (m).
@@ -136,6 +138,11 @@ func _ready() -> void:
 	coins = InstBatch.new(coin, 128, cm, false, Stores.PICKUP_CAP * 2)
 	coins.node.rotation = Vector3.ZERO
 	add_child(coins.node)
+	# projéteis em 3D dos heróis do lote 1: pão, bola e ovelha
+	for k in PROJ_MODELS:
+		var bk := assets.bake(PROJ_MODELS[k], { "scale": 1.0, "center": true }, self)
+		proj_models[k] = InstBatch.new(bk.frames[0], 32, null, false, 256)
+		add_child(proj_models[k].node)
 	blob = MeshInstance3D.new()
 	blob.mesh = Props.disc(0.75)
 	var bm := StandardMaterial3D.new()
@@ -269,7 +276,7 @@ func attach(w: World) -> void:
 	if hero: hero.queue_free()
 	hero = assets.make_hero(w.player.char.id)
 	add_child(hero)
-	hero_view = HeroView.new(hero)
+	hero_view = ClipHeroView.new(hero) if hero.get_meta("look").get("clips", false) else HeroView.new(hero)
 	if ball: ball.queue_free()
 	ball = null
 	if hero.get_meta("look").get("dribble", false):
@@ -673,6 +680,8 @@ func render_frame(alpha: float, dt: float) -> void:
 		"on_ground": p.on_ground, "vy": p.vy, "speed": p.speed2d(), "run_speed": p.stats.get_stat("moveSpeed"),
 		"jump_v": C.B.JUMP_VELOCITY, "facing": p.facing, "sliding": p.sliding,
 		"crouched": p.crouched, "crouch_held": crouch_held,
+		"attack_seq": w.attack_seq, "attack_ang": w.attack_ang, "attack_cd": w.attack_cd, "cast_seq": w.cast_seq,
+		"block_seq": w.block_seq, "hurt": p.hurt_flash, "ability": p.char.ability.id,
 		"casting": w.ability_flash > 0.3, "dead": w.state == "dead", "victory": w.state == "victory",
 	})
 	hero.visible = not (p.iframes > 0 and p.hurt_flash > 0 and int(time * 30.0) % 2 == 0)
@@ -790,6 +799,7 @@ func _draw_enemies(w: World, alpha: float) -> void:
 func _draw_projectiles(w: World, alpha: float) -> void:
 	var pr := w.proj
 	var weapons := w.player.weapons
+	for k in proj_models: proj_models[k].begin()
 	for i in pr.s.count:
 		if not pr.s.alive[i]: continue
 		var x := lerpf(pr.px[i], pr.x[i], alpha)
@@ -803,6 +813,18 @@ func _draw_projectiles(w: World, alpha: float) -> void:
 				if slot >= 0 and slot < weapons.size(): art = C.WEAPON_VFX.get(weapons[slot].def.id, 0)
 				if art == 0 and pr.visual[i] == 1: art = C.VFX.DISC
 		vfx.projectile(art, i, x, y, z, pr.vx[i], pr.vz[i], pr.radius[i], pr.color[i], pr.owner[i])
+		var yaw_v := atan2(pr.vx[i], pr.vz[i])
+		var rs := pr.radius[i]
+		if art == C.VFX.BREAD:
+			# pão: gira deitado como um bumerangue
+			(proj_models.BREAD as InstBatch).push(x, y, z, time * 20.0 + i, rs * 2.3, rs * 2.3, rs * 2.3)
+		elif art == C.VFX.BALL:
+			(proj_models.BALL as InstBatch).push_basis((Basis(Vector3.UP, yaw_v) * Basis(Vector3.RIGHT, pr.t[i] * 26.0)).scaled(Vector3.ONE * rs * 1.2), x, y, z)
+		elif art == C.VFX.SHEEP:
+			# ovelha: quica virando cambalhota de leve
+			var hop := absf(sin(pr.t[i] * 9.0))
+			(proj_models.SHEEP as InstBatch).push_basis((Basis(Vector3.UP, yaw_v) * Basis(Vector3.RIGHT, sin(pr.t[i] * 9.0) * 0.4)).scaled(Vector3.ONE * rs * 1.7), x, y - 0.3 + hop * 0.8, z)
+	for k in proj_models: proj_models[k].end()
 
 func _draw_pickups(w: World, alpha: float) -> void:
 	var gp := w.pickups
@@ -878,6 +900,7 @@ func _draw_weapons(w: World, px: float, py: float, pz: float) -> void:
 	var gy := w.terrain.height(px, pz) + 0.15
 	if w.wall_t > 0: vfx.wall(px, py, pz, gy, w.wall_t)
 	if w.relic == "cursed_doll": vfx.doll(px, py, pz)
+	if w.pep_t > 0: vfx.pep(px, py, pz, gy, w.pep_t)
 	for inst in w.player.weapons:
 		var st: Dictionary = inst.st
 		var evolved: bool = inst.def.get("evolved", false)

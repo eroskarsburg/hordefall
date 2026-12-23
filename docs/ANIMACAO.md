@@ -93,5 +93,26 @@ presa ao pé.
   para a frente dos pés sem acumular velocidade.
 - Liga por herói com `dribble: true` em `HERO_LOOKS`. Testes em `tests/dribble.test.ts`.
 
+> O Renato atual (lote 1) traz a bola animada nos próprios clipes; a condução abaixo ficou para
+> heróis com `dribble: true`.
+
 Laboratório: `/tools/herolab/?ids=renato&demo=1&jump=0` (de lado) e
 `/tools/herolab/?ids=renato&demo=1&path=curve&view=game` (curva, câmera do jogo).
+
+## Heróis com clipes próprios (lote 1)
+
+Capivarão, Pombo Express, Múmia Sonâmbula e Renato (`public/assets/models/lote1/`) não usam os
+clipes KayKit: cada GLB traz `run`, `jump_start/air/land`, `slide_start/slide/slide_end`, `idle`,
+`idle_fidget`, `attack_basic`, `attack_special`, `hit`, `death`, `victory` (e `block` no Capivarão),
+em poses em degraus (15 por segundo, sem interpolar).
+
+- **Animadores**: `src/render/clipHero.ts` e `godot/game/render/clip_hero_view.gd` (mesma lógica).
+- **Duas camadas**: a base toca o corpo todo; correndo, o golpe toca só do tronco para cima e as
+  pernas seguem na corrida. O chute do Renato e as especiais seguram o corpo todo por um instante.
+- **Sincronia**: a simulação avisa o começo do golpe (`attackSeq`, `castSeq`, `blockSeq`) e só acerta
+  depois da preparação (`ATTACK_WINDUP`, `CAST_WINDUP` em `src/game/signature.ts`); o clipe é
+  acelerado para o quadro de impacto (`hit`, `cast` em `HERO_LOOKS`) cair no mesmo instante.
+- **Corrida**: cadência = velocidade ÷ (`stride` × `scale`), com teto de 2,1×.
+- **Textura**: já é pintada em pixels; não passa por `pixelateModelTextures` nem pelo ruído do Toon.
+- **Conferir**: `godot/tests/shots_lote1.gd` grava as sequências dentro do jogo; os testes ficam em
+  `tests/signature.test.ts`.

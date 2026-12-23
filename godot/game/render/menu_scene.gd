@@ -132,7 +132,7 @@ func set_hero(id: String) -> void:
 	var aps := hero.find_children("*", "AnimationPlayer", true, false)
 	hero_ap = aps[0] if aps.size() else null
 	if hero_ap:
-		var idle := "Idle_Real" if hero_ap.has_animation("Idle_Real") else "Idle"
+		var idle := "idle" if hero_ap.has_animation("idle") else ("Idle_Real" if hero_ap.has_animation("Idle_Real") else "Idle")
 		if hero_ap.has_animation(idle):
 			hero_ap.get_animation(idle).loop_mode = Animation.LOOP_LINEAR
 			hero_ap.play(idle)

@@ -112,6 +112,29 @@ export class VfxArt implements FxBatches {
         add.bill(CELL.GLOW, x, y, z, s * 4, 0, color, 0.45, 1.3);
         alpha.bill(CELL.PETAL, x, y, z, s * 3.2, T * 12 + i, lighten(color, 0.1), 1, 1.1);
         break;
+      case VFX.BREAD: {
+        // o pão em si é 3D (game_renderer): aqui só migalhas
+        if (Math.random() < 0.35) fx.emit(CELL.DOTS, 0, x, y, z, rnd(-1, 1), rnd(0, 1), rnd(-1, 1), 0.4, 0.4, 0.15, 0xe0a050, 0x9a6430, 0.9, 6);
+        break;
+      }
+      case VFX.BALL: {
+        add.axis(CELL.SPARK, x - dx * s * 2.2, y, z - dz * s * 2.2, s * 1.6, s * 6.5, dx, 0, dz, 0xffffff, 0.45);
+        if (color !== 0xe3f2fd && Math.random() < 0.6) fx.emit(CELL.FLAME, P_ADD, x, y, z, rnd(-1, 1), rnd(0, 2), rnd(-1, 1), 0.35, s * 2, 0.1, 0xffe0a0, 0xff6d00, 0.9, -2, 1, 0, 0);
+        break;
+      }
+      case VFX.SHEEP: {
+        if (Math.random() < 0.3) fx.emit(CELL.SMOKE, 0, x, y, z, rnd(-1, 1), 0.6, rnd(-1, 1), 0.5, 0.4, 0.8, 0xffffff, 0xd8d8e8, 0.7, 0, 1);
+        break;
+      }
+      case VFX.BUBBLE: {
+        const wob = 1.0 + Math.sin(T * 7 + i) * 0.08;
+        alpha.bill(CELL.ORB, x, y, z, s * 2.5 * wob, 0, color, 0.35);
+        add.bill(CELL.RING, x, y, z, s * 2.7 * wob, 0, lighten(color, 0.45), 0.95, 1.2);
+        add.bill(CELL.GLOW, x - s * 0.5, y + s * 0.6, z, s * 0.9, 0, 0xffffff, 0.95);
+        alpha.bill(CELL.SWIRL, x, y, z, s * 1.7, -T * 3 + i, 0xb388ff, 0.8);
+        if (Math.random() < 0.12) fx.emit(CELL.RING, P_ADD, x, y, z, rnd(-0.5, 0.5), 1, rnd(-0.5, 0.5), 0.6, 0.15, 0.4, 0xffffff, color, 0.9, -1);
+        break;
+      }
       case VFX.HOSTILE:
       case VFX.BOSS_SHOT: {
         // ameaça: caveira em chamas com rastro de fogo — SEMPRE na cor de alerta (legibilidade)
@@ -156,6 +179,16 @@ export class VfxArt implements FxBatches {
           gAdd.flat(CELL.RUNE, x, gy, z, s * 0.55, -T * 0.6, 0xffffff, 0.5 * fade);
           if (Math.random() < 0.5) fx.emit(CELL.GLOW, P_ADD, x + rnd(-1, 1) * R * 0.7, gy, z + rnd(-1, 1) * R * 0.7, 0, rnd(1.5, 3), 0, rnd(0.8, 1.4), 0.35, 0.1, 0xffffff, color, 0.9);
           break;
+        case VFX.DREAM:
+        case VFX.NIGHTMARE: {
+          const dark = a.art === VFX.NIGHTMARE;
+          gAlpha.flat(CELL.SMOKE, x, gy, z, s * 1.15, T * 0.3 + i, darken(color, dark ? 0.45 : 0.9), (dark ? 0.5 : 0.35) * fade);
+          gAdd.flat(CELL.SWIRL, x, gy + 0.02, z, s * 0.95, -T * 1.6 + i, color, 0.4 * fade, 1.2);
+          gAdd.flat(CELL.RING, x, gy + 0.03, z, s, 0, lighten(color, 0.3), 0.6 * fade);
+          if (dark && Math.random() < 0.25) fx.emit(CELL.EYE, 0, x + rnd(-1, 1) * R * 0.65, gy + 0.6, z + rnd(-1, 1) * R * 0.65, 0, 0.8, 0, 0.9, 0.7, 1.0, 0xffffff, color, 1, 0, 0, 0, 0);
+          if (Math.random() < 0.06 * R) fx.emit(dark ? CELL.WISP : CELL.RING, P_ADD, x + rnd(-1, 1) * R * 0.6, gy + 0.3, z + rnd(-1, 1) * R * 0.6, 0, rnd(1, 2), 0, 0.9, 0.5, 0.9, 0xffffff, color, 0.8, 0, 0.5, 0, 0);
+          break;
+        }
         case VFX.FIRE_TRAIL:
           gAlpha.flat(CELL.SCORCH, x, gy, z, s * 1.2, i, 0x1a0904, 0.55 * fade);
           if (Math.random() < 0.45) fx.emit(CELL.FLAME, P_ADD, x + rnd(-0.5, 0.5), gy + 0.2, z + rnd(-0.5, 0.5), 0, rnd(2, 4), 0, 0.45, 0.9, 0.2, 0xffe0a0, color, 0.9, -2, 1, rnd(-2, 2), 0);
@@ -350,6 +383,14 @@ export class VfxArt implements FxBatches {
     this.fx.emit(CELL.SMOKE, 0, x + Math.sin(a) * r * 0.7, y + 0.5, z + Math.cos(a) * r * 0.7, Math.sin(a) * 2, 1.5, Math.cos(a) * 2, 0.7, 1, 2.6, 0x2e2420, 0x0c0808, 0.35, -1, 1, rnd(-1, 1));
   }
 
+  /** Preleção (Renato): aura dourada no chão enquanto o bônus dura. */
+  pep(x: number, y: number, z: number, gy: number, left: number): void {
+    const k = Math.min(1.0, left * 2.0);
+    this.gAdd.flat(CELL.SUNBURST, x, gy, z, 5.2 + Math.sin(this.t * 8) * 0.2, this.t * 0.8, 0xffc94a, 0.7 * k, 1.1);
+    this.gAdd.flat(CELL.RING, x, gy + 0.02, z, 5.4, 0, 0xfff0b0, 0.8 * k);
+    if (Math.random() < 0.5) this.fx.emit(CELL.STAR, P_ADD, x + rnd(-1.4, 1.4), y + rnd(0, 1), z + rnd(-1.4, 1.4), 0, rnd(2, 4), 0, 0.6, 0.45, 0.1, 0xffffff, 0xffc94a, 0.95);
+  }
+
   /** Boneca Amaldiçoada da Duda: flutua no ombro (corpo de vestido preto + cabeça de porcelana). */
   doll(px: number, py: number, pz: number): void {
     const T = this.t;
@@ -496,6 +537,47 @@ export class VfxArt implements FxBatches {
           const s = rnd(6, 14);
           fx.emit(CELL.PETAL, k % 3 ? 0 : P_ADD, x, y + 1.1, z, Math.cos(a) * s, rnd(1, 5), Math.sin(a) * s, rnd(0.5, 0.9), 0.5, 0.3, k % 2 ? 0xff4fa3 : 0x1a0a14, color, 1, 6, 2, rnd(-8, 8));
         }
+        break;
+      case 'swing':
+        // risco da placa: arco no chão + poeira (x, z já vêm no meio do golpe)
+        fx.emit(CELL.RING, P_ADD | P_GROUND | P_FLAT, x, gy, z, 0, 0, 0, 0.3, r * 0.5, r * 1.5, 0xffffff, color, 0.7);
+        fx.emit(CELL.STAR, P_ADD, x, y + 1.2, z, 0, 0, 0, 0.18, 0.8, 2.2, 0xffffff, color, 0.9);
+        for (let k = 0; k < 5; k++) fx.emit(CELL.SMOKE, 0, x + rnd(-1.5, 1.5), gy + 0.3, z + rnd(-1.5, 1.5), rnd(-2, 2), rnd(0.5, 1.5), rnd(-2, 2), 0.5, 0.6, 1.6, 0xc8b493, 0x8a7a60, 0.55, 0, 2, rnd(-1, 1));
+        break;
+      case 'sign_quake':
+        this.explosion(x, gy, z, r * 0.55, color);
+        for (let k = 0; k < 3; k++) fx.emit(CELL.RING, P_ADD | P_GROUND | P_FLAT, x, gy + 0.02 * k, z, 0, 0, 0, 0.45 + k * 0.18, 1, r * (2.4 - k * 0.3), 0xffffff, color, 1);
+        fx.emit(CELL.CRACK, P_GROUND | P_FLAT, x, gy, z, 0, 0, 0, 2.2, r * 1.5, r * 1.6, 0x140a06, 0x140a06, 0.85, 0, 0, 0);
+        for (let k = 0; k < 28; k++) {
+          const a = k / 28.0 * TAU;
+          fx.emit(CELL.SMOKE, 0, x + Math.cos(a) * 1.5, gy + 0.3, z + Math.sin(a) * 1.5, Math.cos(a) * r * 1.9, rnd(1, 3), Math.sin(a) * r * 1.9, rnd(0.5, 0.8), 0.9, 2.4, 0xc8b493, 0x7a6a50, 0.8, 2, 3, rnd(-1, 1));
+        }
+        break;
+      case 'bread_batch':
+        fx.emit(CELL.STAR, P_ADD, x, y + 1.4, z, 0, 0, 0, 0.25, 2, 6, 0xffffff, color, 0.9, 0, 0, 3);
+        for (let k = 0; k < 16; k++) fx.emit(CELL.DOTS, 0, x, y + 1.4, z, rnd(-6, 6), rnd(2, 6), rnd(-6, 6), rnd(0.4, 0.8), 0.7, 0.2, 0xe0a050, 0x9a6430, 1, 12, 1);
+        for (let k = 0; k < 10; k++) fx.emit(CELL.FEATHER, 0, x + rnd(-0.5, 0.5), y + 1.4, z + rnd(-0.5, 0.5), rnd(-3, 3), rnd(1, 4), rnd(-3, 3), rnd(0.8, 1.3), 0.6, 0.6, 0xc8ccd8, 0x8a90a0, 1, 3, 2, rnd(-4, 4));
+        break;
+      case 'nightmare':
+        fx.emit(CELL.SWIRL, P_ADD | P_GROUND | P_FLAT, x, gy, z, 0, 0, 0, 0.9, 1, r * 1.8, 0xffffff, color, 0.9, 0, 0, -5);
+        fx.emit(CELL.RING, P_ADD | P_GROUND | P_FLAT, x, gy, z, 0, 0, 0, 0.6, 1, r * 2.3, 0xffffff, color, 1);
+        for (let k = 0; k < 12; k++) fx.emit(CELL.SMOKE, 0, x + rnd(-1, 1) * r * 0.6, gy + 0.5, z + rnd(-1, 1) * r * 0.6, rnd(-1, 1), rnd(1, 3), rnd(-1, 1), rnd(0.6, 1.0), 0.8, 1.8, 0x9a7ad0, 0x5a4090, 0.6, -0.5, 1, rnd(-1, 1));
+        break;
+      case 'pep_talk':
+        fx.emit(CELL.RING, P_ADD | P_GROUND | P_FLAT, x, gy, z, 0, 0, 0, 0.6, 1, r * 2.4, 0xffffff, color, 1);
+        fx.emit(CELL.SUNBURST, P_ADD, x, y + 1.4, z, 0, 0, 0, 0.5, 2, 7, 0xffffff, color, 0.85, 0, 0, 2);
+        for (let k = 0; k < 16; k++) fx.emit(CELL.STAR, P_ADD, x, y + 1.2, z, rnd(-6, 6), rnd(2, 8), rnd(-6, 6), rnd(0.5, 0.9), 0.7, 0.1, 0xffffff, color, 1, 8, 1);
+        break;
+      case 'block':
+        fx.emit(CELL.HEX, P_ADD, x, y + 1.2, z, 0, 0, 0, 0.35, 2.5, 4.5, 0xffffff, color, 1, 0, 0, 0, 0);
+        fx.emit(CELL.STAR, P_ADD, x, y + 1.4, z, 0, 0, 0, 0.2, 2, 5, 0xffffff, color, 1);
+        break;
+      case 'yawn':
+        for (let k = 0; k < 3; k++) fx.emit(CELL.RING, P_ADD, x, y + 1.6, z, 0, 0.6, 0, 0.6 + k * 0.2, 0.4, r * (0.8 + k * 0.3), 0xffffff, color, 0.8);
+        break;
+      case 'dream':
+        fx.emit(CELL.RING, P_ADD, x, y, z, 0, 0, 0, 0.25, r * 0.4, r * 1.3, 0xffffff, color, 1);
+        for (let k = 0; k < 8; k++) fx.emit(CELL.RING, P_ADD, x, y, z, rnd(-3, 3), rnd(0, 4), rnd(-3, 3), rnd(0.3, 0.6), 0.35, 0.1, 0xffffff, color, 1, 5, 1);
         break;
       case 'silver_dagger':
         fx.emit(CELL.CLAW, P_ADD, x, y + 1, z, 0, 0, 0, 0.25, 1.6, 2.4, 0xffffff, color, 1, 0, 0, 0);

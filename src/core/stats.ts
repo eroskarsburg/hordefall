@@ -89,6 +89,16 @@ export class StatSheet {
     this.version++;
   }
 
+  /** Tira modificadores adicionados antes (mesma referência). Para efeitos temporários. */
+  remove(ms: readonly Modifier[]): void {
+    for (const m of ms) {
+      const k = this.mods.indexOf(m);
+      if (k >= 0) this.mods.splice(k, 1);
+    }
+    this.dirty = true;
+    this.version++;
+  }
+
   get(id: StatId): number {
     if (this.dirty) this.recompute();
     return this.cache[id];

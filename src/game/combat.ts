@@ -1,3 +1,4 @@
+import { tryBlock, yawn } from './signature';
 import { VFX } from '../content/vfx';
 import { BOSS_DMG_RAMP, BOSS_SCALE_SHARE, CHAMPION, COMBAT, DIRECTOR_XP_DAMPING, DROPS, ELITE, ELITE_SPAWN, ENEMY_SPEED, NIGHTMARE, TTK_TARGET, expectedDps } from '../content/balance';
 import { adaptiveFor, bossPowerMult, eliteChance, enemyArmor, mitigate, onAffixDeath, rollAffixes } from './scaling';
@@ -348,6 +349,7 @@ export function killEnemy(w: World, i: number, slot: number, dropLoot = true): v
 export function damagePlayer(w: World, amount: number, source = 'contato', strong = false): void {
   const p = w.player;
   if (p.iframes > 0 || w.state === 'dead' || w.godMode) return;
+  if (tryBlock(w)) return;
   const armor = p.stats.get('armor');
   const dmg = amount * (COMBAT.armorK / (COMBAT.armorK + Math.max(0, armor))) * onItemHurt(w, strong);
   p.hp -= dmg;
@@ -364,6 +366,7 @@ export function damagePlayer(w: World, amount: number, source = 'contato', stron
     w.martyrT = w.time + 1;
     w.deferBlast(p.x, p.z, 5, 12 * p.stats.get('damage') + amount * 1.5, 10, -1, 0xffcc80);
   }
+  if (p.hp > 0) yawn(w);
   if (p.hp <= 0) {
     if (p.revives > 0) {
       p.revives--;

@@ -9,6 +9,10 @@ const HIT_SLOTS := 8
 const PK_STRAIGHT := 0
 const PK_HOMING := 1
 const PK_BOOMERANG := 2
+## Quica: a cada acerto vai direto para outro inimigo (bola do Renato, ovelha da Múmia).
+const PK_BOUNCE := 3
+## Bolha de sonho: teleguiada e lenta; estoura num efeito sorteado (aux = área).
+const PK_BUBBLE := 4
 const PU_XP := 0
 const PU_GOLD := 1
 const PU_HEART := 2

@@ -89,14 +89,18 @@ const smooth = (a: number, b: number, x: number) => {
 const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Mola amortecida (zeta < 1 = sobressalto leve, que dá o "quique" do pouso). */
-class Spring {
+export class Spring {
   v = 0;
   constructor(public x: number, private k: number, private zeta: number) {}
   step(target: number, dt: number): number {
     const c = 2 * this.zeta * Math.sqrt(this.k);
-    // semi-implícito, estável para dt de quadro
-    this.v += (-(this.x - target) * this.k - this.v * c) * dt;
-    this.x += this.v * dt;
+    // semi-implícito, em passos de no máximo 1/60 s: com quadros longos (PC lento) a mola explodiria
+    const n = Math.min(15, Math.max(1, Math.ceil(dt * 60)));
+    const h = Math.min(dt, 0.25) / n;
+    for (let i = 0; i < n; i++) {
+      this.v += (-(this.x - target) * this.k - this.v * c) * h;
+      this.x += this.v * h;
+    }
     return this.x;
   }
 }
