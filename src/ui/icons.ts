@@ -212,6 +212,68 @@ const GLYPHS: Record<string, Glyph> = {
     <path d="M29 44 v4 M32 44 v4 M35 44 v4" ${st(INK, 1.5)}/>
     <path d="M50 22 q6 4 0 8 M54 18 q8 8 0 16" ${st(c, 2)}/>`,
 
+  // ---------- Heróis do lote 1 (assinaturas, habilidades e relíquias) ----------
+  stop_sign: (c) => `
+    <path d="M32 40 V58" ${st('#9e9e9e', 5)}/>
+    <path d="M23 6 H41 L54 19 V31 L41 44 H23 L10 31 V19 Z" ${fl(c)} stroke="${BONE}" stroke-width="3"/>
+    <rect x="17" y="21" width="30" height="8" rx="1" ${fl(BONE)}/>`,
+  four_way_stop: (c) => `
+    ${[0, 90, 180, 270].map((a) => `<g transform="rotate(${a} 32 32)"><path d="M32 30 V20" ${st('#9e9e9e', 4)}/>
+    <path d="M27 4 H37 L42 9 V15 L37 20 H27 L22 15 V9 Z" ${fl(c)} stroke="${BONE}" stroke-width="2"/></g>`).join('')}
+    <circle cx="32" cy="32" r="5" ${fl(BONE)}/>`,
+  french_bread: (c) => `
+    <path d="M10 46 C6 38 34 8 46 10 C58 12 54 22 46 30 C36 42 16 56 10 46 Z" ${fl(c)} stroke="${BONE}" stroke-width="2.5"/>
+    <path d="M20 34 L30 40 M29 25 L39 31 M38 17 L47 22" ${st(BONE, 4)}/>`,
+  baguette_storm: (c) => `
+    ${[-38, 0, 38].map((a) => `<g transform="rotate(${a} 32 58)"><path d="M26 14 C26 6 38 6 38 14 V44 C38 52 26 52 26 44 Z" ${fl(c)} stroke="${BONE}" stroke-width="2"/>
+    <path d="M28 20 l8 4 M28 30 l8 4" ${st(BONE, 3)}/></g>`).join('')}`,
+  dream_bubble: (c) => `
+    <circle cx="30" cy="28" r="19" ${fl(c)} fill-opacity="0.35" stroke="${BONE}" stroke-width="3"/>
+    <path d="M20 22 C22 16 27 14 31 14" ${st('#ffffff', 4)}/>
+    <path d="M26 26 h10 l-10 11 h10" ${st(BONE, 4)}/>
+    <circle cx="48" cy="48" r="6" ${st(c, 3)}/><circle cx="56" cy="57" r="3" ${st(c, 2)}/>`,
+  lucid_nightmare: (c) => `
+    <circle cx="32" cy="32" r="23" ${fl(c)} fill-opacity="0.4" stroke="${BONE}" stroke-width="3"/>
+    <path d="M14 32 C22 20 42 20 50 32 C42 44 22 44 14 32 Z" ${fl(BONE)}/>
+    <circle cx="32" cy="32" r="7" ${fl(c)}/><path d="M32 26 V38" ${st(INK, 3)}/>`,
+  golden_kick: (c) => `
+    <circle cx="34" cy="30" r="20" ${fl(BONE)} stroke="${c}" stroke-width="2.5"/>
+    <path d="M34 21 L43 27 L39 38 H29 L25 27 Z" ${fl(INK)}/>
+    <path d="M34 21 V10 M43 27 L53 24 M39 38 L46 47 M29 38 L22 47 M25 27 L15 24" ${st(INK, 2.5)}/>
+    <path d="M6 48 l8 -4 M8 58 l12 -7" ${st(c, 3)}/>`,
+  cup_final: (c) => `
+    <path d="M20 8 H44 V24 C44 34 38 38 32 38 C26 38 20 34 20 24 Z" ${fl(c)} stroke="${BONE}" stroke-width="2.5"/>
+    <path d="M20 13 H11 C11 23 15 27 21 28 M44 13 H53 C53 23 49 27 43 28" ${st(BONE, 3)}/>
+    <path d="M32 38 V48 M22 54 H42" ${st(BONE, 6)}/>
+    <path d="M32 14 l2.5 5 l5.5 .8 l-4 4 l1 5.5 l-5 -2.6 l-5 2.6 l1 -5.5 l-4 -4 l5.5 -.8z" ${fl(BONE)}/>`,
+  sign_quake: (c) => `
+    <path d="M32 26 V48" ${st('#9e9e9e', 5)}/>
+    <path d="M26 5 H38 L46 13 V21 L38 29 H26 L18 21 V13 Z" ${fl(c)} stroke="${BONE}" stroke-width="2.5"/>
+    <ellipse cx="32" cy="50" rx="13" ry="4" ${st(BONE, 3)}/><ellipse cx="32" cy="50" rx="25" ry="8" ${st(c, 3)}/>`,
+  bread_batch: (c) => `
+    ${[-60, -30, 0, 30, 60].map((a, k) => `<g transform="rotate(${a} 32 56)"><path d="M28 16 C28 10 36 10 36 16 V34 C36 40 28 40 28 34 Z" ${fl(k % 2 ? BONE : c)} stroke="${INK}" stroke-width="1.5"/></g>`).join('')}
+    <circle cx="32" cy="56" r="5" ${fl(BONE)}/>`,
+  nightmare: (c) => `
+    <path d="M42 8 A24 24 0 1 0 56 40 A19 19 0 0 1 42 8 Z" ${fl(c)} stroke="${BONE}" stroke-width="2.5"/>
+    <path d="M18 32 l8 4 M36 36 l8 -4" ${st(BONE, 4)}/>
+    <path d="M20 46 l4 -4 l4 4 l4 -4 l4 4 l4 -4" ${st(BONE, 3)}/>`,
+  pep_talk: (c) => `
+    <path d="M10 26 H20 L42 12 V50 L20 38 H10 Z" ${fl(BONE)} stroke="${c}" stroke-width="2"/>
+    <path d="M16 38 L20 54 H27 L24 40" ${fl(c)}/>
+    <path d="M48 24 q6 7 0 14 M54 17 q11 14 0 28" ${st(c, 3.5)}/>`,
+  inner_peace: (c) => `
+    <circle cx="32" cy="18" r="8" ${fl(BONE)}/>
+    <path d="M32 27 C20 28 18 38 12 44 M32 27 C44 28 46 38 52 44" ${st(BONE, 5)}/>
+    <path d="M10 52 C20 42 44 42 54 52 C44 58 20 58 10 52 Z" ${fl(c)} stroke="${BONE}" stroke-width="2"/>
+    <path d="M32 28 V44" ${st(BONE, 10)}/>`,
+  express_bag: (c) => `
+    <rect x="12" y="18" width="40" height="36" rx="5" ${fl(c)} stroke="${BONE}" stroke-width="3"/>
+    <path d="M23 18 V13 a4 4 0 0 1 4 -4 h10 a4 4 0 0 1 4 4 V18" ${st(BONE, 3.5)}/>
+    <circle cx="32" cy="36" r="10" ${fl(BONE)}/><path d="M32 30 V36 L37 39" ${st(INK, 3)}/>`,
+  heavy_sleep: (c) => `
+    <path d="M10 38 h16 l-16 16 h16" ${st(c, 5)}/><path d="M28 22 h13 l-13 13 h13" ${st(BONE, 4.5)}/>
+    <path d="M44 8 h10 l-10 10 h10" ${st(BONE, 3.5)}/>`,
+
   // ---------- Loja e diversos ----------
   hp: (c) => GLYPHS.maxHp(c),
   dmg: (c) => GLYPHS.damage(c),

@@ -1,7 +1,8 @@
 import type { Modifier } from '../core/stats';
 
 export type WeaponKind =
-  | 'bolt' | 'orbit' | 'aura' | 'chain' | 'pool' | 'boomerang' | 'cone' | 'mine' | 'rain' | 'laser';
+  | 'bolt' | 'orbit' | 'aura' | 'chain' | 'pool' | 'boomerang' | 'cone' | 'mine' | 'rain' | 'laser'
+  | 'swing' | 'bread' | 'bubble' | 'kick';
 
 export interface WeaponStats {
   damage: number;
@@ -33,6 +34,8 @@ export interface WeaponDef {
   maxLevel: number;
   evolution?: { into: string; requires: string };
   evolved?: boolean;
+  /** Arma de assinatura (id do herói): só ele começa com ela; não entra no sorteio. */
+  hero?: string;
 }
 
 export interface PassiveDef {
@@ -105,8 +108,10 @@ export interface WaveEvent {
   message: string;
 }
 
-export type AbilityId = 'void_rune' | 'funeral_pyre' | 'iron_wall' | 'shadow_step' | 'consecrate' | 'soul_harvest' | 'thorn_waltz';
-export type RelicId = 'cracked_grimoire' | 'ember_heart' | 'martyr_shield' | 'silver_dagger' | 'holy_rosary' | 'whispering_skull' | 'cursed_doll';
+export type AbilityId = 'void_rune' | 'funeral_pyre' | 'iron_wall' | 'shadow_step' | 'consecrate' | 'soul_harvest' | 'thorn_waltz'
+  | 'sign_quake' | 'bread_batch' | 'nightmare' | 'pep_talk';
+export type RelicId = 'cracked_grimoire' | 'ember_heart' | 'martyr_shield' | 'silver_dagger' | 'holy_rosary' | 'whispering_skull' | 'cursed_doll'
+  | 'inner_peace' | 'express_bag' | 'heavy_sleep';
 
 export interface CharacterDef {
   id: string;

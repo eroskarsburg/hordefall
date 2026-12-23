@@ -1,3 +1,4 @@
+import { updateSignature } from './signature';
 import { adaptiveFor, updatePowerIndex } from './scaling';
 import { CHAMPION, FOG, POWER_INDEX, RUN, powerOffsetForStage } from '../content/balance';
 import { Rng } from '../core/rng';
@@ -121,6 +122,20 @@ export class World {
   abilityFlash = 0;
   /** Muralha de Ferro ativa (visual). */
   wallT = 0;
+  /** Heróis do lote 1 (signature.ts): contadores que a animação observa e cronômetros. */
+  attackSeq = 0;
+  attackAng = 0;
+  attackCd = 1;
+  blockSeq = 0;
+  /** Habilidades usadas (dispara a animação da especial). */
+  castSeq = 0;
+  /** Preparação da habilidade em andamento (s). */
+  castT = 0;
+  /** Preleção ativa (s). */
+  pepT = 0;
+  /** Relógio da relíquia do herói (entrega, bloqueio, bocejo). */
+  relicT = 0;
+  deliveries = 0;
   bloodMoon = 0;
   fogT = 0;
   /** Contagem regressiva do aviso de vilão/chefe (HUD). */
@@ -212,6 +227,7 @@ export class World {
     this.player.py = this.player.y;
     this.player.weapons.push(makeWeapon(WEAPON_BY_ID[cfg.character.weapon], 0));
     this.relic = cfg.character.relic.id;
+    if (this.relic === 'express_bag') this.relicT = 30;
     if (this.relic === 'cracked_grimoire') this.player.rerolls++;
     if (this.relic === 'whispering_skull') stats.add({ stat: 'xpGain', pct: 0.15 });
     this.abilityCd = 5;
@@ -257,7 +273,10 @@ export class World {
     this.timed('enemies', () => updateEnemies(this, dt));
     this.timed('bosses', () => updateBosses(this, dt));
     this.timed('weapons', () => updateWeapons(this, dt));
-    this.timed('items', () => updateItems(this, dt));
+    this.timed('items', () => {
+      updateItems(this, dt);
+      updateSignature(this, dt);
+    });
     this.timed('projectiles', () => updateProjectiles(this, dt));
     this.timed('areas', () => updateAreas(this, dt));
     this.flushDeferred();

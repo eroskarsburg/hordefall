@@ -83,7 +83,7 @@ func hero(id: String, target: TextureRect, bust: bool = true) -> void:
 		if aps.size():
 			var ap: AnimationPlayer = aps[0]
 			var anim := ""
-			for n in (["Idle_Real", "Idle"] if bust else ["Cheer", "Idle_Real", "Idle"]):
+			for n in (["Idle_Real", "Idle", "idle"] if bust else ["Cheer", "victory", "Idle_Real", "Idle"]):
 				if anim == "" and ap.has_animation(n): anim = n
 			if anim != "":
 				ap.play(anim)

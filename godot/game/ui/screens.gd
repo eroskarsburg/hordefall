@@ -152,10 +152,12 @@ func chars(save: Dictionary, gallery: bool = false) -> void:
 	v.add_child(UiKit.title("Personagens" if gallery else "Escolha seu herói"))
 	v.add_child(UiKit.label("✦ %d" % int(save.essence), 18, UiKit.ESSENCE, UiKit.title_font, HORIZONTAL_ALIGNMENT_CENTER))
 	var tabs := UiKit.hbox(6, true)
+	# as abas encolhem para caber na tela conforme entram heróis
+	var tab_w := minf(112.0, floorf(1130.0 / C.CHARACTERS.size()))
 	for c in C.CHARACTERS:
 		var unlocked: bool = c.id in save.unlocked
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(112, 112)
+		b.custom_minimum_size = Vector2(tab_w, 112)
 		b.toggle_mode = true
 		b.button_pressed = c.id == sel_char
 		var bv := UiKit.vbox(2)
@@ -169,10 +171,10 @@ func chars(save: Dictionary, gallery: bool = false) -> void:
 		if portraits: portraits.hero(c.id, img, true)
 		if not unlocked: img.modulate = Color(0.15, 0.15, 0.18)
 		bv.add_child(img)
-		var nl := UiKit.label(("⚷ " if not unlocked else "") + c.name, 14, UiKit.hex(c.color), UiKit.title_font, HORIZONTAL_ALIGNMENT_CENTER)
+		var nl := UiKit.label(("⚷ " if not unlocked else "") + String(c.name).get_slice(" ", 0), 14, UiKit.hex(c.color), UiKit.title_font, HORIZONTAL_ALIGNMENT_CENTER)
 		nl.clip_text = true
 		nl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		nl.custom_minimum_size.x = 104
+		nl.custom_minimum_size.x = tab_w - 8.0
 		bv.add_child(nl)
 		b.add_child(bv)
 		b.pressed.connect((func(id): return func():

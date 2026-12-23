@@ -74,3 +74,14 @@ export function pixelateModelTextures(root: THREE.Object3D): void {
     }
   });
 }
+
+/** Texturas já pintadas em pixels: só amostragem sem filtro, no tamanho original. */
+export function crispModelTextures(root: THREE.Object3D): void {
+  root.traverse((n) => {
+    const mesh = n as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshStandardMaterial[]) {
+      for (const t of [m.map, m.emissiveMap]) if (t) setPixelSampling(t, 1);
+    }
+  });
+}

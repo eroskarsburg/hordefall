@@ -98,6 +98,20 @@ var ability_cd := 0.0
 var ability_cd_max := 1.0
 var ability_flash := 0.0
 var wall_t := 0.0
+## Heróis do lote 1 (Signature): contadores que a animação observa e cronômetros.
+var attack_seq := 0
+var attack_ang := 0.0
+var attack_cd := 1.0
+var block_seq := 0
+## Habilidades usadas (dispara a animação da especial).
+var cast_seq := 0
+## Preparação da habilidade em andamento (s).
+var cast_t := 0.0
+## Preleção ativa (s).
+var pep_t := 0.0
+## Relógio da relíquia do herói (entrega, bloqueio, bocejo).
+var relic_t := 0.0
+var deliveries := 0
 var blood_moon := 0.0
 var fog_t := 0.0
 var boss_warning := 0.0
@@ -202,6 +216,7 @@ func _init(cfg: Dictionary) -> void:
 	player.py = player.y
 	player.weapons.append(Weapons.make_weapon(C.WEAPON_BY_ID[ch.weapon], 0))
 	relic = ch.relic.id
+	if relic == "express_bag": relic_t = 30.0
 	if relic == "cracked_grimoire": player.rerolls += 1
 	if relic == "whispering_skull": stats.add({ "stat": "xpGain", "pct": 0.15 })
 	ability_cd = 5
@@ -257,6 +272,7 @@ func step(input: Player.InputFrame, dt: float = TICK) -> void:
 	Weapons.update_weapons(self, dt)
 	t0 = _toc("weapons", t0)
 	Items.update_items(self, dt)
+	Signature.update(self, dt)
 	t0 = _toc("items", t0)
 	Entities.update_projectiles(self, dt)
 	t0 = _toc("projectiles", t0)

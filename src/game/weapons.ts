@@ -2,6 +2,7 @@ import type { WeaponDef, WeaponStats } from '../content/types';
 import { blastAround, hitEnemy, hitReady, spawnArea, spawnProj } from './combat';
 import { AR_MINE, AR_POOL, AR_STRIKE, PK_BOOMERANG, PK_HOMING, PK_STRAIGHT } from './stores';
 import { computeWeaponStats, emptyWeaponStats } from './weaponStats';
+import { bread, bubble, kick, swing } from './signature';
 import { WEAPON_GEOMETRY } from '../content/balance';
 import type { World } from './world';
 
@@ -54,6 +55,10 @@ export function updateWeapons(w: World, dt: number): void {
       case 'mine': mine(w, inst, st, dt); break;
       case 'rain': rain(w, inst, st, dt); break;
       case 'laser': laser(w, inst, st, dt); break;
+      case 'swing': swing(w, inst, st, dt); break;
+      case 'bread': bread(w, inst, st, dt); break;
+      case 'bubble': bubble(w, inst, st, dt); break;
+      case 'kick': kick(w, inst, st, dt); break;
     }
   }
 }

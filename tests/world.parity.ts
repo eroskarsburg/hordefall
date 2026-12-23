@@ -34,6 +34,9 @@ export const SCENARIOS: Scenario[] = [
   { name: 'lys_morre', seed: 5, character: 'lys', ticks: 3 * 3600, revives: 1 },
   { name: 'duda_atos', seed: 9001, character: 'duda', ticks: 3 * 3600, god: true, actions: [[1800, 'advance'], [5400, 'advance'], [7200, 'endless']] },
   { name: 'brann_arena', seed: 42, character: 'brann', ticks: 2 * 3600, god: true, actions: [[600, 'arena']] },
+  { name: 'capivarao_3min', seed: 31, character: 'capivarao', ticks: 3 * 3600, revives: 3, actions: [[7200, 'evolve']] },
+  { name: 'pombo_3min', seed: 32, character: 'pombo', ticks: 3 * 3600, god: true, actions: [[7200, 'evolve']] },
+  { name: 'mumia_3min', seed: 33, character: 'mumia', ticks: 3 * 3600, revives: 3, actions: [[7200, 'evolve']] },
   { name: 'pista', seed: 7, character: 'kael', ticks: 1800, movetest: true },
 ];
 

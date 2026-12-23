@@ -42,6 +42,8 @@ class Sink extends FxSink:
 		if m.world: m.overlay.add_float(m.world.player.x, m.world.player.y + 2.4, m.world.player.z, amount, 4)
 
 var params := {}
+## Passo fixo por quadro (s), só para as capturas de teste; 0 = tempo real.
+var fixed_dt := 0.0
 var save: Dictionary
 var renderer: GameRenderer
 var menu_scene: MenuScene
@@ -667,7 +669,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_usec()
-	var real_dt := minf(0.1, (now - _last_us) / 1e6)
+	var real_dt := fixed_dt if fixed_dt > 0.0 else minf(0.1, (now - _last_us) / 1e6)
 	_last_us = now
 	if loading:
 		_tip_t += real_dt
@@ -739,7 +741,7 @@ func _process(_delta: float) -> void:
 				screens.focus = 0
 				refresh_modal(w)
 			elif w.state == "victory": screens.victory(w)
-			elif w.state == "dead": _dead_t = 0.9
+			elif w.state == "dead": _dead_t = 1.7  # tempo da animação de morte
 		if w.state in ["levelup", "shrine", "merchant"]: handle_modal_keys(w)
 		if mode == "run": hud.update_hud(w, save.options.manualAim, real_dt)
 	elif mode == "paused":
@@ -759,7 +761,9 @@ func _process(_delta: float) -> void:
 			menu_scene.set_hero(screens.sel_char)
 			menu_scene.update(real_dt)
 	else:
-		renderer.render_frame(alpha, real_dt * (LEVELUP_SLOWMO if slow_mo > 0 else 1.0) if playing else 0.0)
+		# morte e vitória: a simulação parou, mas o herói termina a animação
+		var ending := world != null and mode == "run" and world.state in ["dead", "victory"]
+		renderer.render_frame(alpha, real_dt * (LEVELUP_SLOWMO if slow_mo > 0 else 1.0) if (playing or ending) else 0.0)
 	overlay.step(real_dt if mode == "run" else 0.0)
 	_update_dev()
 

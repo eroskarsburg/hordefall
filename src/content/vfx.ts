@@ -31,6 +31,7 @@ export const VFX = {
   NONE: 0,
   ARCANE: 1, STORM: 2, DISC: 3, MOON: 4, ACID: 5, SWAMP: 6, SEED: 7, GARDEN: 8, SHARD: 9, BLADESKY: 10,
   SOUL: 11, FEATHER: 12, THORN: 13, LANTERN: 14, FIRE_TRAIL: 15, BELL: 16, HOLY: 17,
+  BREAD: 30, BALL: 31, BUBBLE: 32, SHEEP: 33, DREAM: 34, NIGHTMARE: 35,
   HOSTILE: 20, BOSS_SHOT: 21, SLAM: 22, BOSS_SLAM: 23, HANDS: 24, METEOR: 25,
 } as const;
 
@@ -46,9 +47,16 @@ export const WEAPON_VFX: Record<string, number> = {
   corpse_garden: VFX.GARDEN,
   shard_rain: VFX.SHARD,
   blade_sky: VFX.BLADESKY,
+  french_bread: VFX.BREAD,
+  baguette_storm: VFX.BREAD,
+  dream_bubble: VFX.BUBBLE,
+  lucid_nightmare: VFX.BUBBLE,
+  golden_kick: VFX.BALL,
+  cup_final: VFX.BALL,
 };
 
 /** Habilidades de herói com efeito próprio (FxSink.spell). */
 export type SpellFx =
   | 'void_rune' | 'funeral_pyre' | 'iron_wall' | 'shadow_step' | 'shadow_step_end' | 'consecrate' | 'soul_harvest'
-  | 'silver_dagger' | 'thorn_waltz' | 'blast';
+  | 'silver_dagger' | 'thorn_waltz' | 'blast'
+  | 'sign_quake' | 'bread_batch' | 'nightmare' | 'pep_talk' | 'swing' | 'block' | 'yawn' | 'dream';

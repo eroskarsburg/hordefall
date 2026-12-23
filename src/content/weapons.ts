@@ -138,11 +138,64 @@ export const WEAPONS: WeaponDef[] = [
     base: S({ damage: 32, cooldown: 1.2, amount: 6, area: 1.2, knockback: 3 }),
     perLevel: {},
   },
+  // ---- Armas de assinatura (só do herói; ver `hero`) ----
+  {
+    id: 'stop_sign', name: 'Placa de Pare', icon: '⛔', kind: 'swing', color: 0xe53935, maxLevel: 5, hero: 'capivarao',
+    desc: 'Uma pancada larga com a placa arrancada da esquina. Empurra a horda para longe.',
+    base: S({ damage: 36, cooldown: 1.1, amount: 1, knockback: 6 }),
+    perLevel: { damage: 11, area: 0.08, cooldown: -0.06, knockback: 1 },
+    evolution: { into: 'four_way_stop', requires: 'area' },
+  },
+  {
+    id: 'french_bread', name: 'Pão Francês', icon: '🥖', kind: 'bread', color: 0xffb74d, maxLevel: 5, hero: 'pombo',
+    desc: 'Arremessa um pão que atravessa a fila e volta para a mochila.',
+    base: S({ damage: 16, cooldown: 0.95, amount: 1, speed: 23, knockback: 2 }),
+    perLevel: { damage: 5, amount: 0.5, speed: 1.5, cooldown: -0.06 },
+    evolution: { into: 'baguette_storm', requires: 'projSpeed' },
+  },
+  {
+    id: 'dream_bubble', name: 'Bolha de Sonho', icon: '💭', kind: 'bubble', color: 0x80deea, maxLevel: 5, hero: 'mumia',
+    desc: 'Solta uma bolha que estoura num sonho qualquer: explosão, sono, ovelha ou raio.',
+    base: S({ damage: 18, cooldown: 1.2, amount: 1, duration: 2.6, speed: 11, knockback: 2 }),
+    perLevel: { damage: 6, amount: 0.5, area: 0.1, cooldown: -0.07 },
+    evolution: { into: 'lucid_nightmare', requires: 'luck' },
+  },
+  {
+    id: 'golden_kick', name: 'Bola de Capotão', icon: '⚽', kind: 'kick', color: 0xe3f2fd, maxLevel: 5, hero: 'renato',
+    desc: 'Um chute que ricocheteia de morto em morto.',
+    base: S({ damage: 22, cooldown: 1.15, amount: 1, duration: 1.6, speed: 27, pierce: 2, knockback: 5 }),
+    perLevel: { damage: 7, pierce: 1, amount: 0.34, cooldown: -0.07 },
+    evolution: { into: 'cup_final', requires: 'critChance' },
+  },
+  {
+    id: 'four_way_stop', name: 'Parada Geral', icon: '⛔', kind: 'swing', color: 0xff5252, maxLevel: 5, evolved: true, hero: 'capivarao',
+    desc: 'A placa gira para todos os lados. Ninguém passa.',
+    base: S({ damage: 88, cooldown: 0.9, amount: 2, area: 1.35, knockback: 9 }),
+    perLevel: {},
+  },
+  {
+    id: 'baguette_storm', name: 'Fornada das Seis', icon: '🥖', kind: 'bread', color: 0xffca28, maxLevel: 5, evolved: true, hero: 'pombo',
+    desc: 'Quatro pães quentinhos por arremesso.',
+    base: S({ damage: 31, cooldown: 0.75, amount: 4, area: 1.25, speed: 29, knockback: 3 }),
+    perLevel: {},
+  },
+  {
+    id: 'lucid_nightmare', name: 'Pesadelo Lúcido', icon: '💭', kind: 'bubble', color: 0xb388ff, maxLevel: 5, evolved: true, hero: 'mumia',
+    desc: 'Bolhas maiores, e cada uma estoura em dois sonhos ao mesmo tempo.',
+    base: S({ damage: 22, cooldown: 0.95, amount: 2, area: 1.35, duration: 3, speed: 13, knockback: 3 }),
+    perLevel: {},
+  },
+  {
+    id: 'cup_final', name: 'Final de Campeonato', icon: '⚽', kind: 'kick', color: 0xffd54f, maxLevel: 5, evolved: true, hero: 'renato',
+    desc: 'Duas bolas em brasa que não param de quicar.',
+    base: S({ damage: 34, cooldown: 0.9, amount: 2, area: 1.3, duration: 2.2, speed: 33, pierce: 5, knockback: 6, crit: 0.1 }),
+    perLevel: {},
+  },
 ];
 
 export const WEAPON_BY_ID: Record<string, WeaponDef> = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
 
-export const BASE_WEAPONS = WEAPONS.filter((w) => !w.evolved);
+export const BASE_WEAPONS = WEAPONS.filter((w) => !w.evolved && !w.hero);
 
 export const WEAPON_STAT_LABELS: Record<keyof WeaponStats, string> = {
   damage: 'dano', cooldown: 'recarga', amount: 'quantidade', area: 'área', duration: 'duração',

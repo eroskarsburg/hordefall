@@ -46,7 +46,7 @@ Cada push em `main` publica o jogo no GitHub Pages pelo workflow `.github/workfl
 
 ## Conteúdo
 
-- **7 heróis**: Kael, Mira, Brann, Lys, Ezra, Morgana e **Duda** (Princesa do Luto, de preto e rosa, liberada desde o início: Boneca Amaldiçoada que atira espinhos e Valsa de Espinhos). Cada um tem arma inicial, passiva, **objeto especial** (efeito único) e **habilidade ativa** (tecla F).
+- **11 heróis**, com quatro do lote 1 já liberados: **Capivarão** (tanque: placa de trânsito em arco, bloqueio e onda de choque), **Pombo Express** (velocista: pão-bumerangue, fornada em leque e entregas), **Múmia Sonâmbula** (maga caótica: bolhas de sonho com efeito sorteado e Pesadelo) e **Renato Clark Gaucho** (comandante: bola que ricocheteia e Preleção). Cada um tem arma de assinatura exclusiva, com evolução, e 14 ou 15 animações próprias. Os outros sete: Kael, Mira, Brann, Lys, Ezra, Morgana e **Duda** (Princesa do Luto, de preto e rosa, liberada desde o início: Boneca Amaldiçoada que atira espinhos e Valsa de Espinhos). Cada um tem arma inicial, passiva, **objeto especial** (efeito único) e **habilidade ativa** (tecla F).
 - **10 armas** com 5 níveis cada e **5 evoluções**. A evolução acontece ao abrir um baú com a arma no nível máximo e o tomo exigido: Seta Arcana + Multiplicação, Lâminas + Amplitude, Halo + Renovação, Faísca + Precisão, Feixe + Persistência.
 - **18 tomos passivos**, todos no mesmo sistema de modificadores. Ícones vetoriais próprios para tudo.
 - **Raridades** (Comum, Raro, Épico, Lendário) multiplicam o ganho do upgrade. A sorte desloca as chances.
@@ -130,6 +130,7 @@ Com `?stress=600`, seis armas no nível 5, ~600 inimigos, 1.500 coletáveis e 50
 ## Créditos dos assets
 
 - **Kay Lousberg (KayKit)**: heróis, esqueletos, masmorra e cemitério (CC0).
+- **Lote 1** (Capivarão, Pombo, Múmia, Renato): malhas geradas no Tripo AI em plano gratuito, sem licença comercial; ver `public/assets/CREDITS.md`.
 - **Quaternius**: monstros e criaturas (CC0; a bruxa é CC BY 3.0).
 - **Poly Haven**: texturas de terreno (CC0).
 - **game-icons.net**: ícones de Lorc, Delapouite, sbed e Heavenly Dog (CC BY 3.0).

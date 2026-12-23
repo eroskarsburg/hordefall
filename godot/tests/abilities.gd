@@ -264,6 +264,7 @@ func _heroes() -> void:
 		var w2 := _world(c.id, [c.weapon], dagger)
 		var w3 := _world(c.id, [c.weapon], dagger)
 		w3.relic = ""
+		if c.relic.id == "express_bag": w2.relic_t = 1.0  # a 1ª entrega só viria aos 30 s
 		if c.relic.id == "whispering_skull": w3.player.stats.add({ "stat": "xpGain", "pct": -0.15 })
 		var ro := { "hurt": 6.0, "elite": 1 if c.relic.id == "holy_rosary" else 0, "slide": dagger, "still": not dagger, "vacuum": true }
 		var m2 := _run(w2, 15.0, ro)

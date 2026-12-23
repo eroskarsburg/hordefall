@@ -319,6 +319,7 @@ static func kill_enemy(w, i: int, slot: int, drop_loot: bool = true) -> void:
 static func damage_player(w, amount: float, source: String = "contato", strong: bool = false) -> void:
 	var p: Player = w.player
 	if p.iframes > 0 or w.state == "dead" or w.god_mode: return
+	if Signature.try_block(w): return
 	var B: Dictionary = C.B
 	var armor := p.stats.get_stat("armor")
 	var dmg: float = amount * (B.COMBAT.armorK / (B.COMBAT.armorK + maxf(0.0, armor))) * Items.on_item_hurt(w, strong)
@@ -335,6 +336,7 @@ static func damage_player(w, amount: float, source: String = "contato", strong: 
 	if w.relic == "martyr_shield" and w.time >= w.martyr_t and p.hp > 0:
 		w.martyr_t = w.time + 1
 		w.defer_blast(p.x, p.z, 5, 12.0 * p.stats.get_stat("damage") + amount * 1.5, 10, -1, 0xffcc80)
+	if p.hp > 0: Signature.yawn(w)
 	if p.hp <= 0:
 		if p.revives > 0:
 			p.revives -= 1
