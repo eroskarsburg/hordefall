@@ -33,3 +33,14 @@ static func move_enemies(w, dt: float, kb_decay: float, climb: float, wtime: flo
 	e.kbx = out[3]
 	e.kbz = out[4]
 	e.facing = out[5]
+
+## Relevo do mapa inteiro (mesmo cálculo do laço de Terrain._init).
+static func make_heights(t: Terrain, base: PackedFloat32Array, ridge: PackedFloat32Array, mount_k: float) -> PackedFloat32Array:
+	var pl := PackedFloat64Array()
+	for m in t.plateaus: pl.append_array([m.x, m.z, m.r, m.h, m.ramp])
+	return _obj.make_heights(base, t.biome_noise.v, ridge, pl, t.n, float(Terrain.MAP_HALF), float(Terrain.PLAY_HALF), mount_k)
+
+## Vértices de um bloco do terreno: [posições, normais, cores, mistura de texturas].
+static func terrain_tile(t: Terrain, pal: PackedColorArray, seg: int, tile_seg: int, tx: int, tz: int) -> Array:
+	return _obj.terrain_tile(t.heights, t.n, t.biome_noise.v, float(Terrain.MAP_HALF), float(Terrain.PLAY_HALF),
+		0 if t.layout == "run" else (1 if t.layout == "arena" else 2), t.abyss, pal, seg, tile_seg, tx, tz)

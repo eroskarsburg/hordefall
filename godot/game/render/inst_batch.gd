@@ -60,5 +60,15 @@ func push_basis(bs: Basis, x: float, y: float, z: float, r: float = 1.0, g: floa
 	n += 1
 
 func end() -> void:
+	# lote vazio sai da fila de desenho
+	if node.visible != (n > 0): node.visible = n > 0
 	mm.visible_instance_count = n
 	if n > 0: RenderingServer.multimesh_set_buffer(mm.get_rid(), buf)
+
+## Substitui todas as instâncias por um buffer pronto (16 floats por instância).
+func set_all(b: PackedFloat32Array) -> void:
+	n = b.size() / 16
+	if n > 0:
+		b.resize(cap * 16)
+		buf = b
+	end()

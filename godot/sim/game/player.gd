@@ -61,6 +61,8 @@ var extra_jumps := 0
 var air_jumps := 0
 ## Multiplicador da altura do pulo (Megabonk: "Jump Height"); a velocidade sobe com a raiz.
 var jump_mult := 1.0
+## Velocidade vertical do chão sob os pés no último passo (m/s): vira impulso na crista.
+var rise_vy := 0.0
 var slide_armed := true
 var hurt_flash := 0.0
 var weapons: Array = []  ## Weapons.WeaponInst
@@ -319,7 +321,7 @@ static func update(w, input: InputFrame, dt: float) -> void:
 			mvz *= k
 	var nx := p.x + mvx
 	var nz := p.z + mvz
-	if t.push_out(nx, nz, PLAYER_RADIUS):
+	if t.push_out(nx, nz, PLAYER_RADIUS, p.y + P.stepUp):
 		var cx := t.out_x - nx
 		var cz := t.out_z - nz
 		var cl := Js.hypot(cx, cz)
@@ -335,9 +337,18 @@ static func update(w, input: InputFrame, dt: float) -> void:
 	p.z = maxf(-ph, minf(ph, t.out_z))
 
 	# Vertical.
-	var h := t.height(p.x, p.z)
+	var h := t.floor_at(p.x, p.z, p.y + P.stepUp)
+	var rise := p.rise_vy
+	p.rise_vy = 0.0
 	if p.on_ground:
-		if p.y - h < 0.7 and p.vy <= 0.0:
+		# crista da subida: rápido, o chão "foge" dos pés e o herói decola com a velocidade da rampa
+		var flies: bool = rise > P.launchVy and p.speed2d() > spd * P.launchSpeed and h < p.y + (rise * 0.5 - GRAVITY * dt) * dt
+		if flies:
+			p.vy = minf(rise, JUMP_V * P.launchMax)
+			p.on_ground = false
+			p.crouched = false
+		elif p.y - h < 0.7 and p.vy <= 0.0:
+			p.rise_vy = (h - p.y) / dt if h - p.y < 0.4 else 0.0
 			p.y = h
 			p.vy = 0.0
 		else:

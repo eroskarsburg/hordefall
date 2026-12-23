@@ -18,6 +18,7 @@ import type { FxSink } from './game/fx';
 import { addItem, availableItems } from './game/items';
 import { EMPTY_INPUT, type InputFrame } from './game/player';
 import { TICK, World } from './game/world';
+import { Perf, PERF_WEAPONS } from './perf';
 import { Overlay } from './render/overlay';
 import { GameRenderer } from './render/renderer';
 import { loadAssets } from './render/assets';
@@ -248,7 +249,7 @@ loadAssets((p) => {
   (document.getElementById('loadFill') as HTMLElement).style.width = pct;
   (document.getElementById('loadPct') as HTMLElement).textContent = pct;
 })
-  .then((a) => {
+  .then(async (a) => {
     renderer.setAssets(a);
     renderer.ravens.onTakeoff = () => sfx.play('caw');
     if (renderer.menu) {
@@ -258,6 +259,7 @@ loadAssets((p) => {
     renderer.vfx.fx.density = save.options.particles;
     const studio = new PortraitStudio(a);
     ui.portraits = { enemy: (d) => studio.enemy(d), hero: (id, c, bust) => studio.hero(id, c, bust) };
+    if (!params.has('nowarm')) await renderer.warmUp(new World({ seed: 7, character: CHARACTERS[0] })).catch((e) => console.warn('pré-aquecimento', e));
     assetsReady = true;
     window.clearInterval(tipTimer);
     document.getElementById('loading')?.remove();
@@ -290,6 +292,14 @@ function startRun(charId: string): void {
   pendingPlay = null;
   sfx.unlock();
   const character = CHARACTER_BY_ID[charId] ?? CHARACTERS[0];
+  // ?perf mede sempre a mesma partida (semente, armas e horda fixas)
+  if (params.has('perf')) {
+    perf = new Perf();
+    renderer.countWholeFrame();
+    if (!params.has('seed')) params.set('seed', '7');
+    if (!params.has('stress')) params.set('stress', params.get('perf') || '600');
+    if (!params.has('weapons')) params.set('weapons', PERF_WEAPONS);
+  }
   const seed = params.has('seed') ? Number(params.get('seed')) : (Math.random() * 2 ** 32) >>> 0;
   world = new World({
     seed,
@@ -558,8 +568,8 @@ function updateDev(w: World | null): void {
  */
 function updateAutoRes(dt: number): void {
   const playing = !!world && mode === 'run' && world.state === 'playing';
-  if (!save.options.autoRes || !playing) {
-    if (!save.options.autoRes) renderer.setDynamicScale(1);
+  if (perf || !save.options.autoRes || !playing) {
+    if (perf || !save.options.autoRes) renderer.setDynamicScale(1);
     autoRes.t = 0;
     return;
   }
@@ -638,6 +648,8 @@ function handleModalKeys(w: World): void {
 }
 
 let last = performance.now();
+/** Medição (?perf): null fora dela. */
+let perf: Perf | null = null;
 
 let fpsLabelT = 0;
 function frame(now: number): void {
@@ -645,7 +657,9 @@ function frame(now: number): void {
   // limite de FPS (0 = sem limite / sincronizado com a tela)
   const cap = save.options.fpsCap;
   if (cap > 0 && now - last < 1000 / cap - 1) return;
-  const realDt = Math.min(0.1, (now - last) / 1000);
+  const perfDt = (now - last) / 1000;
+  const perf0 = performance.now();
+  const realDt = Math.min(0.1, perfDt);
   last = now;
   updateAutoRes(realDt);
   input.pollGamepad();
@@ -683,6 +697,7 @@ function frame(now: number): void {
       }
       acc += dt;
       let steps = 0;
+      const ps = performance.now();
       while (acc >= TICK && steps < 5) {
         w.step(buildInput(), TICK);
         acc -= TICK;
@@ -691,6 +706,7 @@ function frame(now: number): void {
         if (w.state !== 'playing') break;
       }
       if (acc > TICK * 5) acc = 0;
+      perf?.add('simulação', performance.now() - ps);
     }
 
     // Troca de ato: reconstrói o mapa e a atmosfera
@@ -722,7 +738,13 @@ function frame(now: number): void {
       else if (w.state === 'dead') setTimeout(() => endRun(), 1700) // tempo da animação de morte;
     }
     if (w.state === 'levelup' || w.state === 'shrine' || w.state === 'merchant') handleModalKeys(w);
+    if (perf && (w.state === 'levelup' || w.state === 'shrine' || w.state === 'merchant')) {
+      w.choose(0);
+      afterModal();
+    }
+    const ph = performance.now();
     if (mode === 'run') ui.hud(w, save.options.manualAim, realDt);
+    perf?.add('hud', performance.now() - ph);
     if (moveHud && mode === 'run') moveHud.update(w, realDt);
   } else if (mode === 'paused') {
     if (input.take('pause')) resume();
@@ -732,11 +754,18 @@ function frame(now: number): void {
 
   const playing = !!world && mode === 'run' && world.state === 'playing';
   const alpha = playing ? acc / TICK : 1;
+  const pr = performance.now();
   if (mode === 'menu') {
     renderer.menu?.setHero(ui.selChar);
     renderer.renderMenu(realDt);
   } else renderer.render(alpha, playing || (mode === 'run' && (world?.state === 'dead' || world?.state === 'victory')) ? realDt * (slowMo > 0 ? THEME.time.levelUpSlowMo : 1) : 0);
+  perf?.add('render', performance.now() - pr);
   overlay.draw(renderer, mode === 'menu' ? null : world, mode === 'run' ? realDt : 0);
+  if (perf && world && !perf.done) {
+    renderer.rotate(realDt * 0.5, 0);
+    if (perf.frame(perfDt, performance.now() - perf0, renderer.stats())) console.log(perf.report(world.enemies.s.aliveCount, 'Three.js'));
+    renderer.resetStats();
+  }
   updateDev(mode === 'menu' ? null : world);
 
   fpsAcc += realDt;
@@ -763,12 +792,12 @@ function frame(now: number): void {
       `draw calls ${r.calls}  triângulos ${(r.tris / 1000).toFixed(0)}k\n` +
       Object.entries(t).map(([k, v]) => `${k.padEnd(12)}${v.toFixed(3)}ms`).join('\n'),
     );
-  } else ui.debug(null);
+  } else ui.debug(perf?.done ? perf.text : null);
 }
 
 if (import.meta.env.DEV || params.has('dev')) Object.defineProperty(window, '__hf', { get: () => ({ world, renderer, save }) });
 
 applyOptions();
 ui.menu(save);
-if (params.has('play') || moveTest) startRun(params.get('play') || 'kael');
+if (params.has('perf') || params.has('play') || moveTest) startRun(params.get('play') || 'kael');
 requestAnimationFrame(frame);

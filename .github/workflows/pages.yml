@@ -91,6 +91,8 @@ jobs:
           (cd godot/build/web && python3 -m http.server 8765 > /dev/null 2>&1 &)
           sleep 2
           timeout 180 node tools/godot/web-console.mjs "http://localhost:8765/index.html?bench" 90 | grep -E "bench|exception|ERROR" || true
+      - name: Medir a partida na Web (informativo, sem placa de vídeo)
+        run: CHROME=$(which google-chrome) WAIT=200 timeout 260 node tools/perf.mjs godot/build/web 600 | cut -c1-300 || true
       - uses: actions/upload-artifact@v4
         with:
           name: godot-web

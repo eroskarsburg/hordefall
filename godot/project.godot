@@ -28,6 +28,8 @@ pointing/emulate_touch_from_mouse=false
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 anti_aliasing/quality/msaa_3d=2
+; a passada extra de profundidade redesenha a horda inteira; aqui o gargalo é vértice, não pixel
+driver/depth_prepass/enable=false
 textures/vram_compression/import_etc2_astc=true
 
 [importer_defaults]

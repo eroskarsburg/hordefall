@@ -408,11 +408,34 @@ export class Terrain {
     return out;
   }
 
+  /** Altura do topo de um obstáculo (árvores não têm topo: a copa não segura ninguém). */
+  obTop(o: Obstacle): number {
+    return o.kind === OB_TREE ? Infinity : this.height(o.x, o.z) + o.h;
+  }
+
+  /** Chão sob um ponto contando o topo dos obstáculos até a altura `y`. */
+  floor(x: number, z: number, y: number): number {
+    let h = this.height(x, z);
+    const cx = Math.floor((x + MAP_HALF) / this.gridCell);
+    const cz = Math.floor((z + MAP_HALF) / this.gridCell);
+    if (cx < 0 || cz < 0 || cx >= this.gridCols || cz >= this.gridCols) return h;
+    for (const k of this.grid[cz * this.gridCols + cx]) {
+      const o = this.obstacles[k];
+      const dx = x - o.x;
+      const dz = z - o.z;
+      if (dx * dx + dz * dz > o.r * o.r) continue;
+      const top = this.obTop(o);
+      if (top <= y && top > h) h = top;
+    }
+    return h;
+  }
+
   /**
    * Empurra um círculo para fora dos obstáculos. Escreve o resultado em `out`.
    * Retorna true se houve colisão.
    */
-  pushOut(x: number, z: number, r: number, out: { x: number; z: number }): boolean {
+  /** `y` (pés): obstáculos com o topo abaixo disso não empurram (o herói passa ou fica por cima). */
+  pushOut(x: number, z: number, r: number, out: { x: number; z: number }, y = -Infinity): boolean {
     out.x = x;
     out.z = z;
     const cx = Math.floor((x + MAP_HALF) / this.gridCell);
@@ -427,6 +450,7 @@ export class Terrain {
       const min = o.r + r;
       const d2 = dx * dx + dz * dz;
       if (d2 >= min * min) continue;
+      if (y > -1e9 && this.obTop(o) <= y) continue;
       const d = Math.sqrt(d2) || 0.0001;
       out.x = o.x + (dx / d) * min;
       out.z = o.z + (dz / d) * min;

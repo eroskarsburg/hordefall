@@ -41,6 +41,15 @@ class Sink extends FxSink:
 		m.hud.player_hit()
 		if m.world: m.overlay.add_float(m.world.player.x, m.world.player.y + 2.4, m.world.player.z, amount, 4)
 
+## Efeitos do pré-aquecimento: só o que desenha (sem som, avisos nem câmera lenta).
+class WarmSink extends Sink:
+	func sfx(_n: String, _combo: int = 0) -> void: pass
+	func hitstop(_s: float) -> void: pass
+	func toast(_t: String, _k: String = "info") -> void: pass
+	func level_up() -> void: pass
+	func item_get(_id: String) -> void: pass
+	func player_hit(_amount: float) -> void: pass
+
 var params := {}
 ## Passo fixo por quadro (s), só para as capturas de teste; 0 = tempo real.
 var fixed_dt := 0.0
@@ -215,6 +224,46 @@ func _progress(p: float) -> void:
 	loading_bar.size.x = 520.0 * clampf(p, 0.0, 1.0)
 	loading_pct.text = "%d%%" % roundi(p * 100)
 
+## Joga alguns quadros de uma partida de mentira atrás da tela de carregamento. O navegador só
+## compila um shader quando ele é desenhado pela primeira vez, e isso congelava o começo da partida
+## e cada efeito novo; aqui a espera fica no carregamento.
+var _warm_mats := {}
+func _warm_up() -> void:
+	var w := World.new({ "seed": 7, "character": C.CHARACTERS[0], "metaMods": [], "fx": WarmSink.new(self), "megabonk": true })
+	w.god_mode = true
+	w.spawner.stress_target = 40
+	menu_scene.visible = false
+	hud.visible = true
+	renderer.attach(w)
+	overlay.world = w
+	var p := w.player
+	for t in 4: Combat.spawn_pickup(w, t, p.x + 2.0 + t, p.z - 3.0, 5.0)
+	var inp := Player.InputFrame.new()
+	var groups := ceili(C.WEAPONS.size() / 6.0)
+	for g in groups:
+		p.weapons.clear()
+		for k in 6:
+			if g * 6 + k < C.WEAPONS.size(): p.weapons.append(Weapons.make_weapon(C.WEAPONS[g * 6 + k], k))
+		for f in 3:
+			for s in 12:
+				if w.state == "playing": w.step(inp, World.TICK)
+				else: w.choose(0)
+			renderer.render_frame(1.0, 0.2)
+			hud.update_hud(w, false, 0.05)
+			overlay.step(0.05)
+			await get_tree().process_frame
+		_progress(0.95 + 0.05 * (g + 1) / groups)
+	overlay.world = null
+	overlay.clear()
+	hud.reset()
+	hud.visible = false
+	# o Godot descarta o shader junto com o último material que o usa: estes ficam guardados
+	for n in renderer.find_children("*", "GeometryInstance3D", true, false):
+		if n.material_override: _warm_mats[n.material_override] = true
+		if n is MeshInstance3D and n.mesh:
+			for i in n.mesh.get_surface_count(): _warm_mats[n.get_active_material(i)] = true
+	renderer.visible = false
+
 func _load_assets() -> void:
 	await get_tree().process_frame
 	renderer.on_build_progress = func(p: float): _progress(p * 0.8)
@@ -222,7 +271,7 @@ func _load_assets() -> void:
 	for t in C.ENEMIES.size():
 		if renderer.enemy_vis.size() > t: continue
 		var saved := renderer.enemy_vis.size()
-		_prepare_one(t)
+		renderer.prepare_enemy(t)
 		_progress(0.8 * float(t + 1) / C.ENEMIES.size())
 		if renderer.enemy_vis.size() == saved: break
 		await get_tree().process_frame
@@ -239,29 +288,15 @@ func _load_assets() -> void:
 	renderer.ravens.on_takeoff = func(): audio.play("caw")
 	renderer.on_build_progress = Callable()
 	renderer.vfx.density = save.options.particles
+	if not params.has("nowarm") and DisplayServer.get_name() != "headless": await _warm_up()
+	menu_scene.enter(renderer.env)
 	_progress(1.0)
 	assets_ready = true
 	loading.queue_free()
 	loading = null
 	if pending_play != "": start_run(pending_play)
-	elif params.has("play") or params.has("movetest"): start_run(params.get("play", "kael") if params.get("play", "") != "" else "kael")
+	elif params.has("perf") or params.has("play") or params.has("movetest"): start_run(params.get("play", "kael") if params.get("play", "") != "" else "kael")
 	else: nav(screens.screen if screens.screen != "" else "menu")
-
-## Assa um tipo de inimigo (mesma lógica de GameRenderer.prepare_enemies, em fatias).
-func _prepare_one(t: int) -> void:
-	var def: Dictionary = C.ENEMIES[t]
-	var art: Dictionary = GameAssets.ENEMY_ART.get(def.id, GameAssets.ENEMY_ART.ghoul)
-	var opts := { "height": art.height }
-	if art.has("clip"): opts.clip = art.clip
-	if art.has("tint"): opts.tint = art.tint
-	if art.get("center", false): opts.center = true
-	var baked := renderer.assets.bake(art.model, opts, renderer)
-	var batches: Array = []
-	for f: ArrayMesh in baked.frames:
-		var b := InstBatch.new(f, 16, null, renderer.quality == "high", Stores.ENEMY_CAP)
-		renderer.add_child(b.node)
-		batches.append(b)
-	renderer.enemy_vis.append({ "frames": batches.size(), "cycle": maxf(0.3, baked.cycle), "rate": art.get("animRate", 1.0), "batches": batches, "bound": baked.height })
 
 # ---------------------------------------------------------------- ações da UI
 
@@ -423,8 +458,8 @@ func _apply_scale() -> void:
 ## 4 s seguidos de folga sobem 5%.
 func _update_auto_res(dt: float) -> void:
 	var playing := world != null and mode == "run" and world.state == "playing"
-	if not save.options.autoRes or not playing:
-		if not save.options.autoRes and dyn_scale != 1.0:
+	if perf or not save.options.autoRes or not playing:
+		if (perf or not save.options.autoRes) and dyn_scale != 1.0:
 			dyn_scale = 1.0
 			_apply_scale()
 		auto_res.t = 0.0
@@ -464,6 +499,8 @@ func start_run(char_id: String) -> void:
 		return
 	pending_play = ""
 	var character: Dictionary = C.CHARACTER_BY_ID.get(char_id, C.CHARACTERS[0])
+	# ?perf mede sempre a mesma partida
+	if params.has("perf") and not params.has("seed"): params["seed"] = "7"
 	var seed := int(params.seed) if params.has("seed") else randi()
 	var movetest := params.has("movetest")
 	_crouch_on = false
@@ -481,6 +518,12 @@ func start_run(char_id: String) -> void:
 	})
 	world.manual_aim = save.options.manualAim
 	if params.has("god") or movetest: world.god_mode = true
+	if params.has("perf"):
+		perf = Perf.new()
+		renderer.perf = perf
+		world.god_mode = true
+		if not params.has("stress"): params["stress"] = params.perf if String(params.perf) != "" else "600"
+		if not params.has("weapons"): params["weapons"] = "arcane_bolt,orbit_blades,sun_halo,chain_spark,ricochet_disc,ember_breath"
 	if params.has("stress"):
 		world.spawner.stress_target = int(params.stress) if params.stress != "" else 600
 		world.god_mode = true
@@ -667,8 +710,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 
 # ---------------------------------------------------------------- quadro
 
+## Medição (?perf): null fora dela.
+var perf: Perf = null
+
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_usec()
+	var perf_dt := (now - _last_us) / 1e6
 	var real_dt := fixed_dt if fixed_dt > 0.0 else minf(0.1, (now - _last_us) / 1e6)
 	_last_us = now
 	if loading:
@@ -712,6 +759,7 @@ func _process(_delta: float) -> void:
 				dt *= LEVELUP_SLOWMO
 			acc += dt
 			var steps := 0
+			var ps := Time.get_ticks_usec()
 			while acc >= World.TICK and steps < 5:
 				w.step(build_input(), World.TICK)
 				acc -= World.TICK
@@ -719,6 +767,7 @@ func _process(_delta: float) -> void:
 				ticks_this_second += 1
 				if w.state != "playing": break
 			if acc > World.TICK * 5: acc = 0.0
+			if perf: perf.add("simulação", Time.get_ticks_usec() - ps)
 		# troca de ato: reconstrói o mapa e a atmosfera
 		if w.stage_version != shown_stage:
 			shown_stage = w.stage_version
@@ -743,7 +792,12 @@ func _process(_delta: float) -> void:
 			elif w.state == "victory": screens.victory(w)
 			elif w.state == "dead": _dead_t = 1.7  # tempo da animação de morte
 		if w.state in ["levelup", "shrine", "merchant"]: handle_modal_keys(w)
+		if perf and w.state in ["levelup", "shrine", "merchant"]:
+			w.choose(0)
+			after_modal()
+		var ph := Time.get_ticks_usec()
 		if mode == "run": hud.update_hud(w, save.options.manualAim, real_dt)
+		if perf: perf.add("hud", Time.get_ticks_usec() - ph)
 	elif mode == "paused":
 		if screens.screen == "pause" or screens.screen == "map":
 			if input.take("pause") or input.take("map") or input.take("confirm"): resume()
@@ -763,8 +817,16 @@ func _process(_delta: float) -> void:
 	else:
 		# morte e vitória: a simulação parou, mas o herói termina a animação
 		var ending := world != null and mode == "run" and world.state in ["dead", "victory"]
+		var pr := Time.get_ticks_usec()
 		renderer.render_frame(alpha, real_dt * (LEVELUP_SLOWMO if slow_mo > 0 else 1.0) if (playing or ending) else 0.0)
+		if perf: perf.add("render", Time.get_ticks_usec() - pr)
 	overlay.step(real_dt if mode == "run" else 0.0)
+	if perf and world and not perf.done:
+		renderer.rotate_cam(real_dt * 0.5, 0.0)
+		if perf.frame(perf_dt, (Time.get_ticks_usec() - now) / 1000.0, renderer.stats()):
+			print(perf.report(world, "Godot " + OS.get_name()))
+			hud.debug_lbl.text = perf.text
+	if perf and perf.done: hud.debug_lbl.visible = true
 	_update_dev()
 
 	fps_acc += real_dt
@@ -787,7 +849,7 @@ func _process(_delta: float) -> void:
 		for k in world.timings: txt += "%-12s%.3fms\n" % [k, world.timings[k]]
 		hud.debug_lbl.text = txt
 		hud.debug_lbl.visible = true
-	else: hud.debug_lbl.visible = false
+	elif perf == null or not perf.done: hud.debug_lbl.visible = false
 
 ## Custo da simulação por passo com a horda forçada a `n` inimigos (?bench; tests/bench.gd).
 ## Com `detail`, devolve { text, ms, parts } (tempo médio por sistema).

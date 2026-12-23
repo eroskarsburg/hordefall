@@ -111,6 +111,7 @@ static func _convert(m: Material, ws := 1.0) -> void:
 ## Liga/desliga os contornos (qualidade "Baixa" desliga: dobram as chamadas de desenho).
 static func set_outlines(on: bool) -> void:
 	outlines = on
+	VatModel.set_outlines(on)
 	for id in _done:
 		var m = instance_from_id(id)
 		if m is BaseMaterial3D:
@@ -161,6 +162,7 @@ static func _apply_grain(b: BaseMaterial3D, ws: float) -> void:
 ## Liga/desliga a textura pixelada nos materiais já convertidos.
 static func set_pixel(on: bool) -> void:
 	pixel = on
+	VatModel.set_pixel(on)
 	for id in _done:
 		var m = instance_from_id(id)
 		if m is BaseMaterial3D and (m as BaseMaterial3D).diffuse_mode == BaseMaterial3D.DIFFUSE_TOON:

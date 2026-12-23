@@ -22,6 +22,8 @@ inline double clampd(double v, double lo, double hi) {
 
 void HordeMove::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_terrain", "heights", "n", "map_half", "play_half", "grid_cell", "grid_cols", "grid_start", "grid_items", "obs"), &HordeMove::set_terrain);
+	ClassDB::bind_method(D_METHOD("make_heights", "base", "biome", "ridge", "plateaus", "n", "map_half", "play_half", "mount_k"), &HordeMove::make_heights);
+	ClassDB::bind_method(D_METHOD("terrain_tile", "heights", "n", "biome", "map_half", "play_half", "layout", "abyss", "pal", "seg", "tile_seg", "tx", "tz"), &HordeMove::terrain_tile);
 	ClassDB::bind_method(D_METHOD("move", "count", "alive", "type", "beh", "moving", "move_vx", "move_vz", "x", "y", "z", "px", "pz", "radius", "kbx", "kbz", "facing", "phase", "h_head", "h_next", "params"), &HordeMove::move);
 }
 

@@ -23,7 +23,7 @@ export const BASE_STATS: StatBlock = {
   maxHp: 100,
   regen: 0,
   armor: 0,
-  moveSpeed: 9,
+  moveSpeed: 10.6,
   damage: 1,
   attackSpeed: 1,
   area: 1,

@@ -314,6 +314,20 @@ O ajuste dos giros trocou o arrasto linear por um quadrático no excedente (`air
 
 Na versão web (Three.js) a física é a mesma, mas ainda não há pose de agachado.
 
+## Etapa 5: câmera, escala e colisão (23/12/2026)
+
+O pedido foi ficar "quase fiel". As razões entre velocidades já batiam; o que destoava era a escala em relação ao tamanho do herói, a câmera e a colisão.
+
+| Item | Referência | Antes | Agora |
+|---|---|---|---|
+| FOV e distância | FOV 85; personagem com 17–20% da altura da tela | FOV 70, 9 m | FOV 85, 8 m (~18 a 20%); abre até +12° com a velocidade |
+| Altura do pulo | ~1 altura do personagem, 1,10–1,13 s no ar | 1,9 m (0,76 do herói de 2,5 m), 1,08 s | 2,5 m, 1,12 s |
+| Corrida | 10,6 SPD | 9 m/s | 10,6 m/s (1 SPD = 1 m/s é uma escolha: a unidade da referência não é conhecida) |
+| Giro 60°/s | +0,75×/s, platô 2,26× | +0,70, 2,33× | +0,75, 2,39× |
+| Giro 120°/s | +1,4×/s, pico 4,1× | +1,56, 3,68× | +1,64, 3,80× |
+| Obstáculos | — (não medido) | cilindro sem fim: barrava até quem pulava | têm topo: dá para passar por cima e ficar em cima (menos árvores) |
+| Crista da subida | G1 cita o lançamento com deslize | o herói colava no chão | acima de 1,25× da corrida, decola |
+
 ## Ritmo das fases (estrutura da run)
 
 Fontes: guias G5 e G6–G8 (só observação; o único dado creditado a datamining, os multiplicadores por tier, foi descartado) e as três gravações de 2026-12-01, revistas com um quadro a cada 5 s.

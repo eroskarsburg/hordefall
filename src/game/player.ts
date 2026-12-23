@@ -54,6 +54,8 @@ export class Player {
   vy = 0;
   vz = 0;
   onGround = true;
+  /** Velocidade vertical do chão sob os pés no último passo (m/s): vira impulso na crista. */
+  riseVy = 0;
   sliding = false;
   /** Tecla de deslizar segurada no chão: agachado (deslizando ou andando devagar). */
   crouched = false;
@@ -336,7 +338,7 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
   }
   const nx = p.x + mvx;
   const nz = p.z + mvz;
-  if (t.pushOut(nx, nz, PLAYER_RADIUS, tmp)) {
+  if (t.pushOut(nx, nz, PLAYER_RADIUS, tmp, p.y + PLAYER.stepUp)) {
     const cx = tmp.x - nx;
     const cz = tmp.z - nz;
     const cl = Math.hypot(cx, cz);
@@ -354,9 +356,18 @@ export function updatePlayer(w: World, input: InputFrame, dt: number): void {
   p.z = Math.max(-PLAY_HALF, Math.min(PLAY_HALF, tmp.z));
 
   // Vertical.
-  const h = t.height(p.x, p.z);
+  const h = t.floor(p.x, p.z, p.y + PLAYER.stepUp);
+  const rise = p.riseVy;
+  p.riseVy = 0;
   if (p.onGround) {
-    if (p.y - h < 0.7 && p.vy <= 0) {
+    // crista da subida: rápido, o chão "foge" dos pés e o herói decola com a velocidade da rampa
+    const flies = rise > PLAYER.launchVy && p.speed2d > spd * PLAYER.launchSpeed && h < p.y + (rise * 0.5 - GRAVITY * dt) * dt;
+    if (flies) {
+      p.vy = Math.min(rise, JUMP_V * PLAYER.launchMax);
+      p.onGround = false;
+      p.crouched = false;
+    } else if (p.y - h < 0.7 && p.vy <= 0) {
+      p.riseVy = h - p.y < 0.4 ? (h - p.y) / dt : 0;
       p.y = h;
       p.vy = 0;
     } else {

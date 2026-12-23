@@ -306,10 +306,10 @@ export const UPGRADE_POOL = {
  */
 export const PLAYER = {
   // --- Pulo: parábola simétrica (gravidade única), derivada de altura e tempo no ar ---
-  /** Altura do pulo parado (m; o herói tem ~1,8 m). */
-  jumpHeight: 1.9,
+  /** Altura do pulo parado (m): uma altura do personagem, como na referência (o herói tem ~2,5 m). */
+  jumpHeight: 2.5,
   /** Tempo no ar de um pulo no plano (s): pulo longo e "flutuante". */
-  jumpAirTime: 1.08,
+  jumpAirTime: 1.12,
   /** Cada pulo a partir da corrida multiplica a velocidade horizontal por (1 + jumpBoost). Pular de
    * dentro do deslize não ganha: o slide-hop só conserva (perde o atrito do tempo no chão). */
   jumpBoost: 0.05,
@@ -375,15 +375,15 @@ export const PLAYER = {
   /** Giro máximo da trajetória no ar (rad/s): girar a câmera mais rápido que isso perde o controle. */
   airTurnRate: 2.6,
   /** Velocidade ganha por radiano acompanhado (×corrida). */
-  airTurnGain: 0.95,
+  airTurnGain: 1,
   /** Arrasto ao girar acima da corrida: perda = airDrag·(v/corrida − 1)^airDragPow·corrida por segundo. */
-  airDrag: 0.6,
+  airDrag: 0.65,
   /** Expoente do excedente no arrasto (2 = quase nada logo acima da corrida, forte no alto). */
   airDragPow: 2,
   /** Taxa de giro da trajetória (rad/s) a partir da qual o arrasto age por inteiro… */
   airDragFullAt: 0.5,
   /** …e acima da qual ele enfraquece (∝ 1/giro): girar rápido sustenta velocidades altas. */
-  airDragFadeFrom: 0.9,
+  airDragFadeFrom: 0.8,
 
   // --- Dash ---
   dashSpeedMult: 2.8,
@@ -392,6 +392,15 @@ export const PLAYER = {
 
   /** Teto de segurança (×corrida). O teto real é o equilíbrio entre ganho no ar e perda no pouso. */
   speedCapMult: 4.5,
+  // --- Obstáculos com topo: dá para pular por cima e ficar em cima ---
+  /** Sobe sozinho em topos até esta altura acima dos pés (m). */
+  stepUp: 0.45,
+  // --- Rampa de lançamento: rápido o bastante, o herói decola na crista da subida ---
+  /** Velocidade mínima (×corrida) e velocidade vertical mínima (m/s) para decolar. */
+  launchSpeed: 1.25,
+  launchVy: 3.5,
+  /** Impulso máximo da decolagem (×impulso do pulo). */
+  launchMax: 1.25,
   cliffGrade: 1.15,
   uphillSlowFrom: 0.45,
   /** Inimigos em penhasco: fração da velocidade. */
@@ -404,17 +413,18 @@ export const JUMP_VELOCITY = (4 * PLAYER.jumpHeight) / PLAYER.jumpAirTime;
 
 /** Câmera (lida por src/render). */
 export const CAMERA = {
-  /** Distância inicial atrás do herói (m; a roda do mouse ajusta de 7 a 26). */
-  distance: 9,
+  /** Distância inicial atrás do herói (m; a roda do mouse ajusta). Com FOV 85, o herói ocupa ~18% da
+   * altura da tela, como na referência (17 a 20%). */
+  distance: 8,
   /** FOV vertical parado (graus). */
-  fovBase: 70,
+  fovBase: 85,
   /** Graus a mais por múltiplo da corrida acima de 1× (até fovMaxExtra). */
-  fovPerSpeed: 7,
-  fovMaxExtra: 16,
+  fovPerSpeed: 5,
+  fovMaxExtra: 12,
   /** Resposta do FOV (1/s). */
   fovLerp: 5,
   /** Seguimento horizontal e vertical (1/s): o vertical atrasa, o pulo "sobe" na tela. */
-  followXZ: 14,
+  followXZ: 20,
   followY: 6,
   /** Afundada da câmera no pouso: m por m/s de queda (máx. landDipMax), duração em s. */
   landDip: 0.025,
@@ -592,7 +602,7 @@ export const SOFT_CAPS: Record<string, [number, number]> = {
   attackSpeed: [2.2, 3.5],
   area: [2.5, 4],
   duration: [2.5, 4],
-  moveSpeed: [16, 22],
+  moveSpeed: [19, 26],
   armor: [60, 110],
   regen: [5, 10],
   critDamage: [3.5, 5],

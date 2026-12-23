@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { JUMP_GRAVITY, JUMP_VELOCITY, PLAYER } from '../src/content/balance';
 import { CHARACTERS } from '../src/content/characters';
 import { EMPTY_INPUT, type InputFrame } from '../src/game/player';
-import { MOVETEST } from '../src/game/terrain';
+import { MOVETEST, OB_GRAVE } from '../src/game/terrain';
 import { TICK, World } from '../src/game/world';
 
 /** Mundo da pista de movimento (`?movetest`): plano, rampas, sem inimigos. */
@@ -258,5 +258,63 @@ describe('movimento: agachar', () => {
     run(w, 90, () => ({ slideHeld: true }));
     expect(p.sliding).toBe(true);
     expect(p.speed2d).toBeGreaterThan(p.stats.get('moveSpeed'));
+  });
+});
+
+describe('movimento: topo dos obstáculos e rampas', () => {
+  /** Lápide num trecho quase plano do mapa normal, sem outro obstáculo perto. */
+  function graveWorld() {
+    const w = new World({ seed: 7, character: CHARACTERS[0] });
+    w.godMode = true;
+    const t = w.terrain;
+    const o = t.obstacles.find((a) => a.kind === OB_GRAVE && Math.hypot(t.gradX(a.x, a.z), t.gradZ(a.x, a.z)) < 0.08
+      && t.obstacles.every((b) => b === a || Math.hypot(a.x - b.x, a.z - b.z) > 7))!;
+    const p = w.player;
+    p.x = p.px = o.x - 5;
+    p.z = p.pz = o.z;
+    p.y = p.py = t.height(p.x, p.z);
+    return { w, p, o };
+  }
+
+  it('correndo no chão a lápide barra; pulando, o herói passa por cima', () => {
+    const a = graveWorld();
+    let bumped = false;
+    run(a.w, 60, () => { bumped ||= Math.abs(a.p.z - a.o.z) > 0.02 || a.p.speed2d < 5; return { mx: 1 }; });
+    expect(a.p.x < a.o.x || bumped).toBe(true);
+    const b = graveWorld();
+    run(b.w, 60, (t) => ({ mx: 1, jump: t === 8, jumpHeld: t >= 8 }));
+    expect(b.p.x).toBeGreaterThan(b.o.x + 1);
+    expect(Math.abs(b.p.z - b.o.z)).toBeLessThan(0.02);
+  });
+
+  it('dá para pousar e ficar em cima da lápide', () => {
+    const { w, p, o } = graveWorld();
+    p.x = p.px = o.x;
+    p.y = p.py = w.terrain.height(o.x, o.z) + o.h + 1.5;
+    p.onGround = false;
+    run(w, 90);
+    expect(p.onGround).toBe(true);
+    expect(p.y).toBeCloseTo(w.terrain.height(o.x, o.z) + o.h, 5);
+  });
+
+  it('só decola na crista quem chega rápido', () => {
+    const air = (mult: number) => {
+      const w = track();
+      const p = w.player;
+      const r = MOVETEST.ramps[2];
+      const spd = p.stats.get('moveSpeed');
+      p.x = p.px = r.x;
+      p.z = p.pz = MOVETEST.rampStartZ;
+      p.y = p.py = w.terrain.height(p.x, p.z);
+      let top = 0;
+      for (let t = 0; t < 120; t++) {
+        if (p.onGround) p.vz = -spd * mult;
+        w.step(frame({ mz: -1 }), TICK);
+        top = Math.max(top, p.y);
+      }
+      return top - MOVETEST.rampHeight;
+    };
+    expect(air(1)).toBeLessThan(0.05);
+    expect(air(1.8)).toBeGreaterThan(0.5);
   });
 });

@@ -10,7 +10,7 @@ const STAT_IDS: Array[String] = [
 ]
 
 const BASE_STATS := {
-	"maxHp": 100.0, "regen": 0.0, "armor": 0.0, "moveSpeed": 9.0, "damage": 1.0, "attackSpeed": 1.0,
+	"maxHp": 100.0, "regen": 0.0, "armor": 0.0, "moveSpeed": 10.6, "damage": 1.0, "attackSpeed": 1.0,
 	"area": 1.0, "amount": 0.0, "duration": 1.0, "projSpeed": 1.0, "critChance": 0.05, "critDamage": 1.5,
 	"lifesteal": 0.0, "magnet": 4.0, "luck": 0.0, "xpGain": 1.0, "goldGain": 1.0, "knockback": 1.0,
 }

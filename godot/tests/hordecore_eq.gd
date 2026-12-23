@@ -42,5 +42,18 @@ func _init() -> void:
 					bad += 1
 					break
 		print("seed %d: C++ %.2f ms/tick · GDScript %.2f ms/tick · vivos %d" % [seed, ta / 6000.0 / 1000.0, tb / 6000.0 / 1000.0, a.enemies.s.alive_count])
+	# relevo: os dois caminhos dão o mesmo mapa nos três atos
+	for stg in [1, 2, 3]:
+		HordeCore.disabled = false
+		var t0 := Time.get_ticks_usec()
+		var ta := Terrain.new(Rng.new(stg * 11), stg)
+		var ua := Time.get_ticks_usec() - t0
+		HordeCore.disabled = true
+		t0 = Time.get_ticks_usec()
+		var tb := Terrain.new(Rng.new(stg * 11), stg)
+		var ub := Time.get_ticks_usec() - t0
+		var same := ta.heights == tb.heights and ta.obstacles.size() == tb.obstacles.size()
+		if not same: bad += 1
+		print("relevo ato %d: %s · C++ %d ms · GDScript %d ms" % [stg, "igual" if same else "DIVERGIU", ua / 1000, ub / 1000])
 	HordeCore.disabled = false
 	quit(1 if bad else 0)

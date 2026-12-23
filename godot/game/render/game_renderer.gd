@@ -126,7 +126,7 @@ func _ready() -> void:
 	gm.emission = Color(0.35, 0.35, 0.35)
 	gm.roughness = 0.2
 	var gem := Props.sphere(0.32, 4)
-	gems = InstBatch.new(gem, 256, gm, false, Stores.PICKUP_CAP)
+	gems = InstBatch.new(gem, 64, gm, false, Stores.PICKUP_CAP)
 	add_child(gems.node)
 	var cm := StandardMaterial3D.new()
 	cm.vertex_color_use_as_albedo = true
@@ -135,7 +135,7 @@ func _ready() -> void:
 	cm.metallic = 0.6
 	cm.roughness = 0.3
 	var coin := Props.cyl(0.32, 0.32, 0.08, 12)
-	coins = InstBatch.new(coin, 128, cm, false, Stores.PICKUP_CAP * 2)
+	coins = InstBatch.new(coin, 64, cm, false, Stores.PICKUP_CAP * 2)
 	coins.node.rotation = Vector3.ZERO
 	add_child(coins.node)
 	# projéteis em 3D dos heróis do lote 1: pão, bola e ovelha
@@ -237,24 +237,26 @@ func project(p: Vector3) -> Vector3:
 
 # ---------------------------------------------------------------- construção do mapa
 
-## Prepara os inimigos (quadros assados) uma vez, com progresso.
+## Prepara um tipo de inimigo (main.gd chama um por quadro, para a barra de progresso andar).
+func prepare_enemy(t: int) -> void:
+	var def: Dictionary = C.ENEMIES[t]
+	var art: Dictionary = GameAssets.ENEMY_ART.get(def.id, GameAssets.ENEMY_ART.ghoul)
+	var opts := { "height": art.height }
+	if art.has("clip"): opts.clip = art.clip
+	if art.has("tint"): opts.tint = art.tint
+	if art.get("center", false): opts.center = true
+	var baked := assets.bake(art.model, opts, self)
+	# um lote por nível de detalhe; as poses ficam na textura (VAT)
+	var vm := VatModel.build(baked)
+	var batches: Array = []
+	for l in vm.lods.size():
+		var b := InstBatch.new(vm.lods[l], 16, null, quality == "high" and l == 0, Stores.ENEMY_CAP)
+		add_child(b.node)
+		batches.append(b)
+	enemy_vis.append({ "frames": vm.frames, "cycle": maxf(0.3, baked.cycle), "rate": art.get("animRate", 1.0), "batches": batches, "bound": baked.height })
+
 func prepare_enemies() -> void:
-	if not enemy_vis.is_empty(): return
-	for t in C.ENEMIES.size():
-		var def: Dictionary = C.ENEMIES[t]
-		var art: Dictionary = GameAssets.ENEMY_ART.get(def.id, GameAssets.ENEMY_ART.ghoul)
-		var opts := { "height": art.height }
-		if art.has("clip"): opts.clip = art.clip
-		if art.has("tint"): opts.tint = art.tint
-		if art.get("center", false): opts.center = true
-		var baked := assets.bake(art.model, opts, self)
-		var batches: Array = []
-		for f: ArrayMesh in baked.frames:
-			var b := InstBatch.new(f, 16, null, quality == "high", Stores.ENEMY_CAP)
-			add_child(b.node)
-			batches.append(b)
-		enemy_vis.append({ "frames": batches.size(), "cycle": maxf(0.3, baked.cycle), "rate": art.get("animRate", 1.0), "batches": batches, "bound": baked.height })
-		if on_build_progress.is_valid(): on_build_progress.call(float(t + 1) / C.ENEMIES.size())
+	for t in range(enemy_vis.size(), C.ENEMIES.size()): prepare_enemy(t)
 
 func attach(w: World) -> void:
 	world = w
@@ -263,6 +265,7 @@ func attach(w: World) -> void:
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.ambient_light_energy = 0.9
 	for c in static_root.get_children(): c.queue_free()
+	statics.clear()
 	chests.clear()
 	shrines.clear()
 	sites.clear()
@@ -288,6 +291,10 @@ func attach(w: World) -> void:
 	yaw = 0.0
 
 var _terrain_mat: ShaderMaterial
+## Obstáculos e decoração: só o que está na visão é desenhado.
+var statics := StaticField.new()
+## ?perf: detalha o tempo de cada parte do render.
+var perf: Perf = null
 
 ## Visual pintado em pixels (opção de vídeo): textura nos modelos e transições pontilhadas no terreno.
 func set_pixel(on: bool) -> void:
@@ -324,15 +331,28 @@ func _build_terrain(t: Terrain) -> void:
 	var tiles := TERRAIN_TILES
 	var tile_seg := seg / tiles
 	var step := mh * 2.0 / seg
+	var native := HordeCore.available()
+	var tile_pal := PackedColorArray([BIOME.cemetery, BIOME.forest, BIOME.swamp, BIOME.ruins, edge])
+	# a mesma malha de índices serve para todos os blocos
+	var idx := PackedInt32Array()
+	for iz in tile_seg:
+		for ix in tile_seg:
+			var a := iz * (tile_seg + 1) + ix
+			idx.append_array([a, a + 1, a + tile_seg + 1, a + 1, a + tile_seg + 2, a + tile_seg + 1])
 	for tz in tiles:
 		for tx in tiles:
 			var verts := PackedVector3Array()
 			var norms := PackedVector3Array()
 			var cols := PackedColorArray()
 			var custom := PackedFloat32Array()
-			var idx := PackedInt32Array()
 			var n1 := tile_seg + 1
-			for iz in n1:
+			if native:
+				var tile: Array = HordeCore.terrain_tile(t, tile_pal, seg, tile_seg, tx, tz)
+				verts = tile[0]
+				norms = tile[1]
+				cols = tile[2]
+				custom = tile[3]
+			for iz in (0 if native else n1):
 				for ix in n1:
 					var gx_i := tx * tile_seg + ix
 					var gz_i := tz * tile_seg + iz
@@ -356,10 +376,6 @@ func _build_terrain(t: Terrain) -> void:
 					var blotch := sin(x * 0.05 + 3.0) * sin(z * 0.06 - 1.0)
 					var ah := 0.85 if abyss else minf(1.0, (0.7 if biome == "ruins" else 0.0) + maxf(0.0, (blotch - 0.6) * 2.5))
 					custom.append_array([rk, md, ah, 0.0])
-			for iz in tile_seg:
-				for ix in tile_seg:
-					var a := iz * n1 + ix
-					idx.append_array([a, a + 1, a + n1, a + 1, a + n1 + 1, a + n1])
 			var arr := []
 			arr.resize(Mesh.ARRAY_MAX)
 			arr[Mesh.ARRAY_VERTEX] = verts
@@ -410,6 +426,7 @@ func _build_terrain(t: Terrain) -> void:
 		m.group.position = Vector3(sh.x, t.height(sh.x, sh.z), sh.z)
 		static_root.add_child(m.group)
 		m.used = false
+		_finish_prop(m.group, m.values())
 		shrines.append(m)
 	for st in t.sites:
 		var g: Node3D
@@ -487,6 +504,7 @@ func _build_terrain(t: Terrain) -> void:
 			g.rotation.y = atan2(-st.x, -st.z)
 		g.position = Vector3(st.x, t.height(st.x, st.z), st.z)
 		static_root.add_child(g)
+		_finish_prop(g, [anim])
 		sites.append({ "group": g, "anim": anim, "kind": st.kind, "used": false })
 	if t.portal != null:
 		var g := Node3D.new()
@@ -498,6 +516,7 @@ func _build_terrain(t: Terrain) -> void:
 		var ring := Props.part(g, Props.disc(5.1, 4.6), Props.glow_mat(0xb388ff, 0.6), Vector3(0, 0.15, 0), Vector3.ZERO, Vector3(1, 0.05, 1))
 		var beam := Props.part(g, Props.cyl(1.6, 1.6, 80.0, 16), Props.glow_mat(0xb388ff, 0.16), Vector3(0, 40, 0))
 		static_root.add_child(g)
+		_finish_prop(g, [])
 		portal_view = { "swirl": swirl, "ring": ring, "beam": beam }
 	for l in t.lairs:
 		var m := Props.lair(LAIR_COLORS.get(l.villain, 0xff1744))
@@ -514,6 +533,7 @@ func _build_terrain(t: Terrain) -> void:
 			m.group.add_child(p)
 		static_root.add_child(m.group)
 		m.state = 0
+		_finish_prop(m.group, m.values())
 		lairs.append(m)
 	_sync_chests()
 	if on_build_progress.is_valid(): on_build_progress.call(1.0)
@@ -564,15 +584,13 @@ func _build_obstacles(t: Terrain) -> void:
 		if art.has("tint"): opts.tint = art.tint
 		var baked := assets.bake(art.model, opts, self)
 		var list: Array = groups[key].list
-		var b := InstBatch.new(baked.frames[0], list.size(), null, quality == "high")
-		b.begin()
+		var insts := []
 		for o in list:
 			var s: float
 			if art.fit == "height": s = o.h / maxf(1e-3, baked.height)
 			else: s = o.r * art.get("k", 1.0) / maxf(1e-3, baked.radius)
-			b.push(o.x, t.height(o.x, o.z) - 0.05, o.z, o.rot, s, s, s)
-		b.end()
-		static_root.add_child(b.node)
+			insts.append([o.x, t.height(o.x, o.z) - 0.05, o.z, o.rot, s])
+		statics.add(static_root, VatModel.build({ "frames": [baked.frames[0]] }, 3, 2, VatModel.STATIC_BUDGET), insts, quality == "high")
 
 ## Decoração sem colisão: abóboras, ossos, velas, lanternas, cercas e ruínas pelo bioma.
 func _build_decor(t: Terrain) -> void:
@@ -605,13 +623,20 @@ func _build_decor(t: Terrain) -> void:
 		for cat in GameAssets.DECOR_ART:
 			if model in GameAssets.DECOR_ART[cat]: cat_size = SIZE[cat]
 		var list: Array = groups[model]
-		var b := InstBatch.new(baked.frames[0], list.size())
-		b.begin()
+		var insts := []
 		for d in list:
 			var s: float = cat_size * d[3] / maxf(1e-3, baked.height)
-			b.push(d[0], t.height(d[0], d[1]), d[1], d[2], s, s, s)
-		b.end()
-		static_root.add_child(b.node)
+			insts.append([d[0], t.height(d[0], d[1]), d[1], d[2], s])
+		statics.add(static_root, VatModel.build({ "frames": [baked.frames[0]] }, 3, 2, VatModel.STATIC_BUDGET), insts, false)
+
+## Adereço pronto: partes paradas viram um desenho só e tudo que a névoa esconde deixa de ser
+## desenhado. Fachos de luz (sem névoa) continuam visíveis de longe, para orientar o jogador.
+func _finish_prop(g: Node3D, vals: Array) -> void:
+	VatModel.merge_parts(g, vals.filter(func(v): return v is Node and v != g))
+	for gi: GeometryInstance3D in g.find_children("*", "GeometryInstance3D", true, false):
+		var bm := gi.material_override as BaseMaterial3D
+		if bm and bm.disable_fog: continue
+		gi.visibility_range_end = float(pal.fogFar) + 12.0
 
 func _sync_chests() -> void:
 	var t := world.terrain
@@ -623,6 +648,7 @@ func _sync_chests() -> void:
 		static_root.add_child(m.group)
 		m.opened = false
 		m.lid_t = 0.0
+		_finish_prop(m.group, m.values())
 		chests.append(m)
 
 # ---------------------------------------------------------------- quadro
@@ -674,6 +700,8 @@ func render_frame(alpha: float, dt: float) -> void:
 		var c := tile.mesh.get_aabb().get_center()
 		tile.visible = Vector2(c.x - cx, c.z - cz).length() < fog_far + 70.0
 
+	statics.update(cam, fog_far)
+
 	# herói
 	hero.position = Vector3(px, py, pz)
 	hero_view.update(dt, {
@@ -689,12 +717,16 @@ func render_frame(alpha: float, dt: float) -> void:
 	_update_ball(dt, px, py, pz, p)
 
 	vfx.begin(time, env.fog_depth_begin, fog_far)
+	var tp := Time.get_ticks_usec()
 	_draw_enemies(w, alpha)
+	if perf: tp = perf.lap("· inimigos", tp)
 	_draw_projectiles(w, alpha)
 	_draw_pickups(w, alpha)
+	if perf: tp = perf.lap("· projéteis e itens", tp)
 	_draw_areas(w)
 	_draw_weapons(w, px, py, pz)
 	_draw_props(w)
+	if perf: tp = perf.lap("· armas e cenário", tp)
 	vfx.ambient(w.stage, px, py, pz, dt, w.terrain)
 	if p.dash_t > 0: vfx.spawn(px, py + 1.0, pz, int(p.char.color), 3, 1.5)
 	# poeira do deslize, mais densa quanto mais rápido
@@ -705,6 +737,7 @@ func render_frame(alpha: float, dt: float) -> void:
 			vfx.dust(px - sin(p.facing) * 0.4, py + 0.15, pz - cos(p.facing) * 0.4, -sin(p.facing) * 2.0, -cos(p.facing) * 2.0)
 	ravens.update(dt, time, px, pz)
 	vfx.end(dt)
+	if perf: perf.lap("· partículas", tp)
 
 ## Bola do Renato: rola à frente e é tocada de novo quando a passada passa pelo pé.
 func _update_ball(dt: float, px: float, py: float, pz: float, p: Player) -> void:
@@ -748,6 +781,10 @@ func _atmosphere(w: World, dt: float) -> void:
 func set_menu_palette() -> void:
 	pal = C.stage_def(1).palette
 
+## Níveis de detalhe da horda (distância até a câmera, ao quadrado).
+const LOD_NEAR2 := 18.0 * 18.0
+const LOD_MID2 := 38.0 * 38.0
+
 func _draw_enemies(w: World, alpha: float) -> void:
 	var e := w.enemies
 	for v in enemy_vis:
@@ -755,7 +792,14 @@ func _draw_enemies(w: World, alpha: float) -> void:
 	elite_rings.begin()
 	var cpos := cam.global_position
 	var far2 := (fog_far + 10.0) * (fog_far + 10.0)
-	var fwd := -cam.global_transform.basis.z
+	# laterais do campo de visão (normais apontando para dentro)
+	var bs := cam.global_transform.basis
+	var vps := get_viewport().get_visible_rect().size
+	var hh := atan(tan(deg_to_rad(cam.fov) * 0.5) * vps.x / maxf(1.0, vps.y))
+	var fwd := -bs.z
+	var pl := bs.x * cos(hh) + fwd * sin(hh)
+	var pr := -bs.x * cos(hh) + fwd * sin(hh)
+	var margin := 6.0 if quality == "high" else 0.5
 	var alive := e.s.alive
 	for i in e.s.count:
 		if not alive[i]: continue
@@ -769,8 +813,10 @@ func _draw_enemies(w: World, alpha: float) -> void:
 		var d2 := dx * dx + dy * dy + dz * dz
 		if d2 > far2: continue
 		# atrás da câmera (com folga para os grandes)
-		if dx * fwd.x + dy * fwd.y + dz * fwd.z < -4.0: continue
 		var s := e.scale[i]
+		var vis: Dictionary = enemy_vis[t]
+		var rad: float = vis.bound * s + margin
+		if dx * pl.x + dy * pl.y + dz * pl.z < -rad or dx * pr.x + dy * pr.y + dz * pr.z < -rad: continue
 		var r := 1.0
 		var g := 1.0
 		var bl := 1.0
@@ -783,12 +829,12 @@ func _draw_enemies(w: World, alpha: float) -> void:
 				r *= 1.5; g *= 0.85; bl *= 0.6
 			if e.slowT[i] > 0:
 				r *= 0.7; g *= 0.95; bl *= 1.6
-		var vis: Dictionary = enemy_vis[t]
 		var kk: float = (1.0 - e.slowAmt[i] * 0.7) * vis.rate
 		var nf: int = vis.frames
-		var f := int(floor(((time * kk) / vis.cycle + e.phase[i] / TAU) * nf)) % nf
+		var ph := fposmod((time * kk) / vis.cycle + e.phase[i] / TAU, 1.0)
 		var breathe := 1.0 + sin(time * 6.0 + e.phase[i]) * 0.04 if nf == 1 else 1.0
-		(vis.batches[f] as InstBatch).push(x, y, z, e.facing[i], s, s * breathe, s, r, g, bl)
+		var lod := 0 if d2 < LOD_NEAR2 else (1 if d2 < LOD_MID2 else 2)
+		(vis.batches[lod] as InstBatch).push(x, y, z, e.facing[i], s, s * breathe, s, r, g, bl, ph)
 		if e.elite[i]:
 			var rr := e.radius[i] * 1.6
 			elite_rings.push(x, w.terrain.height(x, z) + 0.1, z, time, rr, 1.0, rr, 1.0, 0.2, 0.15)
@@ -830,9 +876,23 @@ func _draw_pickups(w: World, alpha: float) -> void:
 	var gp := w.pickups
 	gems.begin()
 	coins.begin()
+	# fora da visão ou depois da névoa não entra na fila (cada item custa malha, brilho e contas)
+	var cpos := cam.global_position
+	var bs := cam.global_transform.basis
+	var vps := get_viewport().get_visible_rect().size
+	var hh := atan(tan(deg_to_rad(cam.fov) * 0.5) * vps.x / maxf(1.0, vps.y))
+	var fwd := -bs.z
+	var pl := bs.x * cos(hh) + fwd * sin(hh)
+	var pr := -bs.x * cos(hh) + fwd * sin(hh)
+	var far2 := fog_far * fog_far
 	for i in gp.s.count:
 		if not gp.s.alive[i]: continue
 		var x := lerpf(gp.px[i], gp.x[i], alpha)
+		var cdx := x - cpos.x
+		var cdy: float = gp.y[i] - cpos.y
+		var cdz: float = gp.z[i] - cpos.z
+		if cdx * cdx + cdz * cdz > far2: continue
+		if cdx * pl.x + cdy * pl.y + cdz * pl.z < -3.0 or cdx * pr.x + cdy * pr.y + cdz * pr.z < -3.0: continue
 		var y := lerpf(gp.py[i], gp.y[i], alpha) + sin(time * 4.0 + i) * 0.12
 		var z := lerpf(gp.pz[i], gp.z[i], alpha)
 		var rot := time * 2.5 + i
@@ -848,8 +908,8 @@ func _draw_pickups(w: World, alpha: float) -> void:
 			var gv := gp.value[i]
 			var cs := 1.35 if gv >= 25 else (1.15 if gv >= 5 else 0.95)
 			var spin := time * 4.0 + i
-			var bs := Basis(Vector3.UP, spin) * Basis(Vector3.RIGHT, PI / 2)
-			coins.push_basis(bs.scaled_local(Vector3(cs, cs, cs)), x, y + bounce, z, 1.0, 0.78, 0.26)
+			var cb := Basis(Vector3.UP, spin) * Basis(Vector3.RIGHT, PI / 2)
+			coins.push_basis(cb.scaled_local(Vector3(cs, cs, cs)), x, y + bounce, z, 1.0, 0.78, 0.26)
 			if gv >= 25:
 				coins.push_basis((Basis(Vector3.UP, spin + 1.3) * Basis(Vector3.RIGHT, PI / 2)).scaled_local(Vector3.ONE * cs * 0.85), x + 0.25, y + bounce - 0.15, z + 0.1, 0.95, 0.72, 0.22)
 				coins.push_basis((Basis(Vector3.UP, spin + 2.4) * Basis(Vector3.RIGHT, PI / 2)).scaled_local(Vector3.ONE * cs * 0.85), x - 0.22, y + bounce - 0.12, z - 0.12, 0.95, 0.72, 0.22)

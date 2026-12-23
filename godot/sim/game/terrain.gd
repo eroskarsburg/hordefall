@@ -120,52 +120,15 @@ func _init(rng: Rng, stg: int = 1, lay: String = "run") -> void:
 		plateaus.append({ "x": cos(a) * d, "z": sin(a) * d, "r": rng.range_f(13, 26), "h": rng.range_f(6.5, 12), "ramp": rng.range_f(0, TAU) })
 
 	var mount_k := 40.0 if abyss else 30.0
+	if HordeCore.available(): heights = HordeCore.make_heights(self, noise.v, ridge.v, mount_k)
+	else: _shape(noise, ridge, mount_k)
 	var hh := heights
-	var pl := plateaus
-	for iz in n:
-		var z := float(iz - MAP_HALF)
-		for ix in n:
-			var x := float(ix - MAP_HALF)
-			# relevo base (colinas largas + ondulação + detalhe)
-			var h := noise.sample(x / 95.0, z / 95.0) * 13.0 + noise.sample(x / 34.0 + 50.0, z / 34.0 + 50.0) * 4.5 + noise.sample(x / 11.0 + 100.0, z / 11.0 + 100.0) * 0.8
-			# cordilheiras: ruído "ridged" (1-|n|)^3 só onde a máscara de montanha permite
-			var mount_mask := smoothstep(0.05, 0.4, ridge.sample(x / 170.0 + 9.0, z / 170.0 - 4.0))
-			if mount_mask > 0.0:
-				var rn := 1.0 - absf(ridge.sample(x / 62.0, z / 62.0))
-				h += rn * rn * rn * mount_k * mount_mask
-			# ravinas: vales estreitos e fundos
-			var rv := 1.0 - absf(noise.sample(x / 58.0 + 200.0, z / 58.0 - 70.0))
-			var rav_mask := smoothstep(-0.1, 0.3, ridge.sample(x / 140.0 - 30.0, z / 140.0 + 60.0))
-			h -= smoothstep(0.9, 0.985, rv) * 9.0 * rav_mask
-			# platôs com penhascos
-			for m in pl:
-				var dx: float = x - m.x
-				var dz: float = z - m.z
-				var mr: float = m.r
-				if absf(dx) > mr * 2.0 or absf(dz) > mr * 2.0: continue
-				var d := Js.hypot(dx, dz)
-				var da := fmod(absf(atan2(dz, dx) - m.ramp), TAU)
-				if da > PI: da = TAU - da
-				# na rampa o declive se estende até 2x o raio; fora dela cai em poucos metros
-				var ramp_w := smoothstep(0.42, 0.18, da)
-				var outer := mr * (1.0 + ramp_w * 1.1)
-				var inner := mr * 0.86
-				var top: float = m.h + noise.sample(x / 9.0 + 300.0, z / 9.0) * 0.35
-				var k := 1.0 - smoothstep(inner, outer, d)
-				if k > 0.0: h = maxf(h, h * (1.0 - k) + (h * 0.3 + top) * k)
-			# pântano afunda o terreno
-			var sw := swampness(x, z)
-			if sw > 0.0: h = h * (1.0 - sw * 0.75) - sw * 3.2
-			# clareira do início, plana
-			h *= smoothstep(12, 55, Js.hypot(x, z))
-			# borda: cordilheira alta que fecha o vale
-			h += smoothstep(PLAY_HALF - 45, MAP_HALF, maxf(absf(x), absf(z))) * 38.0
-			hh[iz * n + ix] = h
 
 	# Ato II: a lava preenche as bacias (anda-se na superfície, com os pés no magma)
 	if abyss:
 		for i in hh.size():
 			if hh[i] < LIQUID_Y - 0.12: hh[i] = LIQUID_Y - 0.12
+		heights = hh
 
 	# Recompensas no topo dos platôs: quem sobe (pela rampa ou no pulo) é recompensado.
 	for k in plateaus.size():
@@ -250,6 +213,52 @@ func _init(rng: Rng, stg: int = 1, lay: String = "run") -> void:
 		obstacles.append(o)
 		_insert_grid(obstacles.size() - 1, o)
 	_taken.clear()
+
+## Relevo em GDScript (referência; HordeCore.make_heights faz o mesmo em C++).
+func _shape(noise: ValueNoise, ridge: ValueNoise, mount_k: float) -> void:
+	var hh := PackedFloat32Array()
+	hh.resize(n * n)
+	var pl := plateaus
+	for iz in n:
+		var z := float(iz - MAP_HALF)
+		for ix in n:
+			var x := float(ix - MAP_HALF)
+			# relevo base (colinas largas + ondulação + detalhe)
+			var h := noise.sample(x / 95.0, z / 95.0) * 13.0 + noise.sample(x / 34.0 + 50.0, z / 34.0 + 50.0) * 4.5 + noise.sample(x / 11.0 + 100.0, z / 11.0 + 100.0) * 0.8
+			# cordilheiras: ruído "ridged" (1-|n|)^3 só onde a máscara de montanha permite
+			var mount_mask := smoothstep(0.05, 0.4, ridge.sample(x / 170.0 + 9.0, z / 170.0 - 4.0))
+			if mount_mask > 0.0:
+				var rn := 1.0 - absf(ridge.sample(x / 62.0, z / 62.0))
+				h += rn * rn * rn * mount_k * mount_mask
+			# ravinas: vales estreitos e fundos
+			var rv := 1.0 - absf(noise.sample(x / 58.0 + 200.0, z / 58.0 - 70.0))
+			var rav_mask := smoothstep(-0.1, 0.3, ridge.sample(x / 140.0 - 30.0, z / 140.0 + 60.0))
+			h -= smoothstep(0.9, 0.985, rv) * 9.0 * rav_mask
+			# platôs com penhascos
+			for m in pl:
+				var dx: float = x - m.x
+				var dz: float = z - m.z
+				var mr: float = m.r
+				if absf(dx) > mr * 2.0 or absf(dz) > mr * 2.0: continue
+				var d := Js.hypot(dx, dz)
+				var da := fmod(absf(atan2(dz, dx) - m.ramp), TAU)
+				if da > PI: da = TAU - da
+				# na rampa o declive se estende até 2x o raio; fora dela cai em poucos metros
+				var ramp_w := smoothstep(0.42, 0.18, da)
+				var outer := mr * (1.0 + ramp_w * 1.1)
+				var inner := mr * 0.86
+				var top: float = m.h + noise.sample(x / 9.0 + 300.0, z / 9.0) * 0.35
+				var k := 1.0 - smoothstep(inner, outer, d)
+				if k > 0.0: h = maxf(h, h * (1.0 - k) + (h * 0.3 + top) * k)
+			# pântano afunda o terreno
+			var sw := swampness(x, z)
+			if sw > 0.0: h = h * (1.0 - sw * 0.75) - sw * 3.2
+			# clareira do início, plana
+			h *= smoothstep(12, 55, Js.hypot(x, z))
+			# borda: cordilheira alta que fecha o vale
+			h += smoothstep(PLAY_HALF - 45, MAP_HALF, maxf(absf(x), absf(z))) * 38.0
+			hh[iz * n + ix] = h
+	heights = hh
 
 func _chest_roll() -> String:
 	var r := _rng.next()
@@ -365,8 +374,28 @@ func graves_near(x: float, z: float, r: float, mx: int) -> Array[Obstacle]:
 		if out.size() >= mx: break
 	return out
 
+## Altura do topo de um obstáculo (árvores não têm topo: a copa não segura ninguém).
+func ob_top(o: Obstacle) -> float:
+	return INF if o.kind == OB_TREE else height(o.x, o.z) + o.h
+
+## Chão sob um ponto contando o topo dos obstáculos até a altura `y`.
+func floor_at(x: float, z: float, y: float) -> float:
+	var h := height(x, z)
+	var cx := int(floor((x + MAP_HALF) / grid_cell))
+	var cz := int(floor((z + MAP_HALF) / grid_cell))
+	if cx < 0 or cz < 0 or cx >= grid_cols or cz >= grid_cols: return h
+	for k in grid[cz * grid_cols + cx]:
+		var o := obstacles[k]
+		var dx := x - o.x
+		var dz := z - o.z
+		if dx * dx + dz * dz > o.r * o.r: continue
+		var top := ob_top(o)
+		if top <= y and top > h: h = top
+	return h
+
 ## Empurra um círculo para fora dos obstáculos; resultado em out_x/out_z. True se houve colisão.
-func push_out(x: float, z: float, r: float) -> bool:
+## `y` (pés): obstáculos com o topo abaixo disso não empurram (o herói passa ou fica por cima).
+func push_out(x: float, z: float, r: float, y: float = -INF) -> bool:
 	out_x = x
 	out_z = z
 	var cx := int(floor((x + MAP_HALF) / grid_cell))
@@ -381,6 +410,7 @@ func push_out(x: float, z: float, r: float) -> bool:
 		var mn := o.r + r
 		var d2 := dx * dx + dz * dz
 		if d2 >= mn * mn: continue
+		if y > -1e9 and ob_top(o) <= y: continue
 		var d := sqrt(d2)
 		if d == 0.0: d = 0.0001
 		out_x = o.x + (dx / d) * mn

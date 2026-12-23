@@ -51,9 +51,15 @@ func step(dt: float) -> void:
 static func _back_out(t: float) -> float:
 	return 1.0 + 2.7 * pow(t - 1.0, 3.0) + 1.7 * pow(t - 1.0, 2.0)
 
+## Tamanho único da fonte: o "pop" e o tamanho por dano são escala. Um tamanho novo por quadro
+## obrigava o motor a desenhar os algarismos de novo, e isso dava soluços.
+const FONT_PX := 28
+
 func _draw() -> void:
 	if renderer == null or world == null: return
 	var font := UiKit.title_font
+	# contornos de todos primeiro, depois os números: dois desenhos na placa, em vez de dois por número
+	var todo := []
 	for it in items:
 		var t: float = it.age / LIFE
 		var kind: int = it.kind
@@ -63,16 +69,24 @@ func _draw() -> void:
 		if s.z < 0: continue
 		var v: float = it.v
 		var pop := 0.6 + 0.4 * _back_out(t / 0.15) if t < 0.15 else 1.0
-		var size := int((15.0 + minf(14.0, log(maxf(1.0, v)) / log(10.0) * 4.0)) * MULT[kind] * pop)
+		var size: float = (15.0 + minf(14.0, log(maxf(1.0, v)) / log(10.0) * 4.0)) * MULT[kind] * pop
 		var txt := ("+" if kind == 3 else ("−" if kind == 4 else "")) + UiKit.format_num(v) + ("!" if kind == 1 else ("!!" if kind == 2 else ""))
 		var alpha := (1.0 - t) / 0.28 if t > 0.72 else 1.0
 		var col: Color = COLORS[kind]
 		col.a = alpha
 		var pos := Vector2(s.x + it.jx * (0.4 + t), s.y)
-		var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-		pos.x -= w * 0.5
-		draw_string_outline(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 5 if kind >= 1 else 4, Color(0.06, 0.02, 0.05, 0.9 * alpha))
-		draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+		var sc: float = size / FONT_PX
+		if it.get("txt", "") != txt:
+			it.txt = txt
+			it.w = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX).x
+		pos.x -= it.w * sc * 0.5
+		draw_set_transform(pos, 0.0, Vector2(sc, sc))
+		draw_string_outline(font, Vector2.ZERO, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, 7, Color(0.06, 0.02, 0.05, 0.9 * alpha))
+		todo.append([pos, sc, txt, col])
+	for d in todo:
+		draw_set_transform(d[0], 0.0, Vector2(d[1], d[1]))
+		draw_string(font, Vector2.ZERO, d[2], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_PX, d[3])
+	draw_set_transform(Vector2.ZERO)
 	_draw_arrows()
 
 ## Setas na borda da tela para chefes, covis acordados e o portal aberto quando fora da visão.

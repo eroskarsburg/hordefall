@@ -18,6 +18,7 @@ import { CELL } from './vfxAtlas';
 import { VFX, WEAPON_VFX, type SpellFx } from '../content/vfx';
 import type { AreaView } from './vfxStyles';
 import { InstanceBatch, StaticInstances, hexToRgb } from './instancing';
+import { VatBatch, applyVat, lodIndices, vatTextures } from './vat';
 import { altarModel, campfireModel, lairModel, shrineModel } from './models';
 import { stageDef } from '../content/stages';
 import { CAMERA, JUMP_VELOCITY } from '../content/balance';
@@ -115,10 +116,8 @@ const TERRAIN_SEG = 320;
 const TERRAIN_TILES = 10;
 /** Com sombras, instâncias a até esta distância do jogador ficam mesmo fora da tela (projetam sombra nela). */
 const SHADOW_KEEP_NEAR = 30;
-/** Inimigos além desta distância da câmera usam a malha simplificada (LOD), por qualidade. */
-const ENEMY_LOD_DIST: Record<Quality, number> = { high: 30, medium: 16, low: 0 };
-/** Fração de triângulos mantida no LOD dos inimigos. */
-const ENEMY_LOD_RATIO = 0.25;
+/** Distâncias da câmera (m) em que o inimigo passa à malha média e à simples, por qualidade. */
+const ENEMY_LOD_DIST: Record<Quality, [number, number]> = { high: [20, 42], medium: [14, 32], low: [0, 24] };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const TAU = Math.PI * 2;
 
@@ -153,14 +152,14 @@ export class GameRenderer {
 
   private world: World | null = null;
   private staticGroup = new THREE.Group();
-  /** Visual de cada tipo de inimigo: batches[grupo][quadro da animação]. */
+  /** Visual de cada tipo de inimigo: lods[nível de detalhe][grupo de material]. */
   private enemyVis: {
-    frames: number; cycle: number; rate: number; batches: InstanceBatch[][]; glow: boolean[];
-    /** Lotes da malha simplificada (mesmos quadros); null enquanto não fica pronto. */
-    lod: InstanceBatch[][] | null;
+    frames: number; cycle: number; rate: number; lods: VatBatch[][]; glow: boolean[];
     /** Raio da esfera envolvente (escala 1), para o descarte por visão. */
     bound: number;
   }[] = [];
+  private lodReady = false;
+  private prepared: Promise<void> = Promise.resolve();
   private readonly frustum = new THREE.Frustum();
   private terrainTiles: THREE.Mesh[] = [];
   /** Lotes estáticos (obstáculos e decoração) com descarte por instância. */
@@ -374,63 +373,70 @@ export class GameRenderer {
     this.assets = a;
     this.menu = new MenuScene(a);
     this.menu.resize(window.innerWidth, window.innerHeight);
-    for (const v of this.enemyVis) for (const g of [...v.batches, ...(v.lod ?? [])]) for (const b of g) this.scene.remove(b.mesh);
-    this.enemyVis = ENEMIES.map((d) => {
-      const art = ENEMY_ART[d.id] ?? ENEMY_ART.ghoul;
-      const baked = a.bake(art.model, { ...art, frames: art.clip ? 8 : 1 });
-      // Bosses têm poucos; inimigos comuns se dividem entre os quadros da animação.
-      const cap = isBossLike(d) ? 8 : Math.min(ENEMY_CAP, 420);
-      const batches = baked.groups.map((g) => {
-        const mat = bakedMaterial(g);
-        return g.frames.map((geo) => {
-          const b = new InstanceBatch(geo, mat, cap);
-          b.mesh.castShadow = !g.glow;
-          this.scene.add(b.mesh);
-          return b;
-        });
-      });
-      return {
-        frames: baked.groups[0].frames.length, cycle: baked.cycle, rate: art.animRate ?? 1, batches, glow: baked.groups.map((g) => g.glow),
-        lod: null, bound: Math.max(baked.height, baked.radius * 2),
-      };
-    });
-    void this.buildEnemyLods();
+    this.enemyVis.forEach((v) => v.lods.flat().forEach((b) => this.scene.remove(b.mesh)));
+    this.enemyVis = [];
+    this.prepared = this.prepareEnemies();
   }
 
   /**
-   * LOD dos inimigos: simplifica o índice do quadro 0 (todos os quadros têm a mesma topologia)
-   * e reaproveita os vértices de cada quadro. Roda depois do carregamento, sem travar o menu.
+   * Visual dos inimigos: poses em textura (vat.ts) e três malhas por distância. Monta um tipo por
+   * vez, devolvendo o controle ao navegador entre eles; quem aparecer antes é montado na hora.
    */
-  private async buildEnemyLods(): Promise<void> {
+  private async prepareEnemies(): Promise<void> {
     await MeshoptSimplifier.ready;
-    for (const vis of this.enemyVis) {
-      if (vis.batches[0].length === 0 || vis.batches[0][0].cap <= 8) continue; // chefes: poucos e perto
-      const lod = vis.batches.map((frames) => {
-        const g0 = frames[0].mesh.geometry;
-        const idx = new Uint32Array(g0.index!.array);
-        const pos = g0.attributes.position.array as Float32Array;
-        const target = Math.floor((idx.length * ENEMY_LOD_RATIO) / 3) * 3;
-        const [out] = MeshoptSimplifier.simplify(idx, pos, 3, target, 0.03);
-        // sem ganho real: usa a malha cheia
-        if (out.length > idx.length * 0.7) return frames;
-        const lodIndex = new THREE.BufferAttribute(out, 1);
-        return frames.map((full) => {
-          const src = full.mesh.geometry;
-          const geo = new THREE.BufferGeometry();
-          for (const [name, attr] of Object.entries(src.attributes)) geo.setAttribute(name, attr);
-          geo.setIndex(lodIndex);
-          geo.boundingSphere = src.boundingSphere;
-          const b = new InstanceBatch(geo, full.mesh.material as THREE.Material, full.cap);
-          b.mesh.castShadow = full.mesh.castShadow;
-          this.scene.add(b.mesh);
-          return b;
-        });
-      });
-      vis.lod = lod;
+    this.lodReady = true;
+    for (let t = 0; t < ENEMIES.length; t++) {
+      if (this.prepareEnemy(t)) await new Promise((r) => setTimeout(r, 0));
     }
   }
 
+  private prepareEnemy(t: number): boolean {
+    if (this.enemyVis[t] || !this.assets || !this.lodReady) return false;
+    const d = ENEMIES[t];
+    const art = ENEMY_ART[d.id] ?? ENEMY_ART.ghoul;
+    const baked = this.assets.bake(art.model, { ...art, frames: art.clip ? 8 : 1 });
+    const cap = isBossLike(d) ? 8 : ENEMY_CAP;
+    const lods: VatBatch[][] = [[], [], []];
+    for (const g of baked.groups) {
+      const tex = vatTextures(g.frames);
+      const mats = [true, false].map((blend) => applyVat(bakedMaterial(g), tex, blend));
+      const depth = g.glow ? null : applyVat(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), tex, false);
+      const idx = lodIndices(g.frames[0]);
+      for (let l = 0; l < lods.length; l++) {
+        const b = new VatBatch(g.frames[0], idx[l], mats[l === 0 ? 0 : 1], depth, cap);
+        b.mesh.castShadow = !g.glow;
+        this.scene.add(b.mesh);
+        lods[l].push(b);
+      }
+    }
+    this.enemyVis[t] = {
+      frames: baked.groups[0].frames.length, cycle: baked.cycle, rate: art.animRate ?? 1, lods, glow: baked.groups.map((g) => g.glow),
+      bound: Math.max(baked.height, baked.radius * 2),
+    };
+    return true;
+  }
+
   // ---------------- Montagem da cena por run ----------------
+
+  /**
+   * Compila os shaders da partida ainda no carregamento (monta uma cena de mentira). O navegador só
+   * compila cada um no primeiro uso, e isso prendia o primeiro quadro da partida.
+   */
+  async warmUp(world: World): Promise<void> {
+    await this.prepared;
+    this.attach(world);
+    this.renderer.setRenderTarget(this.composer?.readBuffer ?? null);
+    const done = this.renderer.compileAsync(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    this.composer?.render(0); // passes do bloom
+    // se a pessoa já começou a jogar, a cena agora é a dela
+    if (this.world === world) {
+      this.world = null;
+      this.scene.remove(this.staticGroup);
+      if (this.player) this.scene.remove(this.player);
+    }
+    await done;
+  }
 
   attach(world: World): void {
     this.world = world;
@@ -1076,10 +1082,7 @@ export class GameRenderer {
 
   private drawEnemies(w: World, alpha: number): void {
     const e = w.enemies;
-    for (const v of this.enemyVis) {
-      for (const g of v.batches) for (const b of g) b.begin();
-      if (v.lod) for (const g of v.lod) for (const b of g) b.begin();
-    }
+    this.enemyVis.forEach((v) => { for (const l of v.lods) for (const b of l) b.begin(); });
     this.eliteRings.begin();
     // Descarte por visão: só entra na fila quem está no campo da câmera e antes do fim da névoa.
     // Com sombras, a margem cresce para quem está fora da tela ainda projetar sombra nela.
@@ -1089,7 +1092,9 @@ export class GameRenderer {
     const camY = cam.position.y;
     const camZ = cam.position.z;
     const far2 = (FOG_FAR + 10) * (FOG_FAR + 10);
-    const lod2 = ENEMY_LOD_DIST[this.quality] * ENEMY_LOD_DIST[this.quality];
+    const [near, mid] = ENEMY_LOD_DIST[this.quality];
+    const near2 = near * near;
+    const mid2 = mid * mid;
     const sph = this.cullSphere;
     for (let i = 0; i < e.s.count; i++) {
       if (!e.s.alive[i]) continue;
@@ -1098,6 +1103,7 @@ export class GameRenderer {
       const y = lerp(e.py[i], e.y[i], alpha);
       const z = lerp(e.pz[i], e.z[i], alpha);
       const s = e.scale[i];
+      if (!this.enemyVis[t]) this.prepareEnemy(t);
       const vis = this.enemyVis[t];
       const d2 = (x - camX) * (x - camX) + (y - camY) * (y - camY) + (z - camZ) * (z - camZ);
       if (d2 > far2) continue;
@@ -1124,16 +1130,19 @@ export class GameRenderer {
         }
       }
       if (vis) {
-        const batches = vis.lod && d2 > lod2 ? vis.lod : vis.batches;
-        // quadro da animação: fase própria + tempo; inimigos lentos (lentidão) animam mais devagar
+        const batches = vis.lods[d2 < near2 ? 0 : d2 < mid2 ? 1 : 2];
+        // pose da animação: fase própria + tempo; inimigos lentos (lentidão) animam mais devagar
         const k = (1 - e.slowAmt[i] * 0.7) * vis.rate;
-        const f = Math.floor(((this.time * k) / vis.cycle + e.phase[i] / TAU) * vis.frames) % vis.frames;
+        const f = ((this.time * k) / vis.cycle + e.phase[i] / TAU) % 1;
         const breathe = vis.frames === 1 ? 1 + Math.sin(this.time * 6 + e.phase[i]) * 0.04 : 1;
-        for (let gi = 0; gi < vis.batches.length; gi++) {
+        for (let gi = 0; gi < batches.length; gi++) {
+          const b = batches[gi];
+          let ok: boolean;
           if (vis.glow[gi]) {
             const pulse = 1.2 + Math.sin(this.time * 6 + e.phase[i]) * 0.3;
-            batches[gi][f].push(x, y, z, e.facing[i], s, s * breathe, s, pulse, pulse, pulse);
-          } else batches[gi][f].push(x, y, z, e.facing[i], s, s * breathe, s, r, g, bl);
+            ok = b.push(x, y, z, e.facing[i], s, s * breathe, s, pulse, pulse, pulse);
+          } else ok = b.push(x, y, z, e.facing[i], s, s * breathe, s, r, g, bl);
+          if (ok) b.setPhase(f);
         }
       }
       if (e.elite[i]) {
@@ -1141,10 +1150,7 @@ export class GameRenderer {
         this.eliteRings.push(x, w.terrain.height(x, z) + 0.1, z, this.time, rr, 1, rr, 1, 0.2, 0.15);
       }
     }
-    for (const v of this.enemyVis) {
-      for (const g of v.batches) for (const b of g) b.end();
-      if (v.lod) for (const g of v.lod) for (const b of g) if (!v.batches.includes(g)) b.end();
-    }
+    this.enemyVis.forEach((v) => { for (const l of v.lods) for (const b of l) b.end(); });
     this.eliteRings.end();
   }
 
@@ -1212,6 +1218,13 @@ export class GameRenderer {
       const z = lerp(gp.pz[i], gp.z[i], alpha);
       const rot = this.time * 2.5 + i;
       const type = gp.type[i];
+      // fora da visão ou depois da névoa não entra na fila
+      const cdx = x - this.camera.position.x;
+      const cdz = z - this.camera.position.z;
+      if (cdx * cdx + cdz * cdz > FOG_FAR * FOG_FAR) continue;
+      this.cullSphere.center.set(x, y, z);
+      this.cullSphere.radius = type === PU_XP || type === PU_GOLD ? 3 : 7;
+      if (!this.frustum.intersectsSphere(this.cullSphere)) continue;
       // rastro quando o ímã puxa (gemas e moedas)
       if (gp.attract[i] && gp.vel[i] > 6) {
         const dx = gp.x[i] - gp.px[i];
@@ -1432,6 +1445,15 @@ export class GameRenderer {
     const p = w.player;
     this.vfx.ambient(w.stage, px, py, pz, dt, this.groundAt);
     if (p.dashT > 0) this.particles.spawn(px, py + 1, pz, w.player.char.color, 3, 1.5);
+  }
+
+  /** ?perf: soma todas as passadas do quadro (sombra, cena e pós), não só a última. */
+  countWholeFrame(): void {
+    this.renderer.info.autoReset = false;
+  }
+
+  resetStats(): void {
+    this.renderer.info.reset();
   }
 
   stats(): { calls: number; tris: number; particles: number } {

@@ -111,8 +111,12 @@ class SpriteBatch:
 	var buf := PackedFloat32Array()
 	var n := 0
 	var cap: int
+	var max_cap: int
 
+	## A placa recebe o buffer inteiro a cada quadro: começa pequeno e dobra só quando precisa.
 	func _init(capacity: int, material: ShaderMaterial, priority: int) -> void:
+		max_cap = capacity
+		capacity = mini(capacity, 256)
 		cap = capacity
 		mat = material
 		mat.render_priority = priority
@@ -138,7 +142,12 @@ class SpriteBatch:
 
 	## Sprite genérico. Cor em 0..1 (pode passar de 1 no aditivo = mais brilho).
 	func push(mode: int, cell: int, x: float, y: float, z: float, sx: float, sy: float, rot: float, r: float, g: float, b: float, a: float, dx: float = 0.0, dy: float = 1.0, dz: float = 0.0) -> void:
-		if n >= cap or a <= 0.003: return
+		if a <= 0.003: return
+		if n >= cap:
+			if cap >= max_cap: return
+			cap = mini(max_cap, cap * 2)
+			buf.resize(cap * 16)
+			mm.instance_count = cap
 		var o := n * 16
 		buf[o] = x; buf[o + 1] = y; buf[o + 2] = z; buf[o + 3] = rot
 		buf[o + 4] = sx; buf[o + 5] = sy; buf[o + 6] = cell; buf[o + 7] = mode

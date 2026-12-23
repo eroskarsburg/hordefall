@@ -113,6 +113,7 @@ Stats efetivos de arma (`src/game/weaponStats.ts`):
 | `?time=600` | começa no minuto 10 (eventos anteriores são pulados) |
 | `?god` | invulnerável |
 | `?stress=600` | mantém 600 inimigos vivos (com god mode) para medir performance |
+| `?perf` ou `?perf=300` | mede ~16 s de uma partida fixa e mostra FPS, 1% pior, CPU por parte e custo de desenho (docs/DESEMPENHO.md) |
 | `?debug` | abre o overlay F3 |
 | `?dev` | habilita o painel de balanceamento (F4): +nível, ouro, itens, spawn, vilão, ir ao portal, Enxame Final, próxima fase |
 | `?act2` / `?act3` / `?arena` | começa direto no Ato II, no Ato III ou na arena final |

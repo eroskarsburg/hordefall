@@ -16,7 +16,7 @@ usam os mesmos modelos, o mesmo balanceamento e o mesmo save (formato JSON idên
 Godot guarda em IndexedDB).
 
 Parâmetros de teste (web: `?play=kael&god`; desktop: `godot --path godot -- --play=kael --god`):
-`play`, `seed`, `god`, `stress=600`, `time=300`, `weapons=arcane_storm,soul_swamp`, `act2`, `act3`,
+`play`, `seed`, `god`, `stress=600`, `perf`, `time=300`, `weapons=arcane_storm,soul_swamp`, `act2`, `act3`,
 `arena`, `nightmare=2`, `movetest`, `debug` (F3), `dev` (F4).
 
 ## Modo Megabonk
